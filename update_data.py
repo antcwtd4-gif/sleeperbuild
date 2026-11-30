@@ -624,6 +624,7 @@ def main():
     data = {
         "season": season,
         "updated": datetime.now().strftime("%b %d, %I:%M %p"),
+        "updatedISO": datetime.now(timezone.utc).isoformat(timespec="seconds"),   # the page shows it in your own time zone
         "players": sorted(players.values(), key=lambda p: p["name"] or ""),
         "defRanks": def_ranks,
         "nextGame": next_game,

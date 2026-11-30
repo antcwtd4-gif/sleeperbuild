@@ -2082,7 +2082,8 @@
       return;
     }
     const ppCount = Object.keys(DATA.ppLines || {}).length;
-    badge.textContent = `NFL ${DATA.season} · updated ${DATA.updated}${ppCount ? ` · 🟣 ${ppCount} PrizePicks lines` : ""}`;
+    const upd = DATA.updatedISO ? new Date(DATA.updatedISO).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : DATA.updated;
+    badge.textContent = `NFL ${DATA.season} · updated ${upd}${ppCount ? ` · 🟣 ${ppCount} PrizePicks lines` : ""}`;
     badge.title = DATA.ppNote ? "PrizePicks: " + DATA.ppNote + (DATA.ppUpdated ? " (pulled " + DATA.ppUpdated + ")" : "") : "";
     badge.classList.add("data-badge");
     document.getElementById("playerList").innerHTML = DATA.players
