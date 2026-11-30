@@ -1,0 +1,648 @@
+"""
+update_data.py
+Downloads free NFL data from nflverse and saves it as data.js for Slip Builder.
+
+Run it from the slip-builder folder:
+    python update_data.py
+
+Run it again whenever you want fresh stats (for example, Tuesday after the
+week's games finish).
+"""
+
+import csv
+import io
+import json
+import os
+import sys
+import urllib.request
+from collections import defaultdict
+import re
+import time
+import urllib.parse
+from datetime import date, datetime, timedelta, timezone
+
+BASE = "https://github.com/nflverse/nflverse-data/releases/download"
+GAMES_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
+POSITIONS = {"QB", "RB", "WR", "TE"}
+DEF_GROUPS = {"DL", "LB"}   # pass rushers, for sack props
+
+# Home stadium locations (latitude, longitude) for the weather forecast
+STADIUMS = {
+    "ARI": (33.5276, -112.2626), "ATL": (33.7554, -84.4008), "BAL": (39.2780, -76.6227),
+    "BUF": (42.7738, -78.7870), "CAR": (35.2258, -80.8528), "CHI": (41.8623, -87.6167),
+    "CIN": (39.0955, -84.5161), "CLE": (41.5061, -81.6995), "DAL": (32.7473, -97.0945),
+    "DEN": (39.7439, -105.0201), "DET": (42.3400, -83.0456), "GB": (44.5013, -88.0622),
+    "HOU": (29.6847, -95.4107), "IND": (39.7601, -86.1639), "JAX": (30.3239, -81.6373),
+    "KC": (39.0489, -94.4839), "LV": (36.0909, -115.1833), "LAC": (33.9535, -118.3392),
+    "LA": (33.9535, -118.3392), "MIA": (25.9580, -80.2389), "MIN": (44.9737, -93.2581),
+    "NE": (42.0909, -71.2643), "NO": (29.9511, -90.0812), "NYG": (40.8135, -74.0745),
+    "NYJ": (40.8135, -74.0745), "PHI": (39.9008, -75.1675), "PIT": (40.4468, -80.0158),
+    "SF": (37.4030, -121.9700), "SEA": (47.5952, -122.3316), "TB": (27.9759, -82.5033),
+    "TEN": (36.1665, -86.7713), "WAS": (38.9078, -76.8645),
+}
+# Stadiums with a fixed or (usually closed) roof
+INDOOR = {"ARI", "ATL", "DAL", "DET", "HOU", "IND", "LV", "LAC", "LA", "MIN", "NO"}
+GAMES_KEPT = 10  # how many recent games to keep per player
+
+
+def current_season():
+    today = date.today()
+    # NFL seasons run Sept -> Feb, so January/February belong to last year's season
+    return today.year if today.month >= 3 else today.year - 1
+
+
+def download_csv(urls):
+    """Try each URL in order and return the rows of the first one that works."""
+    for url in urls:
+        try:
+            print(f"  downloading {url}")
+            req = urllib.request.Request(url, headers={"User-Agent": "slip-builder"})
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                text = resp.read().decode("utf-8")
+            return list(csv.DictReader(io.StringIO(text)))
+        except Exception as err:
+            print(f"    didn't work ({err})")
+    return None
+
+
+def download_json(url, tries=3):
+    for attempt in range(tries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "slip-builder"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            if attempt == tries - 1:
+                raise
+            time.sleep(2 + attempt * 3)     # the weather site sometimes drops the first try
+
+
+def weather_kind(code):
+    """Turn a weather code into rain / snow / storm / sun / cloud / fog."""
+    if code in (95, 96, 99):
+        return "storm"
+    if 71 <= code <= 77 or code in (85, 86):
+        return "snow"
+    if 51 <= code <= 67 or 80 <= code <= 82:
+        return "rain"
+    if code in (45, 48):
+        return "fog"
+    if code in (0, 1):
+        return "sun"
+    return "cloud"
+
+
+def game_weather(g):
+    """Forecast at kickoff from Open-Meteo (free, no key). None if indoors or unknown."""
+    home = g["home"]
+    roof = (g.get("roof") or "").lower()
+    if roof in ("dome", "closed") or (home in INDOOR and roof != "open"):
+        return {"kind": "dome"}
+    if g.get("neutral") or home not in STADIUMS:
+        return None
+    lat, lon = STADIUMS[home]
+    url = ("https://api.open-meteo.com/v1/forecast"
+           f"?latitude={lat}&longitude={lon}"
+           "&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m"
+           "&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=America%2FNew_York"
+           f"&start_date={g['day']}&end_date={g['day']}")
+    try:
+        hourly = download_json(url)["hourly"]
+        hour = int((g.get("time") or "13:00").split(":")[0])
+
+        def at(i):
+            return {
+                "hour": hourly["time"][i][-5:],
+                "kind": weather_kind(int(hourly["weather_code"][i] or 0)),
+                "temp": round(hourly["temperature_2m"][i]),
+                "wind": round(hourly["wind_speed_10m"][i]),
+                "rainChance": hourly["precipitation_probability"][i],
+            }
+
+        last = len(hourly["time"]) - 1
+        kickoff = at(min(hour, last))
+        kickoff["hours"] = [at(i) for i in range(min(hour, last), min(hour + 4, last + 1))]
+        return kickoff
+    except Exception as err:
+        print(f"    Open-Meteo didn't answer for {g['away']} @ {home} ({err}), trying the National Weather Service")
+        try:
+            return nws_weather(lat, lon, g)
+        except Exception as err2:
+            print(f"    no forecast for {g['away']} @ {home} ({err2})")
+            return None
+
+
+def nws_weather(lat, lon, g):
+    """Backup forecast from the US National Weather Service (free, no key)."""
+    def get(url):
+        req = urllib.request.Request(url, headers={"User-Agent": "SleeperBuild (sports research site)", "Accept": "application/geo+json"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    hourly_url = get(f"https://api.weather.gov/points/{lat:.4f},{lon:.4f}")["properties"]["forecastHourly"]
+    periods = get(hourly_url)["properties"]["periods"]
+
+    def kind_of(text):
+        t = (text or "").lower()
+        if "thunder" in t: return "storm"
+        if "snow" in t or "flurr" in t or "sleet" in t: return "snow"
+        if "rain" in t or "shower" in t or "drizzle" in t: return "rain"
+        if "fog" in t: return "fog"
+        if "sunny" in t or "clear" in t: return "sun"
+        return "cloud"
+
+    from zoneinfo import ZoneInfo
+    kick = datetime.fromisoformat(f"{g['day']}T{g.get('time') or '13:00'}").replace(tzinfo=ZoneInfo("America/New_York"))
+    # first hour block that contains kickoff (NWS times carry their own time zone)
+    idx = next((i for i, p in enumerate(periods)
+                if datetime.fromisoformat(p["endTime"]) > kick), None)
+    if idx is None:
+        return None
+
+    def at(p):
+        wind = int(re.findall(r"\d+", p.get("windSpeed") or "0")[-1]) if re.findall(r"\d+", p.get("windSpeed") or "") else 0
+        return {"hour": p["startTime"][11:16], "kind": kind_of(p.get("shortForecast")),
+                "temp": p.get("temperature"), "wind": wind,
+                "rainChance": ((p.get("probabilityOfPrecipitation") or {}).get("value") or 0)}
+    kickoff = at(periods[idx])
+    kickoff["hours"] = [at(p) for p in periods[idx:idx + 4]]
+    return kickoff
+
+
+def optional_float(value):
+    try:
+        return None if value in ("", "NA", None) else float(value)
+    except ValueError:
+        return None
+
+
+def optional_int(value):
+    v = optional_float(value)
+    return None if v is None else int(v)
+
+
+def num(value):
+    try:
+        return float(value) if value not in ("", "NA", None) else 0.0
+    except ValueError:
+        return 0.0
+
+
+def stat_values(row):
+    """Turn one row of the stats file into the stats the site uses."""
+    rush = num(row.get("rushing_yards"))
+    rec_yds = num(row.get("receiving_yards"))
+    tds = num(row.get("rushing_tds")) + num(row.get("receiving_tds"))
+    return {
+        "Pass Yds": num(row.get("passing_yards")),
+        "Pass TDs": num(row.get("passing_tds")),
+        "Rush Yds": rush,
+        "Rec Yds": rec_yds,
+        "Receptions": num(row.get("receptions")),
+        "Rush + Rec Yds": rush + rec_yds,
+        "Anytime TD": 1.0 if tds > 0 else 0.0,
+        "Rush + Rec TDs": tds,
+    }
+
+
+# =========================================================
+# PRIZEPICKS LINES (optional) through the OddsPapi data service
+# Needs a free key from oddspapi.io, saved in oddspapi_key.txt next to this
+# script, or in the ODDSPAPI_KEY setting (GitHub secret). Without a key this
+# whole part is skipped. The free plan has 250 requests a month, so it pulls
+# each game's lines at most twice before kickoff and keeps count.
+# =========================================================
+ODDS_BASE = "https://api.oddspapi.io/v4"
+NFL_SPORT, NFL_TOURNAMENT = 14, 31
+MONTHLY_BUDGET = 230                       # stop a little under the 250 limit
+FIXTURES_EVERY_HOURS = 12
+LINES_WITHIN_HOURS = 30                    # only games starting in the next 30 hours
+LINES_EVERY_HOURS = 8                      # and at most once every 8 hours per game
+PP_STATS = [                               # PrizePicks market name -> our stat
+    (r"rush(ing)?\s*\+\s*rec(eiving)?\s*(yards|yds)|rush\s*\+\s*rec\s*yds", "Rush + Rec Yds"),
+    (r"pass(ing)?\s*(touchdowns|tds?)|^td\s*passes", "Pass TDs"),
+    (r"pass(ing)?\s*(yards|yds)", "Pass Yds"),
+    (r"rush(ing)?\s*(yards|yds)", "Rush Yds"),
+    (r"rec(eiving)?\s*(yards|yds)", "Rec Yds"),
+    (r"^receptions$|^receptions\b", "Receptions"),
+    (r"rush(ing)?\s*\+\s*rec(eiving)?\s*(touchdowns|tds?)|^touchdowns$|^tds?$|anytime", "Rush + Rec TDs"),
+    (r"^sacks$", "Sacks"),
+]
+
+
+def oddspapi_key(here):
+    key = os.environ.get("ODDSPAPI_KEY", "").strip()
+    path = os.path.join(here, "oddspapi_key.txt")
+    if not key and os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            key = f.read().strip()
+    return key
+
+
+def prizepicks_lines(players, here):
+    """Returns ({"playerId|stat": line}, note). Uses a cache so most runs make zero requests."""
+    key = oddspapi_key(here)
+    cache_path = os.path.join(here, "prizepicks_cache.json")
+    try:
+        with open(cache_path, encoding="utf-8") as f:
+            cache = json.load(f)
+    except Exception:
+        cache = {}
+    cache.setdefault("usage", {})
+    cache.setdefault("fixtures", {"at": 0, "list": []})
+    cache.setdefault("lines", {})            # fixtureId -> {"at": time, "props": [...]}
+    cache.setdefault("markets", {"at": 0, "map": {}})
+    if not key:
+        return {}, "no key (add oddspapi_key.txt to turn on PrizePicks lines)", ""
+
+    month = datetime.now().strftime("%Y-%m")
+    used = cache["usage"].get(month, 0)
+    now = time.time()
+
+    def call(path, **params):
+        nonlocal used
+        if used >= MONTHLY_BUDGET:
+            raise RuntimeError(f"monthly budget reached ({used} requests)")
+        params["apiKey"] = key
+        url = f"{ODDS_BASE}{path}?{urllib.parse.urlencode(params)}"
+        req = urllib.request.Request(url, headers={"User-Agent": "sleeperbuild"})
+        used += 1
+        cache["usage"][month] = used
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    note = ""
+    try:
+        # Market catalogue: what each market ID means (refresh weekly)
+        if now - cache["markets"]["at"] > 7 * 86400 or not cache["markets"]["map"]:
+            cat = call("/markets")
+            items = cat if isinstance(cat, list) else cat.get("markets", cat.get("data", []))
+            mmap = {}
+            for m in items or []:
+                mid = str(m.get("marketId", m.get("id", "")))
+                outs = {str(o.get("outcomeId", o.get("id"))): (o.get("outcomeName") or o.get("name") or "")
+                        for o in (m.get("outcomes") or [])}
+                mmap[mid] = {"name": m.get("marketName") or m.get("name") or "", "line": m.get("handicap"), "outcomes": outs}
+            cache["markets"] = {"at": now, "map": mmap}
+
+        # This week's NFL games (refresh twice a day)
+        if now - cache["fixtures"]["at"] > FIXTURES_EVERY_HOURS * 3600:
+            start = datetime.now(timezone.utc)
+            fx = call("/fixtures", sportId=NFL_SPORT, tournamentId=NFL_TOURNAMENT,
+                      **{"from": start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                         "to": (start + timedelta(days=8)).strftime("%Y-%m-%dT%H:%M:%SZ")})
+            items = fx if isinstance(fx, list) else fx.get("fixtures", fx.get("data", []))
+            cache["fixtures"] = {"at": now, "list": [
+                {"id": f.get("fixtureId"), "start": f.get("startTime"), "hasOdds": f.get("hasOdds", True),
+                 "teams": [f.get("participant1Name", ""), f.get("participant2Name", "")]} for f in items or []]}
+
+        # Lines for games starting soon
+        for f in cache["fixtures"]["list"]:
+            if not f.get("id") or not f.get("hasOdds", True):
+                continue
+            try:
+                ks = datetime.fromisoformat(str(f["start"]).replace("Z", "+00:00")).timestamp()
+            except Exception:
+                continue
+            hours_away = (ks - now) / 3600
+            last = cache["lines"].get(f["id"], {}).get("at", 0)
+            if 0 < hours_away <= LINES_WITHIN_HOURS and now - last > LINES_EVERY_HOURS * 3600:
+                odds = call("/odds", fixtureId=f["id"], bookmakers="prizepicks")
+                props = []
+                pp = ((odds.get("bookmakerOdds") or {}).get("prizepicks") or {}).get("markets") or {}
+                for mid, market in pp.items():
+                    info = cache["markets"]["map"].get(str(mid), {})
+                    for oid, outcome in (market.get("outcomes") or {}).items():
+                        side = info.get("outcomes", {}).get(str(oid), "")
+                        if side and not side.lower().startswith("over"):
+                            continue                     # one side is enough to read the line
+                        for plid, leg in (outcome.get("players") or {}).items():
+                            if str(plid) == "0" or not leg.get("active", True):
+                                continue
+                            props.append({"player": leg.get("playerName", ""), "market": info.get("name", ""),
+                                          "line": info.get("line")})
+                cache["lines"][f["id"]] = {"at": now, "start": f["start"], "props": props}
+    except Exception as err:
+        note = f"stopped early: {err}"
+
+    # Forget games that already started a day ago
+    cache["lines"] = {k: v for k, v in cache["lines"].items()
+                      if str(v.get("start", "")) >= (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")}
+    with open(cache_path, "w", encoding="utf-8") as f:
+        json.dump(cache, f)
+
+    # Match PrizePicks names ("Last, First") and stats to our players
+    def key_name(n):
+        if "," in n:
+            last, first = n.split(",", 1)
+            n = f"{first.strip()} {last.strip()}"
+        n = re.sub(r"[.'’]", "", n.lower())
+        return re.sub(r"\s+(jr|sr|ii|iii|iv)$", "", n).strip()
+    by_name = defaultdict(list)
+    for p in players.values():
+        by_name[key_name(p["name"] or "")].append(p)
+
+    found = defaultdict(list)          # several lines for one prop = goblin / standard / demon
+    for fx in cache["lines"].values():
+        for prop in fx["props"]:
+            raw = (prop["market"] or "").lower()
+            # Full-game lines say "(incl. overtime)". The others are 1st half / 1st quarter lines.
+            if "overtime" not in raw or "longest" in raw:   # skip 1st-half lines and "longest play" props
+                continue
+            mname = re.sub(r"^over\s*under\s*player\s*", "", raw)
+            mname = re.sub(r"\(.*?\)", "", mname).strip()
+            stat = next((s for pat, s in PP_STATS if re.search(pat, mname)), None)
+            if not stat or prop["line"] is None:
+                continue
+            for p in by_name.get(key_name(prop["player"]), []):
+                found[f"{p['id']}|{stat}"].append(float(prop["line"]))
+    out = {}
+    for k, vals in found.items():
+        vals = sorted(set(vals))
+        out[k] = vals[len(vals) // 2]      # the middle one is the standard line
+        if k.endswith("|Rush + Rec TDs") and out[k] == 0.5:
+            out[k.replace("Rush + Rec TDs", "Anytime TD")] = 0.5
+    used_now = cache["usage"].get(month, 0)
+    newest = max([v.get("at", 0) for v in cache["lines"].values()] or [0])
+    updated = datetime.fromtimestamp(newest).strftime("%b %d, %I:%M %p") if newest else ""
+    return out, note or f"{len(out)} lines · {used_now}/{MONTHLY_BUDGET} requests used this month", updated
+
+
+def main():
+    season = current_season()
+    print(f"Season: {season}")
+
+    # ---------- 1. Player game logs ----------
+    print("\n1) Player stats")
+    rows = download_csv([
+        f"{BASE}/stats_player/stats_player_week_{season}.csv",
+        f"{BASE}/player_stats/player_stats_{season}.csv",
+    ])
+    if not rows:
+        print("\nCould not download player stats. Send this whole window to Claude.")
+        sys.exit(1)
+
+    rows = [r for r in rows if r.get("season_type", "REG") in ("REG", "POST")]
+    print(f"  got {len(rows)} rows")
+
+    players = {}
+    def_totals = defaultdict(lambda: defaultdict(float))  # (opp, pos) -> stat totals
+    def_games = defaultdict(set)                          # (opp, pos) -> weeks
+
+    sacks_allowed = defaultdict(float)   # offense team -> sacks it gave up
+    offense_weeks = defaultdict(set)
+
+    for r in rows:
+        pos = r.get("position", "")
+        team = r.get("team") or r.get("recent_team") or ""
+        if num(r.get("sacks_suffered")):
+            sacks_allowed[team] += num(r.get("sacks_suffered"))
+        if pos in POSITIONS:
+            offense_weeks[team].add(int(num(r.get("week"))))
+
+        # Pass rushers: keep their sacks and QB hits
+        if pos not in POSITIONS and r.get("position_group") in DEF_GROUPS:
+            pid = r.get("player_id")
+            d = players.setdefault(pid, {
+                "id": pid,
+                "name": r.get("player_display_name") or r.get("player_name"),
+                "pos": pos, "team": team, "games": [], "defense": True,
+            })
+            d["team"] = team
+            d["games"].append({"week": int(num(r.get("week"))), "opp": r.get("opponent_team", ""),
+                               "Sacks": num(r.get("def_sacks")), "QB Hits": num(r.get("def_qb_hits")),
+                               "Touches": num(r.get("def_sacks")) + 0.5 * num(r.get("def_qb_hits"))})
+            continue
+        if pos not in POSITIONS:
+            continue
+        team = r.get("team") or r.get("recent_team") or ""
+        opp = r.get("opponent_team", "")
+        week = int(num(r.get("week")))
+        stats = stat_values(r)
+
+        pid = r.get("player_id")
+        p = players.setdefault(pid, {
+            "id": pid,
+            "name": r.get("player_display_name") or r.get("player_name"),
+            "pos": pos,
+            "team": team,
+            "games": [],
+        })
+        p["team"] = team  # latest team wins (handles trades)
+        p["games"].append({"week": week, "opp": opp, **stats,
+                           # pass attempts + carries + targets = how involved he was
+                           "Touches": num(r.get("attempts")) + num(r.get("carries")) + num(r.get("targets"))})
+
+        # What each defense has allowed to each position
+        for stat, value in stats.items():
+            def_totals[(opp, pos)][stat] += value
+        def_games[(opp, pos)].add(week)
+
+    # Only keep defenders who actually get after the QB
+    for pid in [pid for pid, p in players.items() if p.get("defense")]:
+        g = players[pid]["games"]
+        if sum(x["Sacks"] for x in g) < 1 and sum(x["QB Hits"] for x in g) < 4:
+            del players[pid]
+
+    for p in players.values():
+        p["games"].sort(key=lambda g: g["week"], reverse=True)  # newest first
+        p["games"] = p["games"][:GAMES_KEPT]
+
+    # ---------- 2. Defense ranks ----------
+    # rank 1 = allows the FEWEST of that stat to that position (toughest)
+    def_ranks = defaultdict(dict)
+    stat_names = list(stat_values({}).keys())
+    for pos in POSITIONS:
+        teams = [t for (t, p) in def_totals if p == pos and t]
+        for stat in stat_names:
+            per_game = {t: def_totals[(t, pos)][stat] / max(len(def_games[(t, pos)]), 1) for t in teams}
+            ordered = sorted(per_game, key=lambda t: per_game[t])
+            for rank, t in enumerate(ordered, start=1):
+                def_ranks[t].setdefault(pos, {})[stat] = rank
+
+    # Sacks: rank the OFFENSE a pass rusher faces. Rank 1 = gives up the fewest sacks.
+    per_game = {t: sacks_allowed[t] / max(len(offense_weeks[t]), 1) for t in offense_weeks if t}
+    def_positions = {p["pos"] for p in players.values() if p.get("defense")}
+    for rank, t in enumerate(sorted(per_game, key=lambda t: per_game[t]), start=1):
+        for pos in def_positions:
+            def_ranks[t].setdefault(pos, {})["Sacks"] = rank
+
+    # ---------- 3. Schedule: next game per team + this week's games ----------
+    print("\n2) Schedule")
+    games = download_csv([GAMES_URL]) or []
+    season_games = [g for g in games if str(g.get("season")) == str(season)]
+    unplayed = lambda g: g.get("home_score") in ("", "NA", None)
+
+    next_game = {}
+    upcoming = sorted([g for g in season_games if unplayed(g)],
+                      key=lambda g: (g.get("gameday", ""), g.get("gametime", "")))
+    for g in upcoming:
+        home, away = g.get("home_team"), g.get("away_team")
+        info = {"day": g.get("gameday", ""), "time": g.get("gametime", ""), "week": g.get("week", "")}
+        next_game.setdefault(home, {**info, "opp": away, "home": True})
+        next_game.setdefault(away, {**info, "opp": home, "home": False})
+
+    # "This week" = every game in the week of the next unplayed game
+    week_games = []
+    if upcoming:
+        this_week = upcoming[0].get("week")
+        for g in season_games:
+            if g.get("week") == this_week:
+                score = lambda k: None if g.get(k) in ("", "NA", None) else int(num(g.get(k)))
+                week_games.append({
+                    "id": g.get("game_id", g.get("away_team", "") + g.get("home_team", "")),
+                    "week": this_week,
+                    "away": g.get("away_team"), "home": g.get("home_team"),
+                    "day": g.get("gameday", ""), "time": g.get("gametime", ""),
+                    "awayScore": score("away_score"), "homeScore": score("home_score"),
+                    "roof": g.get("roof", ""),
+                    # Betting lines from the nflverse schedule (free consensus lines)
+                    "odds": {
+                        "awayML": optional_int(g.get("away_moneyline")),
+                        "homeML": optional_int(g.get("home_moneyline")),
+                        "spread": optional_float(g.get("spread_line")),   # + = home favored
+                        "total": optional_float(g.get("total_line")),
+                        "overOdds": optional_int(g.get("over_odds")),
+                        "underOdds": optional_int(g.get("under_odds")),
+                    },
+                    "neutral": (g.get("location") or "").lower() == "neutral",
+                })
+        week_games.sort(key=lambda g: (g["day"], g["time"]))
+    print(f"  {len(week_games)} games this week")
+
+    print("\n   Weather forecasts")
+    for g in week_games:
+        g["weather"] = game_weather(g) if g["homeScore"] is None else None
+
+    # ---------- 4. Injury report (optional) ----------
+    print("\n3) Injury report")
+    injuries = {}
+    inj_rows = download_csv([f"{BASE}/injuries/injuries_{season}.csv"]) or []
+
+    # Full injury report for each team playing this week (latest report only)
+    week_teams = {t for g in week_games for t in (g["home"], g["away"])}
+    team_latest = defaultdict(int)
+    for r in inj_rows:
+        team_latest[r.get("team")] = max(team_latest[r.get("team")], int(num(r.get("week"))))
+    team_injuries = defaultdict(list)
+    for r in inj_rows:
+        team = r.get("team")
+        status = r.get("report_status") or ""
+        if (team in week_teams and int(num(r.get("week"))) == team_latest[team]
+                and status and status != "NA"):
+            injury = r.get("report_primary_injury") or ""
+            team_injuries[team].append({
+                "name": r.get("full_name", ""),
+                "pos": r.get("position", ""),
+                "status": status,
+                "injury": "" if injury == "NA" else injury,
+            })
+    order = {"Out": 0, "Doubtful": 1, "Questionable": 2}
+    for team in team_injuries:
+        team_injuries[team].sort(key=lambda i: order.get(i["status"], 3))
+
+    latest_week = defaultdict(int)
+    for r in inj_rows:
+        pid = r.get("gsis_id")
+        week = int(num(r.get("week")))
+        if pid and week >= latest_week[pid]:
+            latest_week[pid] = week
+            status = r.get("report_status") or ""
+            injury = r.get("report_primary_injury") or ""
+            if status and status != "NA":
+                injuries[pid] = f"{status} ({injury})" if injury and injury != "NA" else status
+            else:
+                injuries.pop(pid, None)
+    print(f"  {len(injuries)} players on the latest reports")
+
+    for pid, p in players.items():
+        p["injury"] = injuries.get(pid, "")
+
+    # ---------- 5. Featured players: who actually gets the ball ----------
+    # QB1, top 2 RBs, top 3 WRs, top TE per team, by recent usage
+    # (pass attempts + carries + targets over their last 5 games),
+    # plus the top 2 pass rushers (sacks + half a point per QB hit).
+    how_many = {"QB": 1, "RB": 2, "WR": 3, "TE": 1, "DEF": 2}
+    featured = defaultdict(list)
+    by_team = defaultdict(list)
+    last_played_week = max((g["week"] for p in players.values() for g in p["games"]), default=0)
+    for p in players.values():
+        if p["injury"].startswith("Out") or not p["games"]:
+            continue
+        if p["games"][0]["week"] < last_played_week - 2:  # hasn't played in a while (IR, benched)
+            continue
+        recent = p["games"][:5]
+        p["usage"] = round(sum(g["Touches"] for g in recent) / max(len(recent), 1), 1)
+        by_team[(p["team"], "DEF" if p.get("defense") else p["pos"])].append(p)
+    for (team, pos), group in by_team.items():
+        group.sort(key=lambda p: p["usage"], reverse=True)
+        featured[team] += [p["id"] for p in group[:how_many[pos]]]
+
+    # ---------- 5b. Past matchups vs this week's opponent ----------
+    # Every game each player has had against the team he plays next:
+    # earlier this season plus all of last season. Last season's file never
+    # changes, so it's saved next to this script after the first download.
+    print("\n4) Past matchups")
+    here = os.path.dirname(os.path.abspath(__file__))
+    cache = os.path.join(here, f"stats_{season - 1}.csv")
+    prev_rows = None
+    if os.path.exists(cache):
+        with open(cache, encoding="utf-8") as f:
+            prev_rows = list(csv.DictReader(f))
+    else:
+        prev_rows = download_csv([f"{BASE}/stats_player/stats_player_week_{season - 1}.csv"])
+        if prev_rows:
+            keep = ["player_id", "season", "week", "season_type", "opponent_team", "team", "passing_yards", "passing_tds",
+                    "rushing_yards", "rushing_tds", "receiving_yards", "receiving_tds", "receptions", "def_sacks"]
+            with open(cache, "w", newline="", encoding="utf-8") as f:
+                w = csv.DictWriter(f, fieldnames=keep, extrasaction="ignore")
+                w.writeheader()
+                w.writerows(prev_rows)
+    vs_rows = defaultdict(list)       # player id -> past games vs his next opponent
+    for r in (prev_rows or []) + rows:
+        pid = r.get("player_id")
+        p = players.get(pid)
+        if not p or p["team"] not in next_game:
+            continue
+        if r.get("opponent_team") != next_game[p["team"]]["opp"]:
+            continue
+        g = {"season": int(num(r.get("season"))), "week": int(num(r.get("week"))), "team": r.get("team", "")}
+        g.update(stat_values(r))
+        g["Sacks"] = num(r.get("def_sacks"))
+        g = {k: v for k, v in g.items() if v or k in ("season", "week")}   # skip zeros to keep the file small
+        vs_rows[pid].append(g)
+    for pid, games in vs_rows.items():
+        games.sort(key=lambda g: (g["season"], g["week"]), reverse=True)
+        players[pid]["vs"] = games[:6]
+    print(f"  {len(vs_rows)} players have played their next opponent before")
+
+    # ---------- 5c. PrizePicks lines (only if you added a key) ----------
+    print("\n5) PrizePicks lines")
+    pp_lines, pp_note, pp_updated = prizepicks_lines(players, here)
+    print(f"  {pp_note}")
+
+    # ---------- 6. Save data.js ----------
+    data = {
+        "season": season,
+        "updated": datetime.now().strftime("%b %d, %I:%M %p"),
+        "players": sorted(players.values(), key=lambda p: p["name"] or ""),
+        "defRanks": def_ranks,
+        "nextGame": next_game,
+        "weekGames": week_games,
+        "featured": featured,
+        "teamInjuries": team_injuries,
+        "ppLines": pp_lines,
+        "ppNote": pp_note,
+        "ppUpdated": pp_updated,
+    }
+    # Save next to this script, so it works no matter where it's run from
+    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data.js")
+    with open(out, "w", encoding="utf-8") as f:
+        f.write("window.NFL_DATA = ")
+        json.dump(data, f, separators=(",", ":"))
+        f.write(";\n")
+
+    print(f"\nDone! Saved {len(players)} players to data.js")
+
+
+if __name__ == "__main__":
+    main()

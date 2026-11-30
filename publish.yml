@@ -1,0 +1,62 @@
+# SleeperBuild: refresh the NFL data and publish the site.
+# Runs every 30 minutes, whenever you upload new files, or when you press "Run workflow".
+name: Update data and publish
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Remembers the PrizePicks line cache between runs, so the free plan's
+      # 250 requests a month aren't used up by the 30-minute schedule.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            prizepicks_cache.json
+            stats_*.csv
+          key: sleeperbuild-cache-${{ github.run_id }}
+          restore-keys: sleeperbuild-cache-
+
+      - name: Download fresh NFL data
+        env:
+          ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}   # set in Settings > Secrets and variables > Actions
+        run: python update_data.py
+
+      - name: Gather the site files
+        run: |
+          mkdir -p _site
+          cp index.html data.js _site/
+          cp sleeperbuild-logo.png _site/ 2>/dev/null || true
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
