@@ -1505,6 +1505,18 @@
     .logo-icon { filter: drop-shadow(0 0 10px rgba(124,255,79,.25)); }
     .card { background: linear-gradient(180deg, #1a1e27 0%, #161920 100%); box-shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px rgba(0,0,0,.25); }
     .prop { transition: border-color .15s, transform .15s, box-shadow .15s; }
+    /* Every player card breathes with the same green glow as the SleeperBot button.
+       The glow lives on its own layer and only its opacity animates, so 200 cards
+       pulsing stays smooth on phones. */
+    .prop { border-color: rgba(124, 255, 79, .35); }
+    .prop::after {
+      content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; z-index: 0;
+      border: 1.5px solid rgba(124, 255, 79, .75);
+      box-shadow: 0 0 22px rgba(124, 255, 79, .55), inset 0 0 12px rgba(124, 255, 79, .18);
+      opacity: .35; animation: cardGlow 3s ease-in-out infinite; will-change: opacity;
+    }
+    @keyframes cardGlow { 50% { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .prop::after { animation: none; opacity: .6; } }
     .prop:hover { transform: translateY(-2px); box-shadow: 0 0 0 1px rgba(124,255,79,.35), 0 12px 30px rgba(0,0,0,.35), 0 0 24px rgba(124,255,79,.08); }
     .prop-line, .line-edit, .big, .mini-pct, .ml-pct, .gl-v, .li-nums b { font-variant-numeric: tabular-nums; }
     .btn-under.picked { background: #ff4fd8; }
