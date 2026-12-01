@@ -812,8 +812,12 @@ def prizepicks_lines(players, here, schedule=None):
                     props = prev["props"]                # nothing new posted: keep what we had
                 cache["lines"][f["id"]] = {"at": now, "start": f["start"], "props": props, "stage": stage}
 
-        # Past weeks' lines from OddsPapi's history (spare requests only)
-        backfill_history(call, cache, schedule, lambda: used)
+        # Past weeks' lines from OddsPapi's history (spare requests only).
+        # Its own errors (like "too many requests") just wait for the next run.
+        try:
+            backfill_history(call, cache, schedule, lambda: used)
+        except Exception as err:
+            print(f"    backfill paused: {err}")
     except Exception as err:
         note = f"stopped early: {err}"
 
@@ -895,6 +899,7 @@ def backfill_history(call, cache, schedule, used_now):
         if w["fixtures"] is None:
             if spare() <= 0:
                 return
+            time.sleep(6)                     # OddsPapi wants a pause between calls
             ks = by_week[wk]
             fx = call("/fixtures", sportId=NFL_SPORT, tournamentId=NFL_TOURNAMENT,
                       **{"from": (min(ks) - timedelta(hours=12)).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -907,18 +912,22 @@ def backfill_history(call, cache, schedule, used_now):
                 continue
             if calls >= BACKFILL_PER_RUN or spare() <= 0:
                 return
-            if calls:
-                time.sleep(5.5)
+            time.sleep(6)                     # the history endpoint allows one call every 5 seconds
             calls += 1
             try:
                 hist = call("/historical-odds", fixtureId=f["id"], bookmakers="prizepicks")
                 rows = _parse_history(hist, cache, f["start"])
                 bf["raw"][f["id"]] = rows
-                print(f"    backfill week {wk} game {f['id']}: {len(rows)} lines")
+                named = sum(1 for r in rows if r.get("name") or cache["plnames"].get(r["pid"]))
+                print(f"    backfill week {wk} game {f['id']}: {len(rows)} lines ({named} with names)")
+                if not rows:   # show the shape once, to help fix the reader if OddsPapi changes it
+                    print("      sample:", json.dumps(hist)[:400])
             except Exception as err:
                 print(f"    backfill {f['id']} didn't work ({err})")
                 if "429" in str(err):
-                    return
+                    return                    # too fast: same game gets tried next run
+                if "404" not in str(err):
+                    continue                  # a hiccup: try this game again next run
             w["done"].append(f["id"])
 
 
