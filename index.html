@@ -790,9 +790,9 @@
     /* ===== DRAGGABLE LINE ===== */
     .chart { cursor: ns-resize; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     .chart .drag-handle { cursor: ns-resize; }
-    .chart .drag-handle rect { fill: #eef0f4; stroke: #0b0f16; stroke-width: 2; filter: drop-shadow(0 2px 6px rgba(0,0,0,.6)); transition: fill .12s; }
+    .chart .drag-handle rect { fill: #7cff4f; stroke: #0b0f16; stroke-width: 2; filter: drop-shadow(0 0 6px rgba(124,255,79,.5)); transition: filter .12s; }
     .chart .drag-handle text { fill: #0b0f16; }
-    .chart.dragging .drag-handle rect { fill: #7cff4f; filter: drop-shadow(0 0 10px rgba(124,255,79,.8)); }
+    .chart.dragging .drag-handle rect { filter: drop-shadow(0 0 12px rgba(124,255,79,.95)); }
     .chart.dragging #dragLine { stroke: #7cff4f; }
     .chart-hint { text-align: center; margin-top: 4px; }
     .adjust { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); }
