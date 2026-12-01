@@ -612,16 +612,23 @@ def main():
         next_game.setdefault(home, {**info, "opp": away, "home": True})
         next_game.setdefault(away, {**info, "opp": home, "home": False})
 
-    # "This week" = every game in the week of the next unplayed game
+    # "This week" = every game in the week of the next unplayed game.
+    # When that week is nearly done (only Monday night left), the next
+    # week's games are added too, so Thursday and Sunday show up early.
     week_games = []
     if upcoming:
         this_week = upcoming[0].get("week")
+        weeks = {this_week}
+        left = sum(1 for g in upcoming if g.get("week") == this_week)
+        if left < 4:
+            weeks.add(str(int(num(this_week)) + 1))
+        print(f"  showing week(s) {', '.join(sorted(weeks, key=lambda w: int(num(w))))} ({left} game(s) left in week {this_week})")
         for g in season_games:
-            if g.get("week") == this_week:
+            if g.get("week") in weeks:
                 score = lambda k: None if g.get(k) in ("", "NA", None) else int(num(g.get(k)))
                 week_games.append({
                     "id": g.get("game_id", g.get("away_team", "") + g.get("home_team", "")),
-                    "week": this_week,
+                    "week": g.get("week"),
                     "away": g.get("away_team"), "home": g.get("home_team"),
                     "day": g.get("gameday", ""), "time": g.get("gametime", ""),
                     "awayScore": score("away_score"), "homeScore": score("home_score"),
