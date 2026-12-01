@@ -1797,6 +1797,7 @@
     </div>
     <div class="bot-log" id="botLog"></div>
     <div class="bot-input">
+      <button class="bot-icon-btn" id="botBreak" title="Break down one of my slips">🔍</button>
       <button class="bot-icon-btn" id="botAttach" title="Upload a screenshot">📸</button>
       <input type="file" id="botFile" accept="image/*" hidden>
       <textarea id="botText" placeholder="Type your picks…"></textarea>
@@ -5779,6 +5780,7 @@
   }
 
   const menuButtons = () => [
+    { label: "🔍 Break down a slip", do: pickSlipToBreak },
     { label: "📸 Upload screenshot", do: () => $("botFile").click() },
     { label: "⌨️ Type my picks", style: "cyan", do: typeHelp },
     { label: "❓ What can you do?", style: "pink", do: about },
@@ -5818,12 +5820,29 @@
   }
 
   // ---------- Typed picks ----------
+  // "🔍 Break down a slip": pick the slip you're building or any tracked slip
+  async function pickSlipToBreak() {
+    const opts = [];
+    if (slip.length) opts.push({ label: `🧾 The one I'm building (${slip.length} leg${slip.length > 1 ? "s" : ""})`,
+      do: () => report({ intro: `🔍 Breaking down the slip you're building. Here's why each leg can hit, and what could go wrong:` }) });
+    tracked.slice(0, 8).forEach(t => {
+      const s = slipLive(t);
+      const tag = s.won ? "💰" : s.lost ? "❌" : s.anyLive ? "🔴" : "⏱️";
+      opts.push({ label: `${tag} ${t.name} · ${t.legs.length} leg${t.legs.length > 1 ? "s" : ""} · ${t.payout}x`, style: "cyan",
+        do: () => report({ legs: t.legs.filter(l => byId(l.id)), payout: t.payout, intro: `🔍 Breaking down <b>${t.name}</b> (${t.legs.map(l => shortName(l.name)).join(", ")}). Here's why each leg can hit, and what could go wrong:` }) });
+    });
+    if (!opts.length) return say(`You don't have any slips yet. Add legs from the board, or send me a screenshot, and I'll break it down. 📸`, menuButtons().slice(1, 3));
+    return say(opts.length === 1 ? `Got one slip. Want me to break it down?` : `Which slip should I break down?`, opts);
+  }
+  $("botBreak").addEventListener("click", () => { if (!bot.booted) bot.booted = true; addMsg("user", "🔍 Break down a slip"); pickSlipToBreak(); });
+
   async function sendText() {
     const text = $("botText").value.trim();
     if (!text) return;
     $("botText").value = "";
     addMsg("user", esc(text).replace(/\n/g, "<br>"));
     if (!bot.booted) bot.booted = true;
+    if (/^\s*(break\s*(it\s*)?down|breakdown|analy[sz]e|check)\b.*\b(slip|slips|lineup|picks?)?\s*$/i.test(text) && text.length < 40) return pickSlipToBreak();
     await handleParsed(parseSlipText(text, true), "typed");
   }
   $("botSend").addEventListener("click", sendText);
