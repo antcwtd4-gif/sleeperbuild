@@ -1633,7 +1633,7 @@
     .game-box.hub-tile .teams { color: var(--green); }
     .hub-count { background: var(--green); color: #0b0d12; border-radius: 999px; padding: 0 7px; font-size: 11px; font-weight: 900; margin-left: 4px; vertical-align: 1px; }
     #hubPanel.hub-in { animation: hubIn .25s ease-out; }
-    @keyframes hubIn { from { transform: translateX(-60%); opacity: .3; } }
+    @keyframes hubIn { from { transform: translateX(60%); opacity: .3; } }
     .hub-head h2 { margin: 0 0 4px; }
     .hub-tabs { display: flex; gap: 8px; overflow-x: auto; margin: 14px 0 10px; padding-bottom: 2px; scrollbar-width: none; }
     .hub-tabs::-webkit-scrollbar { display: none; }
@@ -4129,7 +4129,7 @@
     document.addEventListener("touchstart", e => {
       g = null;
       if (e.touches.length !== 1) return;
-      // Home board (nothing open): swipe right to pull the Hub in from the left
+      // Home board (nothing open): swipe right-to-left to pull the Hub in
       if (!openStack.length) {
         const t = e.target;
         if (document.body.classList.contains("slip-open") || t.closest("#dragHandle, .bot-panel, aside.slip, input, select, textarea, .topbar") || hScroller(t)) return;
@@ -4156,7 +4156,7 @@
       const dx = e.touches[0].clientX - g.x, dy = e.touches[0].clientY - g.y;
       if (!g.dir) {
         if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-        if (g.hub ? dx < 0 && -dx > Math.abs(dy) : dx > 0 && dx > Math.abs(dy) * 1.4) g.dir = g.hub ? "left" : "right";
+        if (g.home ? dx < 0 && -dx > Math.abs(dy) * 1.4 : dx > 0 && dx > Math.abs(dy) * 1.4) g.dir = g.home ? "left" : "right";
         else if (g.sheet && dy > 0 && dy > Math.abs(dx) * 1.4 && g.el.scrollTop <= 0) g.dir = "down";
         else { g = null; return; }                                 // a normal scroll
         g.el.style.transition = "none";
@@ -4164,7 +4164,7 @@
       e.preventDefault();
       const d = g.dir === "right" ? Math.max(0, dx) : g.dir === "left" ? Math.max(0, -dx) : Math.max(0, dy);
       g.d = d;
-      if (g.home) { g.el.style.transform = `translateX(${Math.min(d, 160) * 0.35}px)`; return; }   // the board nudges over
+      if (g.home) { g.el.style.transform = `translateX(${-Math.min(d, 160) * 0.35}px)`; return; }   // the board nudges over
       g.el.style.transform = g.dir === "right" ? `translateX(${d}px)` : g.dir === "left" ? `translateX(${-d}px)` : `translateY(${d}px)`;
       g.el.style.opacity = String(Math.max(0.4, 1 - d / 600));
     }, { passive: false });
@@ -4437,7 +4437,7 @@
       <button class="back-btn" data-back title="Back" aria-label="Back">‹</button>
       <div class="hub-head">
         <h2>🌐 The Hub</h2>
-        <div class="muted small">NFL, fantasy and gaming news, all in one spot. Tap a story to read it. Swipe left to close.</div>
+        <div class="muted small">NFL, fantasy and gaming news, all in one spot. Tap a story to read it. Swipe right to close.</div>
       </div>
       <div class="hub-tabs">${HUB_TABS.map(([k, label]) => `<button class="hub-tab ${k === hubTab ? "on" : ""}" data-hubtab="${k}">${label}</button>`).join("")}</div>
       <div class="hub-list">${list.length ? list.map(item).join("") : `<div class="muted small" style="padding:16px 4px">No stories yet. They fill in with the next data update.</div>`}</div>`;
@@ -4457,7 +4457,7 @@
     renderStrip();
   }
 
-  // Swipe LEFT on the Hub to close it. Uses pointer events (what Android
+  // Swipe left-to-right on the Hub to close it (same as every other page). Uses pointer events (what Android
   // Chrome reports most reliably), and reads the whole swipe from start to
   // finish, so a quick flick counts as much as a slow drag.
   (() => {
@@ -4474,11 +4474,11 @@
       const dx = e.clientX - s.x, dy = e.clientY - s.y;
       if (!s.dir) {
         if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
-        if (dx < 0 && -dx > Math.abs(dy) * 0.9) { s.dir = "left"; box.style.transition = "none"; try { box.setPointerCapture(e.pointerId); } catch {} }
+        if (dx > 0 && dx > Math.abs(dy) * 0.9) { s.dir = "right"; box.style.transition = "none"; try { box.setPointerCapture(e.pointerId); } catch {} }
         else { s = null; return; }                       // up/down: that's a scroll
       }
-      s.d = Math.max(0, -dx);
-      box.style.transform = `translateX(${-s.d}px)`;
+      s.d = Math.max(0, dx);
+      box.style.transform = `translateX(${s.d}px)`;
       box.style.opacity = String(Math.max(0.4, 1 - s.d / 600));
     });
     const finish = e => {
@@ -4489,7 +4489,7 @@
       const fast = d > 50 && d / Math.max(1, Date.now() - t) > 0.3;      // a quick flick
       if (d > Math.min(100, window.innerWidth * 0.25) || fast) {
         box.style.transition = "transform .18s ease-out, opacity .18s ease-out";
-        box.style.transform = "translateX(-100%)"; box.style.opacity = "0";
+        box.style.transform = "translateX(100%)"; box.style.opacity = "0";
         setTimeout(() => { goBack(); setTimeout(() => { box.style.transition = ""; box.style.transform = ""; box.style.opacity = ""; }, 60); }, 170);
       } else reset();
     };
