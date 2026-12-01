@@ -644,6 +644,8 @@
     @media (max-width: 700px) { .gp-board .grid { margin-inline: -30px; } }   /* 14 + 16 on phones */
     .ha-split { display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: center; font-size: 13px; margin-top: 8px; }
     .ha-split .ha-now { width: 100%; text-align: center; color: var(--muted); }
+    /* No pull-down-to-refresh: the app refreshes itself, and an accidental pull reloads the page */
+    html, body { overscroll-behavior-y: none; }
     .news-slot:empty { display: none; }
     .news-slot { margin: 14px 0; }
     .news-item { display: block; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; color: var(--text); text-decoration: none; border-left: 3px solid #4ff3ff; }
