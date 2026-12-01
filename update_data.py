@@ -187,17 +187,26 @@ def current_season():
     return today.year if today.month >= 3 else today.year - 1
 
 
-def download_csv(urls):
-    """Try each URL in order and return the rows of the first one that works."""
+def download_csv(urls, tries=3):
+    """Try each URL in order and return the rows of the first one that works.
+
+    GitHub's download links sometimes fail for a moment (e.g. "jwt:expired"),
+    so each URL gets a few tries with a short wait before moving on.
+    A 404 means the file isn't there, so that one isn't retried.
+    """
     for url in urls:
-        try:
-            print(f"  downloading {url}")
-            req = urllib.request.Request(url, headers={"User-Agent": "slip-builder"})
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                text = resp.read().decode("utf-8")
-            return list(csv.DictReader(io.StringIO(text)))
-        except Exception as err:
-            print(f"    didn't work ({err})")
+        for attempt in range(1, tries + 1):
+            try:
+                print(f"  downloading {url}" + (f" (try {attempt})" if attempt > 1 else ""))
+                req = urllib.request.Request(url, headers={"User-Agent": "slip-builder"})
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    text = resp.read().decode("utf-8")
+                return list(csv.DictReader(io.StringIO(text)))
+            except Exception as err:
+                print(f"    didn't work ({err})")
+                if "404" in str(err) or attempt == tries:
+                    break
+                time.sleep(10 * attempt)
     return None
 
 

@@ -62,5 +62,16 @@ jobs:
         with:
           path: _site
 
+      # GitHub's publishing service sometimes hiccups for a minute.
+      # If it does, wait and try once more before calling the run a failure.
       - id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Wait a minute if publishing hiccuped
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 60
+
+      - id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
