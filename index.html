@@ -5163,6 +5163,34 @@
         lean: soft ? 1 : tough ? -1 : 0 });
     }
 
+    // 4b. Sack props: his pass rush, the QB he's facing, their banged-up linemen
+    if (sacks && opp) {
+      const gs = player.games.slice(0, 10), n = gs.length;
+      if (n) {
+        const sk = gs.reduce((t, g) => t + (g.Sacks || 0), 0), withSack = gs.filter(g => (g.Sacks || 0) > 0).length;
+        const hits = gs.reduce((t, g) => t + (g["QB Hits"] || 0), 0);
+        const due = hits / n >= 1.5 && sk / n < 0.5;
+        f.push({ icon: "🎯", title: `His pass rush: ${sk} sack${sk === 1 ? "" : "s"} in his last ${n}`,
+          text: `Got home in ${withSack} of ${n} games, with ${hits} QB hits (${(hits / n).toFixed(1)} a game).${due ? " Lots of pressure without the sacks lately: he's due." : ""}`,
+          lean: due || withSack / n >= 0.5 ? 1 : withSack / n <= 0.2 ? -1 : 0, short: due ? "he's getting pressure and is due" : `he's had a sack in ${withSack} of ${n}` });
+      }
+      // their starting QB: the one who's been taking the snaps lately
+      const qb = DATA.players.filter(x => x.team === opp && x.pos === "QB" && x.games.length && !isOut(x))
+        .sort((a, b) => (b.games[0].week - a.games[0].week) || ((b.games[0].Touches || 0) - (a.games[0].Touches || 0)))[0];
+      const qg = qb ? qb.games.filter(g => g.Sacked != null).slice(0, 10) : [];
+      if (qg.length >= 3) {
+        const per = qg.reduce((t, g) => t + g.Sacked, 0) / qg.length;
+        const rough = qg.filter(g => g.Sacked >= 3).length;
+        f.push({ icon: "🎯", title: `${shortName(qb.name)} gets sacked ${per.toFixed(1)} times a game`,
+          text: `Sacked 3+ times in ${rough} of his last ${qg.length}. ${per >= 3 ? "He holds the ball or his line struggles: good spot for a pass rusher." : per <= 1.5 ? "Gets the ball out fast. Sacks are hard to come by against him." : "About league average."}`,
+          lean: per >= 3 ? 1 : per <= 1.5 ? -1 : 0, short: `${shortName(qb.name)} gets sacked ${per.toFixed(1)} a game` });
+      }
+      const ol = teamInjuryList(opp).filter(i => OLINE.test(i.pos) && /^(Questionable|Doubtful)$/.test(i.status));
+      if (ol.length) f.push({ icon: "🩹", title: `${opp} linemen banged up`,
+        text: `${ol.slice(0, 4).map(i => `${i.name} (${i.pos}, ${i.status})`).join(", ")}. If they sit or play hurt, he could be facing backups.`,
+        lean: ol.some(i => i.status === "Doubtful") ? 1 : 0 });
+    }
+
     // 5. Past games vs this opponent (this season + last season)
     const vs = player.vs || [];
     if (opp) {
@@ -5199,8 +5227,27 @@
     else if (w) {
       const notes = weatherImpact(w, p.pos);
       const bad = w.wind >= 15 || ["rain", "snow", "storm"].includes(w.kind);
-      f.push({ icon: WX_ICON[w.kind] || "🌤️", title: `Kickoff: ${weatherText(w)}`, text: notes.join(" ") || "Nice football weather. No effect expected.",
-        lean: bad ? (air ? -1 : ground ? 1 : 0) : 0 });
+      const wet = ["rain", "snow", "storm"].includes(w.kind);
+      if (sacks && bad) notes.push(wet
+        ? "Wet, sloppy footing: QBs struggle to escape the pocket and hold the ball longer, a slight bump for sacks (and strip-sack fumbles). Teams may run more, so fewer dropbacks cut the other way."
+        : "Strong wind: QBs hold it longer waiting on throws, a small bump for sacks. More runs means fewer dropbacks, though.");
+      if (ground && bad && !notes.some(n => /run/i.test(n))) notes.push("Bad weather usually means a run-heavier game plan.");
+      const wxFactor = { icon: WX_ICON[w.kind] || "🌤️", title: `Kickoff: ${weatherText(w)}`, text: notes.join(" ") || "Nice football weather. No effect expected.",
+        lean: bad ? (air ? -1 : ground ? 1 : sacks ? 1 : 0) : 0 };
+      f.push(wxFactor);
+      // What the books think: they know the forecast when they set the line
+      const pp = DATA.ppLines && DATA.ppLines[p.id];
+      const avg = p.logs.length >= 3 ? avgOf(p.logs.slice(0, 10)) : null;
+      if (bad && air && pp != null && avg) {
+        if (pp >= avg * 0.95) {
+          wxFactor.lean = 0;                                      // don't fade on weather alone
+          f.push({ icon: "📊", title: "Books aren't fading the weather",
+            text: `PrizePicks still has him at <b>${pp}</b> (his L10 avg is ${avg.toFixed(1)}). Books know the forecast and set the line there anyway, so they expect him to play through it. Lean with the books: don't fade the pass on weather alone.`, lean: 0 });
+        } else if (pp <= avg * 0.85) {
+          f.push({ icon: "📊", title: "Weather's already priced in",
+            text: `The line (<b>${pp}</b>) is already well under his ${avg.toFixed(1)} average. Books lowered it for the conditions, so the Under isn't the free edge it looks like.`, lean: 0 });
+        }
+      }
     }
 
     if (!w && !p.stat.includes("Sacks")) f.push({ icon: "🌤️", title: "Weather: no forecast yet", text: "Forecasts post a few days out. It fills in on its own once update_data.py grabs it.", lean: 0 });

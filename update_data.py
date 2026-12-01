@@ -605,7 +605,9 @@ def main():
         p["team"] = team  # latest team wins (handles trades)
         p["games"].append({"week": week, "opp": opp, **stats,
                            # pass attempts + carries + targets = how involved he was
-                           "Touches": num(r.get("attempts")) + num(r.get("carries")) + num(r.get("targets"))})
+                           "Touches": num(r.get("attempts")) + num(r.get("carries")) + num(r.get("targets")),
+                           # QBs: times sacked (for pass rushers' sack props)
+                           **({"Sacked": num(r.get("sacks_suffered"))} if pos == "QB" else {})})
 
         # What each defense has allowed to each position
         for stat, value in stats.items():
