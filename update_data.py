@@ -345,9 +345,11 @@ def stat_values(row):
 ODDS_BASE = "https://api.oddspapi.io/v4"
 NFL_SPORT, NFL_TOURNAMENT = 14, 31
 MONTHLY_BUDGET = 230                       # stop a little under the 250 limit
-FIXTURES_EVERY_HOURS = 12
-LINES_WITHIN_HOURS = 30                    # only games starting in the next 30 hours
-LINES_EVERY_HOURS = 8                      # and at most once every 8 hours per game
+FIXTURES_EVERY_HOURS = 48                  # the schedule (8 days ahead) rarely changes: every 2 days
+# Each game's lines are pulled 3 times: ~3 days out (when PrizePicks usually
+# posts them), the day before, and a few hours before kickoff for final moves.
+# 3 pulls x ~15 games a week + a schedule check every 2 days = ~210 a month (plan: 250).
+LINE_PULLS_AT_HOURS = [72, 24, 4]
 PP_STATS = [                               # PrizePicks market name -> our stat
     (r"rush(ing)?\s*\+\s*rec(eiving)?\s*(yards|yds)|rush\s*\+\s*rec\s*yds", "Rush + Rec Yds"),
     (r"pass(ing)?\s*(touchdowns|tds?)|^td\s*passes", "Pass TDs"),
@@ -435,8 +437,11 @@ def prizepicks_lines(players, here):
             except Exception:
                 continue
             hours_away = (ks - now) / 3600
-            last = cache["lines"].get(f["id"], {}).get("at", 0)
-            if 0 < hours_away <= LINES_WITHIN_HOURS and now - last > LINES_EVERY_HOURS * 3600:
+            prev = cache["lines"].get(f["id"], {})
+            # Which pull is due: the smallest checkpoint we've reached and haven't done yet
+            due = [h for h in LINE_PULLS_AT_HOURS if hours_away <= h]
+            stage = min(due) if due else None
+            if 0 < hours_away and stage is not None and stage < prev.get("stage", 10**6):
                 odds = call("/odds", fixtureId=f["id"], bookmakers="prizepicks")
                 props = []
                 pp = ((odds.get("bookmakerOdds") or {}).get("prizepicks") or {}).get("markets") or {}
@@ -451,7 +456,9 @@ def prizepicks_lines(players, here):
                                 continue
                             props.append({"player": leg.get("playerName", ""), "market": info.get("name", ""),
                                           "line": info.get("line")})
-                cache["lines"][f["id"]] = {"at": now, "start": f["start"], "props": props}
+                if not props and prev.get("props"):
+                    props = prev["props"]                # nothing new posted: keep what we had
+                cache["lines"][f["id"]] = {"at": now, "start": f["start"], "props": props, "stage": stage}
     except Exception as err:
         note = f"stopped early: {err}"
 
