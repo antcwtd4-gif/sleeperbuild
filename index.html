@@ -5459,6 +5459,7 @@
       const stat = pl.pos === "QB" ? "Pass Yds" : "Rec Yds";
       const id = propId(pl.id, stat);
       if (slip.some(l => l.id === id)) return;
+      if (stat === "Rec Yds" && byId(id).line < 20) return;          // deep backups aren't real stack pieces
       const f = pairFit(leg, { id, side: leg.side });
       if (f && f.lift > 0.3 && f.both >= 3) ideas.push({ id, side: leg.side, f, pl });
     });
