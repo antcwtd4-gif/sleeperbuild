@@ -575,6 +575,8 @@
     .mb { margin-top: 14px; border: 1px solid rgba(79, 243, 255, .35); }
     .mb-top { margin: 0 0 14px; }
     .team-chip { display: inline-block; padding: 3px 11px; border-radius: 8px; border: 2px solid; color: #fff; font-weight: 900; font-size: 14px; letter-spacing: .03em; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+    .update-bar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 200; padding: 10px 18px; border-radius: 999px; border: 1px solid var(--green); background: #0b0f16; color: var(--text); font-size: 14px; box-shadow: 0 0 20px rgba(124,255,79,.4); cursor: pointer; white-space: nowrap; }
+    .update-bar b { color: var(--green); }
     .news-slot:empty { display: none; }
     .news-slot { margin: 14px 0; }
     .news-item { display: block; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; color: var(--text); text-decoration: none; border-left: 3px solid #4ff3ff; }
@@ -3012,6 +3014,30 @@
   }
 
   setInterval(() => pollNews(), 5 * 60 * 1000);
+
+  // =========================================================
+  // AUTO-UPDATE: phones keep an old copy for up to 10 minutes.
+  // Check version.txt (never cached) and offer a refresh when it changes.
+  // =========================================================
+  const BUILD = "__BUILD__";
+  let updateShown = false;
+  async function checkForUpdate() {
+    if (updateShown || BUILD.startsWith("__")) return;      // local copy: nothing to compare
+    try {
+      const v = (await fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(r => r.text())).trim();
+      if (v && v !== BUILD) {
+        updateShown = true;
+        const bar = document.createElement("button");
+        bar.className = "update-bar";
+        bar.innerHTML = "🆕 New version of SleeperBuild · <b>tap to refresh</b>";
+        bar.onclick = () => location.reload();
+        document.body.appendChild(bar);
+      }
+    } catch {}
+  }
+  setInterval(checkForUpdate, 3 * 60 * 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkForUpdate(); });
+  setTimeout(checkForUpdate, 5000);
   setTimeout(() => pollNews(), 1500);
 
   let live = {};          // "LV@CLE" -> live status from the scoreboard

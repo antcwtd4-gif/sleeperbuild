@@ -50,6 +50,9 @@ jobs:
         run: |
           mkdir -p _site
           cp index.html data.js _site/
+          # Stamp the build so open pages can tell when a new version is live
+          sed -i "s/__BUILD__/${GITHUB_SHA}/" _site/index.html
+          echo "${GITHUB_SHA}" > _site/version.txt
           cp sleeperbuild-logo.png _site/ 2>/dev/null || true
 
       - uses: actions/configure-pages@v5
