@@ -1068,8 +1068,10 @@
 
     @media (max-width: 700px) {
       .bot-panel { inset: 0; width: 100vw; height: 100dvh; border-radius: 0; border: none; }
-      .bot-fab { right: 12px; bottom: 72px; padding: 5px; font-size: 0; gap: 0; }
-      .bot-fab svg { width: 44px; height: 44px; }
+      .bot-fab { right: 10px; bottom: 74px; padding: 3px; font-size: 0; gap: 0; transition: opacity .25s, transform .25s; }
+      .bot-fab svg { width: 36px; height: 36px; }
+      .bot-fab.scrolling { opacity: .25; transform: scale(.9); }
+      .layout { padding-bottom: 150px !important; }
     }
     @media (prefers-reduced-motion: reduce) {
       .bot-fab { animation: none; }
@@ -1148,7 +1150,7 @@
       .player h2 { font-size: 20px; }
       .gp-head h2 { font-size: 20px; }
       .sb-team b { font-size: 26px; }
-      .sb-team span { display: none; }
+      .sb-team > span:not(.team-chip) { display: none; }
       .section-title { font-size: 18px; }
       .game-head { flex-direction: column; align-items: flex-start; gap: 4px; }
       .prop-line, .line-edit { font-size: 26px; }
@@ -1305,8 +1307,12 @@
     @media (max-width: 900px) {
       .slip > .mini-slips { display: none; }      /* phones: shown above the gamecast instead */
       .gp-mini:not(:empty) { display: block; margin-top: 12px; }
-      .gp-mini .mini-list { display: flex; overflow-x: auto; gap: 8px; padding-bottom: 4px; }
-      .gp-mini .mini-card { min-width: 230px; }
+      .gp-mini .mini-list { display: flex; overflow-x: auto; gap: 8px; padding-bottom: 4px; scroll-snap-type: x mandatory; scrollbar-width: none; }
+      .gp-mini .mini-list::-webkit-scrollbar { display: none; }
+      .gp-mini .mini-card { min-width: 82%; scroll-snap-align: start; }
+      .mini-dots { display: flex; justify-content: center; gap: 6px; margin-top: 6px; }
+      .mini-dots span { width: 7px; height: 7px; border-radius: 99px; background: var(--line); transition: width .2s, background .2s; }
+      .mini-dots span.on { width: 18px; background: var(--green); }
     }
     /* Gamecast with your slips beside the field */
     .gc-wrap { display: grid; grid-template-columns: 1fr; gap: 12px; }
@@ -3376,10 +3382,10 @@
     box.innerHTML = `
       <div class="gp-box gc">
         <div class="scorebug">
-          <div class="sb-team">${teamBadge({ team: g.away, name: teamName(g.away) })}<span>${teamName(g.away)}</span><b>${L.awayScore}</b></div>
+          <div class="sb-team">${teamChip(g.away)}<span>${teamName(g.away)}</span><b>${L.awayScore}</b></div>
           <div class="sb-mid">${L.state === "in" ? `<span class="live">🔴 ${L.detail}</span>` : `<b>${L.detail || "Final"}</b>`}
             ${s.downDistanceText ? `<div class="small">${s.downDistanceText}</div>` : ""}</div>
-          <div class="sb-team right"><b>${L.homeScore}</b><span>${teamName(g.home)}</span>${teamBadge({ team: g.home, name: teamName(g.home) })}</div>
+          <div class="sb-team right"><b>${L.homeScore}</b><span>${teamName(g.home)}</span>${teamChip(g.home)}</div>
         </div>
         <div class="gc-wrap">
           <div class="gc-main">
@@ -3733,8 +3739,32 @@
     }).join("");
     return `
       <button class="mini-head" data-minitoggle>🎯 My slips <span class="muted">(${tracked.length})</span><span class="chev">${miniOpen ? "▾" : "▸"}</span></button>
-      ${miniOpen ? `<div class="mini-list">${cards}</div>` : ""}`;
+      ${miniOpen ? `<div class="mini-list">${cards}</div>
+        ${tracked.length > 1 ? `<div class="mini-dots">${tracked.map((_, i) => `<span class="${i === 0 ? "on" : ""}"></span>`).join("")}</div>` : ""}` : ""}`;
   }
+
+  // Dots follow whichever slip card you've swiped to
+  document.addEventListener("scroll", e => {
+    const list = e.target.closest && e.target.closest(".mini-list");
+    if (!list) return;
+    const dots = list.parentElement.querySelectorAll(".mini-dots span");
+    if (!dots.length) return;
+    const card = list.firstElementChild;
+    const i = Math.round(list.scrollLeft / ((card ? card.offsetWidth : 1) + 8));
+    dots.forEach((d, j) => d.classList.toggle("on", j === Math.min(i, dots.length - 1)));
+  }, true);
+
+  // SleeperBot fades while you scroll so it doesn't hide what you're reading
+  (() => {
+    let t;
+    window.addEventListener("scroll", () => {
+      const fab = document.getElementById("botFab");
+      if (!fab) return;
+      fab.classList.add("scrolling");
+      clearTimeout(t);
+      t = setTimeout(() => fab.classList.remove("scrolling"), 700);
+    }, { passive: true });
+  })();
 
   function renderMiniSlips() {
     const html = miniSlipsHtml();
