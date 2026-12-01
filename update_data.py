@@ -166,9 +166,10 @@ def betting_records(season_games):
     return rec
 
 
-def last_meetings(games, a, b, how_many=3):
-    """The most recent finished games between two teams, any season."""
-    met = [g for g in final_games(games) if {g.get("home_team"), g.get("away_team")} == {a, b}]
+def last_meetings(games, a, b, how_many=3, skip_id=None):
+    """The most recent finished games between two teams, any season (not counting this one)."""
+    met = [g for g in final_games(games) if {g.get("home_team"), g.get("away_team")} == {a, b}
+           and g.get("game_id") != skip_id]
     met.sort(key=lambda g: g.get("gameday", ""), reverse=True)
     return [{"season": int(num(g.get("season"))), "week": g.get("week"), "home": g.get("home_team"),
              "away": g.get("away_team"), "homeScore": int(num(g.get("home_score"))),
@@ -661,7 +662,7 @@ def main():
                 g["margin"] = m
 
     for g in week_games:
-        g["h2h"] = last_meetings(games, g["away"], g["home"])
+        g["h2h"] = last_meetings(games, g["away"], g["home"], skip_id=g["id"])
 
     print("\n   Weather forecasts")
     for g in week_games:

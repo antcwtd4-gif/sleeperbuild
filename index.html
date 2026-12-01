@@ -5448,7 +5448,8 @@
       const live = s => ["division", "wildcard", "bubble", "chasing"].includes(s);
       if (live(A.status) && H.status === "out") out.push(`Motivation edge to ${teamName(g.away)}: they're still alive, ${teamName(g.home)} aren't.`);
       if (live(H.status) && A.status === "out") out.push(`Motivation edge to ${teamName(g.home)}: they're still alive, ${teamName(g.away)} aren't.`);
-      if (live(A.status) && live(H.status) && A.left <= 6) out.push(`Both teams are in the playoff mix, so expect playoff intensity.`);
+      const inMix = st => ["division", "wildcard", "bubble"].includes(st);
+      if (inMix(A.status) && inMix(H.status) && A.left <= 6) out.push(`Both teams are in the playoff mix, so expect playoff intensity.`);
     }
     const last = (g.h2h || [])[0];
     if (last) {
