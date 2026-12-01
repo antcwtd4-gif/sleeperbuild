@@ -6600,10 +6600,54 @@
   }
 
   // Phones: the slip is a drawer. Tap the bar to open/close.
-  document.getElementById("slipHandle").addEventListener("click", () => {
-    const open = document.querySelector("aside.slip").classList.toggle("open");
+  function setSlipOpen(open) {
+    document.querySelector("aside.slip").classList.toggle("open", open);
     document.body.classList.toggle("slip-open", open);
+  }
+  document.getElementById("slipHandle").addEventListener("click", () => {
+    if (slipDragged) { slipDragged = false; return; }       // that was a swipe, not a tap
+    setSlipOpen(!document.querySelector("aside.slip").classList.contains("open"));
   });
+
+  // Phones: swipe the slip down to close it, swipe the bar up to open it
+  let slipDragged = false;
+  (() => {
+    const el = document.querySelector("aside.slip");
+    let g = null;
+    el.addEventListener("touchstart", e => {
+      g = null;
+      if (!isPhone() || e.touches.length !== 1) return;
+      const onHandle = !!e.target.closest(".slip-handle");
+      const open = el.classList.contains("open");
+      if (!onHandle && (!open || el.scrollTop > 0)) return;     // inside the slip and scrolled down: just scroll
+      if (e.target.closest(".leg-swipe") && !onHandle) { g = { y: e.touches[0].clientY, x: e.touches[0].clientX, open, legs: true }; return; }
+      g = { y: e.touches[0].clientY, x: e.touches[0].clientX, open, dragging: false };
+    }, { passive: true });
+    el.addEventListener("touchmove", e => {
+      if (!g) return;
+      const dy = e.touches[0].clientY - g.y, dx = e.touches[0].clientX - g.x;
+      if (!g.dragging) {
+        if (Math.abs(dy) < 8 || Math.abs(dx) > Math.abs(dy)) { if (Math.abs(dx) > 8) g = null; return; }   // sideways = leg swipe
+        if (g.open ? dy < 0 : dy > 0) { g = null; return; }      // wrong way: let it scroll
+        g.dragging = true;
+        el.style.transition = "none";
+      }
+      e.preventDefault();
+      g.dy = dy;
+      el.style.transform = g.open ? `translateY(${Math.max(0, dy)}px)` : `translateY(calc(100% - 58px + ${Math.min(0, dy)}px))`;
+    }, { passive: false });
+    const end = () => {
+      if (!g || !g.dragging) { g = null; return; }
+      const dy = g.dy || 0;
+      el.style.transition = ""; el.style.transform = "";
+      slipDragged = true; setTimeout(() => { slipDragged = false; }, 350);
+      if (g.open && dy > 90) setSlipOpen(false);
+      else if (!g.open && dy < -40) setSlipOpen(true);
+      g = null;
+    };
+    el.addEventListener("touchend", end);
+    el.addEventListener("touchcancel", end);
+  })();
 
   // =========================================================
   // 9. START THE PAGE
