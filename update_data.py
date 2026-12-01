@@ -20,6 +20,7 @@ import os
 import sys
 import urllib.request
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 import re
 import time
 import urllib.parse
@@ -419,6 +420,68 @@ def read_feed(source, url):
     return out
 
 
+SITE_DATA_URL = "https://antcwtd4-gif.github.io/sleeperbuild/data.js"
+
+
+def _previous_hub_images():
+    """Pictures we already found last run (so we don't look them up again)."""
+    try:
+        req = urllib.request.Request(SITE_DATA_URL, headers={"User-Agent": "slip-builder"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            text = resp.read().decode("utf-8")
+        old = json.loads(text[text.index("{"):text.rstrip().rstrip(";").rindex("}") + 1]).get("hub") or {}
+        return {it["u"]: it.get("i", "") for cat in old.values() for it in cat if it.get("i") or it.get("n")}
+    except Exception as err:
+        print(f"  (no earlier pictures: {err})")
+        return {}
+
+
+def _page_image(url):
+    """The story's share picture (og:image), read from the top of its page."""
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; SleeperBuild news hub)"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            head = resp.read(300_000).decode("utf-8", "ignore")
+        for pat in (r'<meta[^>]+(?:property|name)=["\'](?:og:image|twitter:image)(?::src)?["\'][^>]*content=["\']([^"\']+)',
+                    r'<meta[^>]+content=["\']([^"\']+)["\'][^>]*(?:property|name)=["\'](?:og:image|twitter:image)'):
+            m = re.search(pat, head, re.I)
+            if m:
+                img = ihtml.unescape(m.group(1)).strip()
+                if img.startswith("//"):
+                    img = "https:" + img
+                if img.startswith("http"):
+                    return img
+    except Exception:
+        pass
+    return ""
+
+
+def add_hub_pictures(hub, limit=90):
+    known = _previous_hub_images()
+    todo = []
+    for cat in hub.values():
+        for it in cat:
+            if it.get("i"):
+                continue
+            if it["u"] in known:
+                if known[it["u"]]:
+                    it["i"] = known[it["u"]]
+                else:
+                    it["n"] = 1                     # looked before, no picture
+            else:
+                todo.append(it)
+    todo = todo[:limit]
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        for it, img in zip(todo, pool.map(lambda x: _page_image(x["u"]), todo)):
+            if img:
+                it["i"] = img
+            else:
+                it["n"] = 1
+    have = sum(1 for cat in hub.values() for it in cat if it.get("i"))
+    total = sum(len(cat) for cat in hub.values())
+    print(f"  pictures: {have} of {total} stories ({len(todo)} looked up this run)")
+
+
 def hub_news():
     hub = {}
     for cat, feeds in HUB_FEEDS.items():
@@ -444,6 +507,10 @@ def hub_news():
                 per[it["s"]] += 1
                 kept.append(it)
         hub[cat] = kept[:HUB_KEEP]
+    try:
+        add_hub_pictures(hub)
+    except Exception as err:
+        print(f"  pictures didn't work ({err})")
     return hub
 
 

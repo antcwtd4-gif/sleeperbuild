@@ -1640,6 +1640,7 @@
     .hub-item { display: flex; gap: 12px; align-items: flex-start; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel-2); color: var(--text); text-decoration: none; }
     .hub-item:hover { border-color: var(--green); }
     .hub-img { width: 92px; height: 70px; min-width: 92px; border-radius: 10px; object-fit: cover; background: var(--line); }
+    .hub-logo { object-fit: contain; padding: 8px; background: radial-gradient(circle, #262b36 0%, #1a1e27 100%); }
     .hub-ph { display: flex; align-items: center; justify-content: center; font-size: 26px; }
     .hub-body { min-width: 0; }
     .hub-h { font-weight: 800; line-height: 1.25; }
@@ -4308,7 +4309,7 @@
   // =========================================================
   const HUB_TABS = [["top", "🔥 Top"], ["nfl", "🏈 NFL"], ["fantasy", "📊 Fantasy"], ["games", "🎮 Gaming"]];
   const HUB_LIVE = [
-    ["nfl", "ESPN", "https://www.espn.com/espn/rss/nfl/news"],
+    ["nfl", "ESPN", "https://site.api.espn.com/apis/site/v2/sports/football/nfl/news?limit=40", "json"],
     ["nfl", "CBS Sports", "https://www.cbssports.com/rss/headlines/nfl/"],
     ["fantasy", "ESPN Fantasy", "https://www.espn.com/espn/rss/fantasy/news"],
     ["fantasy", "RotoWire", "https://www.rotowire.com/rss/news.php?sport=NFL"],
@@ -4332,8 +4333,15 @@
     if (Date.now() - hubLiveAt < 5 * 60e3) return;
     hubLiveAt = Date.now();
     const got = { nfl: [], fantasy: [], games: [] };
-    await Promise.all(HUB_LIVE.map(async ([cat, source, url]) => {
-      try { got[cat].push(...hubParse(await (await fetch(url, { cache: "no-store" })).text(), source)); } catch {}
+    await Promise.all(HUB_LIVE.map(async ([cat, source, url, kind]) => {
+      try {
+        const res = await fetch(url, { cache: "no-store" });
+        if (kind === "json") {         // ESPN's news API: comes with photos
+          const j = await res.json();
+          got[cat].push(...(j.articles || []).map(a => ({ t: a.headline, u: (a.links && a.links.web && a.links.web.href) || "", s: source,
+            d: a.published || "", x: hubPlain(a.description || ""), i: (a.images && a.images[0] && a.images[0].url) || undefined })).filter(x => x.t && x.u));
+        } else got[cat].push(...hubParse(await res.text(), source));
+      } catch {}
     }));
     hubLive = got;
     if (!document.getElementById("hubPanel").classList.contains("hidden")) renderHub();
@@ -4341,7 +4349,12 @@
   function hubItems(cat) {
     const base = (DATA.hub && DATA.hub[cat]) || [];
     const seen = new Set(), out = [];
-    [...(hubLive[cat] || []), ...base].forEach(x => { const k = hubKey(x.t); if (!seen.has(k)) { seen.add(k); out.push({ ...x, cat }); } });
+    const byKey = {};
+    [...(hubLive[cat] || []), ...base].forEach(x => {
+      const k = hubKey(x.t);
+      if (!seen.has(k)) { seen.add(k); byKey[k] = { ...x, cat }; out.push(byKey[k]); }
+      else if (!byKey[k].i && x.i) byKey[k].i = x.i;      // same story from both: keep whichever has a photo
+    });
     return out.sort((a, b) => (b.d || "").localeCompare(a.d || ""));
   }
   function hubList() {
@@ -4350,6 +4363,20 @@
     const lists = ["nfl", "fantasy", "games"].map(c => hubItems(c).slice(0, 12));
     return lists.flat().sort((a, b) => (b.d || "").localeCompare(a.d || "")).slice(0, 36);
   }
+  // No photo? Use the logo of the team (or the player's team) the story is about
+  const ESPN_LOGO = { LA: "lar", WAS: "wsh" };
+  let hubNames = null;
+  function hubLogo(x) {
+    if (!hubNames) {
+      hubNames = {};
+      DATA.players.forEach(p => { if (!isDef(p.pos) && p.name) hubNames[p.name.toLowerCase()] = p.team; });
+    }
+    const text = (x.t + " " + (x.x || "")).toLowerCase();
+    let team = Object.keys(TEAM_BY_NAME).find(n => new RegExp("\\b" + n + "\\b").test(text));
+    team = team ? TEAM_BY_NAME[team] : null;
+    if (!team) { const who = Object.keys(hubNames).find(n => text.includes(n)); team = who ? hubNames[who] : null; }
+    return team ? `https://a.espncdn.com/i/teamlogos/nfl/500/${(ESPN_LOGO[team] || team).toLowerCase()}.png` : null;
+  }
   let hubSeenAt = load("hubSeen", 0);
   function renderHub() {
     const box = document.getElementById("hubPanel");
@@ -4357,7 +4384,12 @@
     const catChip = { nfl: "🏈 NFL", fantasy: "📊 Fantasy", games: "🎮 Gaming" };
     const item = x => `
       <a class="hub-item" href="${esc(x.u)}" target="_blank" rel="noopener">
-        ${x.i ? `<img class="hub-img" src="${esc(x.i)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='<div class=&quot;hub-img hub-ph&quot;>📰</div>'">` : `<div class="hub-img hub-ph">${(catChip[x.cat] || "📰").split(" ")[0]}</div>`}
+        ${(() => {
+          const ph = `<div class=&quot;hub-img hub-ph&quot;>${(catChip[x.cat] || "📰").split(" ")[0]}</div>`;
+          if (x.i) return `<img class="hub-img" src="${esc(x.i)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='${ph}'">`;
+          const logo = x.cat !== "games" && hubLogo(x);
+          return logo ? `<img class="hub-img hub-logo" src="${logo}" alt="" loading="lazy" onerror="this.outerHTML='${ph}'">` : ph.replace(/&quot;/g, '"');
+        })()}
         <div class="hub-body">
           <div class="hub-h">${x.d && new Date(x.d).getTime() > hubSeenAt && hubSeenAt ? `<span class="hub-new">NEW</span> ` : ""}${esc(x.t)}</div>
           ${x.x && x.x !== x.t ? `<div class="hub-x">${esc(x.x)}</div>` : ""}
