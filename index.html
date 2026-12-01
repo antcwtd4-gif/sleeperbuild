@@ -1625,12 +1625,15 @@
     /* =========================================================
        THE HUB (news)
        ========================================================= */
-    .hub-btn {
-      display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
-      background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
-      border-radius: 999px; padding: 8px 14px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    .game-box.hub-tile {
+      min-width: 128px; position: sticky; left: 0; z-index: 3; flex-shrink: 0;
+      background: linear-gradient(135deg, #1d2a1c 0%, #161a20 100%); border-color: rgba(124,255,79,.45);
+      box-shadow: 6px 0 14px rgba(0,0,0,.45);
     }
-    .hub-btn:hover { border-color: var(--green); }
+    .game-box.hub-tile .teams { color: var(--green); }
+    .hub-count { background: var(--green); color: #0b0d12; border-radius: 999px; padding: 0 7px; font-size: 11px; font-weight: 900; margin-left: 4px; vertical-align: 1px; }
+    #hubPanel.hub-in { animation: hubIn .25s ease-out; }
+    @keyframes hubIn { from { transform: translateX(-60%); opacity: .3; } }
     .hub-head h2 { margin: 0 0 4px; }
     .hub-tabs { display: flex; gap: 8px; overflow-x: auto; margin: 14px 0 10px; padding-bottom: 2px; scrollbar-width: none; }
     .hub-tabs::-webkit-scrollbar { display: none; }
@@ -1648,15 +1651,8 @@
     .hub-meta { color: var(--muted); font-size: 12px; margin-top: 6px; }
     .hub-new { background: var(--green); color: #0b0d12; border-radius: 6px; padding: 0 5px; font-size: 10px; font-weight: 900; vertical-align: 2px; }
     @media (max-width: 700px) {
-      .topbar { gap: 8px; }
-      .topbar .logo-text { font-size: 17px; }
-      .topbar .logo-icon { width: 40px; height: 40px; }
-      .hub-btn { padding: 6px 9px; font-size: 12.5px; gap: 4px; }
+      .game-box.hub-tile { min-width: 112px; }
       .hub-img { width: 76px; height: 60px; min-width: 76px; }
-    }
-    @media (max-width: 400px) {
-      .hub-btn span { display: none; }
-      .hub-btn { width: 32px; height: 32px; padding: 0; justify-content: center; font-size: 15px; }
     }
   </style>
 </head>
@@ -1712,7 +1708,6 @@
 
       <span class="logo-text">Sleeper<span>Build</span></span>
     </div>
-    <button id="hubBtn" class="hub-btn" title="News: NFL, fantasy and gaming">🌐 <span>Hub</span></button>
     <input id="search" class="search" placeholder="Search any player or team" autocomplete="off">
     <div id="searchDrop" class="search-drop hidden"></div>
     <button id="helpBtn" class="help-btn" title="How SleeperBuild works">?</button>
@@ -2693,7 +2688,7 @@
       renderGrid();
     }
     if (type === "myslips") document.getElementById("mySlipsPanel").classList.add("hidden");
-    if (type === "hub") document.getElementById("hubPanel").classList.add("hidden");
+    if (type === "hub") { document.getElementById("hubPanel").classList.add("hidden"); renderStrip(); }
     if (type === "game") {
       selectedGame = null;
       document.getElementById("gamePanel").classList.add("hidden");
@@ -2751,10 +2746,11 @@
       .filter(x => x.status.key !== "final");
 
     if (!games.length) {
-      strip.innerHTML = `<span class="muted small">No games left this week. Run update_data.py after the new week's schedule is out.</span>`;
+      strip.innerHTML = (typeof hubTileHtml === "function" ? hubTileHtml() : "") + `<span class="muted small" style="align-self:center">No games left this week. Run update_data.py after the new week's schedule is out.</span>`;
       return;
     }
-    strip.innerHTML = games.map(({ g, status }) => `
+    const hubTile = typeof hubTileHtml === "function" ? hubTileHtml() : "";
+    strip.innerHTML = hubTile + games.map(({ g, status }) => `
       <button class="game-box ${wxClass(g.weather)} ${g.id === selectedGame ? "active" : ""} ${gameStatus(g).key === "live" ? "is-live" : ""}" data-game="${g.id}"
         style="--c1:${(TEAM_COLORS[g.away] || ["#444"])[0]};--c2:${(TEAM_COLORS[g.home] || ["#444"])[0]}">
         <div class="wx"></div><span class="gb-stripe"></span>
@@ -2768,6 +2764,7 @@
   }
 
   document.getElementById("gameStrip").addEventListener("click", e => {
+    if (e.target.closest("[data-hubtile]")) return openHub();
     const box = e.target.closest("[data-game]");
     if (box) openGame(box.dataset.game);
   });
@@ -4128,7 +4125,16 @@
     };
     document.addEventListener("touchstart", e => {
       g = null;
-      if (e.touches.length !== 1 || !openStack.length) return;
+      if (e.touches.length !== 1) return;
+      // Home board (nothing open): swipe right to pull the Hub in from the left
+      if (!openStack.length) {
+        const t = e.target;
+        if (document.body.classList.contains("slip-open") || t.closest("#dragHandle, .bot-panel, aside.slip, input, select, textarea, .topbar") || hScroller(t)) return;
+        const x = e.touches[0].clientX, y = e.touches[0].clientY;
+        if (x < 24 && !(window.matchMedia("(display-mode: standalone)").matches || navigator.standalone)) return;
+        g = { el: document.querySelector(".layout"), x, y, dir: null, home: true };
+        return;
+      }
       const top = openStack[openStack.length - 1];
       const el = document.getElementById(PANEL[top.type]);
       const t = e.target;
@@ -4139,31 +4145,39 @@
       // in the browser (not installed), the left edge belongs to the browser's own back swipe
       if (x < 24 && !(window.matchMedia("(display-mode: standalone)").matches || navigator.standalone)) return;
       const sheet = top.type === "player" && isPhone();
-      g = { el, x, y, dir: null, sheet, startScroll: sheet ? el.scrollTop : 0 };
+      g = { el, x, y, dir: null, sheet, startScroll: sheet ? el.scrollTop : 0, hub: top.type === "hub" };
     }, { passive: true });
     document.addEventListener("touchmove", e => {
       if (!g || e.touches.length !== 1) return;
       const dx = e.touches[0].clientX - g.x, dy = e.touches[0].clientY - g.y;
       if (!g.dir) {
         if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-        if (dx > 0 && dx > Math.abs(dy) * 1.4) g.dir = "right";
+        if (g.hub ? dx < 0 && -dx > Math.abs(dy) * 1.4 : dx > 0 && dx > Math.abs(dy) * 1.4) g.dir = g.hub ? "left" : "right";
         else if (g.sheet && dy > 0 && dy > Math.abs(dx) * 1.4 && g.el.scrollTop <= 0) g.dir = "down";
         else { g = null; return; }                                 // a normal scroll
         g.el.style.transition = "none";
       }
       e.preventDefault();
-      const d = g.dir === "right" ? Math.max(0, dx) : Math.max(0, dy);
+      const d = g.dir === "right" ? Math.max(0, dx) : g.dir === "left" ? Math.max(0, -dx) : Math.max(0, dy);
       g.d = d;
-      g.el.style.transform = g.dir === "right" ? `translateX(${d}px)` : `translateY(${d}px)`;
+      if (g.home) { g.el.style.transform = `translateX(${Math.min(d, 160) * 0.35}px)`; return; }   // the board nudges over
+      g.el.style.transform = g.dir === "right" ? `translateX(${d}px)` : g.dir === "left" ? `translateX(${-d}px)` : `translateY(${d}px)`;
       g.el.style.opacity = String(Math.max(0.4, 1 - d / 600));
     }, { passive: false });
     const end = () => {
       if (!g || !g.dir) { g = null; return; }
       const { el, dir, d = 0 } = g;
-      const done = d > (dir === "right" ? Math.min(110, window.innerWidth * 0.28) : 120);
+      const done = d > (dir === "right" || dir === "left" ? Math.min(110, window.innerWidth * 0.28) : 120);
+      if (g.home) {
+        el.style.transition = "transform .18s ease-out"; el.style.transform = "";
+        setTimeout(() => { el.style.transition = ""; }, 200);
+        g = null;
+        if (done) openHub(true);
+        return;
+      }
       el.style.transition = "transform .2s ease-out, opacity .2s ease-out";
       if (done) {
-        el.style.transform = dir === "right" ? "translateX(100%)" : "translateY(100%)";
+        el.style.transform = dir === "right" ? "translateX(100%)" : dir === "left" ? "translateX(-100%)" : "translateY(100%)";
         el.style.opacity = "0";
         setTimeout(() => { goBack(); setTimeout(() => { el.style.transition = ""; el.style.transform = ""; el.style.opacity = ""; }, 60); }, 190);
       } else {
@@ -4424,8 +4438,9 @@
       <div class="hub-tabs">${HUB_TABS.map(([k, label]) => `<button class="hub-tab ${k === hubTab ? "on" : ""}" data-hubtab="${k}">${label}</button>`).join("")}</div>
       <div class="hub-list">${list.length ? list.map(item).join("") : `<div class="muted small" style="padding:16px 4px">No stories yet. They fill in with the next data update.</div>`}</div>`;
   }
-  function openHub() {
+  function openHub(swiped) {
     const box = document.getElementById("hubPanel");
+    if (swiped === true) { box.classList.remove("hub-in"); void box.offsetWidth; box.classList.add("hub-in"); }
     if (box.classList.contains("hidden")) pushPanel("hub");
     ["detail", "gamePanel", "mySlipsPanel"].forEach(id => document.getElementById(id).classList.add("hidden"));
     document.body.classList.remove("sheet-open");
@@ -4434,9 +4449,19 @@
     box.scrollIntoView({ behavior: "instant", block: "start" });
     hubRefresh();
     // stories after this visit count as NEW next time
-    setTimeout(() => { hubSeenAt = Date.now(); save("hubSeen", hubSeenAt); }, 1500);
+    setTimeout(() => { hubSeenAt = Date.now(); save("hubSeen", hubSeenAt); renderStrip(); }, 1500);
+    renderStrip();
   }
-  document.getElementById("hubBtn").addEventListener("click", openHub);
+  // The Hub tile that leads the games row: how many new stories since your last visit
+  function hubTileHtml() {
+    const all = ["nfl", "fantasy", "games"].flatMap(c => (DATA.hub && DATA.hub[c]) || []);
+    const fresh = hubSeenAt ? all.filter(x => x.d && new Date(x.d).getTime() > hubSeenAt).length : 0;
+    const open = !document.getElementById("hubPanel").classList.contains("hidden");
+    return `<button class="game-box hub-tile ${open ? "active" : ""}" data-hubtile title="The Hub: NFL, fantasy and gaming news">
+      <div class="teams">🌐 Hub${fresh ? ` <span class="hub-count">${fresh > 99 ? "99+" : fresh}</span>` : ""}</div>
+      <div class="meta">News · Fantasy · Gaming</div>
+    </button>`;
+  }
   document.getElementById("hubPanel").addEventListener("click", e => {
     if (e.target.closest("[data-back]")) return goBack();
     const t = e.target.closest("[data-hubtab]");
