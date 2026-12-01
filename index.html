@@ -4,6 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SleeperBuild</title>
+  <!-- Installable app (Add to Home Screen) -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0b0f16">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="SleeperBuild">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
@@ -587,6 +595,11 @@
       body.sheet-open { overflow: hidden; }
     }
     @keyframes sheetUp { from { transform: translateY(30px); opacity: .4; } }
+    .install-bar { position: fixed; left: 10px; right: 10px; top: 10px; z-index: 190; display: flex; gap: 6px; align-items: stretch; animation: sheetUp .3s ease-out; }
+    .install-go { flex: 1; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--green); background: #0b0f16; color: var(--text); font-size: 14px; text-align: left; box-shadow: 0 0 20px rgba(124,255,79,.3); cursor: pointer; }
+    .install-go b { color: var(--green); }
+    .install-x { width: 44px; border-radius: 14px; border: 1px solid var(--line); background: #0b0f16; color: var(--muted); font-size: 16px; cursor: pointer; }
+    @media (min-width: 901px) { .install-bar { left: auto; right: 22px; top: 80px; width: 380px; } }
     .news-slot:empty { display: none; }
     .news-slot { margin: 14px 0; }
     .news-item { display: block; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; color: var(--text); text-decoration: none; border-left: 3px solid #4ff3ff; }
@@ -3063,6 +3076,40 @@
     } catch {}
   }
   setInterval(checkForUpdate, 3 * 60 * 1000);
+
+  // =========================================================
+  // INSTALL AS AN APP
+  // Android/Chrome: a real "Install" button. iPhone: Safari has no button,
+  // so we show the Share -> Add to Home Screen steps once.
+  // =========================================================
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+  const isInstalled = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  let installPrompt = null;
+  function showInstallBar(html, onTap) {
+    if (isInstalled() || load("installDismissed", 0) > Date.now() - 14 * 864e5 || document.querySelector(".install-bar")) return;
+    const bar = document.createElement("div");
+    bar.className = "install-bar";
+    bar.innerHTML = `<button class="install-go">${html}</button><button class="install-x" title="Not now">✕</button>`;
+    bar.querySelector(".install-go").onclick = onTap;
+    bar.querySelector(".install-x").onclick = () => { save("installDismissed", Date.now()); bar.remove(); };
+    document.body.appendChild(bar);
+  }
+  window.addEventListener("beforeinstallprompt", e => {
+    e.preventDefault();
+    installPrompt = e;
+    showInstallBar("📲 <b>Install SleeperBuild</b> as an app", async () => {
+      installPrompt.prompt();
+      const choice = await installPrompt.userChoice.catch(() => ({}));
+      document.querySelector(".install-bar")?.remove();
+      if (choice.outcome === "accepted") toast("📲 Installed! Find SleeperBuild on your home screen.", "info");
+    });
+  });
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
+  if (isIOS && !isInstalled()) setTimeout(() => showInstallBar("📲 <b>Get the app:</b> tap <b>Share</b> ⬆️ then <b>Add to Home Screen</b>", () => {
+    toast("In Safari: tap the Share button ⬆️ at the bottom, scroll down, tap <b>Add to Home Screen</b>.", "info");
+  }), 4000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) checkForUpdate(); });
   setTimeout(checkForUpdate, 5000);
   setTimeout(() => pollNews(), 1500);
