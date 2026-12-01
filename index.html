@@ -6037,20 +6037,34 @@
   // Teammates who've hit along with this leg most often (for stack ideas)
   function stackIdeas(leg) {
     const p = byId(leg.id);
-    if (!p || isDef(p.pos)) return [];
-    const wantPos = p.pos === "QB" ? ["WR", "TE"] : ["WR", "TE"].includes(p.pos) ? ["QB"] : [];
-    if (!wantPos.length || !p.stat.match(/Pass|Rec/)) return [];
-    const mates = DATA.players.filter(pl => pl.team === p.team && wantPos.includes(pl.pos) && pl.id !== p.playerId && pl.games.length >= 5 && !isOut(pl));
+    if (!p || isDef(p.pos) || leg.side !== "Over") return [];
     const ideas = [];
-    mates.forEach(pl => {
-      const stat = pl.pos === "QB" ? "Pass Yds" : "Rec Yds";
+    const consider = (pl, stat, why, share) => {
       const id = propId(pl.id, stat);
-      if (slip.some(l => l.id === id)) return;
-      if (stat === "Rec Yds" && byId(id).line < 20) return;          // deep backups aren't real stack pieces
-      const f = pairFit(leg, { id, side: leg.side });
-      if (f && f.lift > 0.3 && f.both >= 3) ideas.push({ id, side: leg.side, f, pl });
-    });
-    return ideas.sort((x, y) => y.f.lift - x.f.lift).slice(0, 2);
+      if (slip.some(l => l.id === id) || isOut(pl) || pl.games.length < 4) return;
+      const q = byId(id);
+      if (!q || (stat === "Rec Yds" && q.line < 20) || (stat === "Receptions" && q.line < 2)) return;   // deep backups aren't real stack pieces
+      const f = pairFit(leg, { id, side: "Over" });
+      if (f && f.kind === "against") return;
+      ideas.push({ id, side: "Over", f, pl, why, score: share * 4 + (f ? f.lift : 0) });
+    };
+    const qbN = n => poss(shortName(n));
+    if (p.pos === "QB" && /Pass/.test(p.stat)) {
+      // his favorite targets, and his check-down back if he leans on one
+      const t = targetTree(p.team), lg = leagueShares();
+      t.rows.filter(o => o.pl.pos !== "RB").slice(0, 3).forEach(o => consider(o.pl, "Rec Yds",
+        `${pctS(o.k.all)} of ${qbN(p.name)} targets${o.k.rankKey === 1 ? `, his top 3rd-down look` : ""}`, o.k.all));
+      const rb = t.rows.find(o => o.pl.pos === "RB");
+      if (rb && t.rb >= lg.rb + 0.05) consider(rb.pl, "Receptions", `${shortName(p.name)} checks down a lot, and ${shortName(rb.pl.name)} is the outlet (${pctS(rb.k.all)} of targets)`, rb.k.all);
+    } else if (CATCHERS.includes(p.pos) && /Rec|Receptions/.test(p.stat)) {
+      const k = keyTargets(playerById(p.playerId)), qb = teamQB(p.team);
+      if (qb && k && k.all >= 0.15) consider(qb, "Pass Yds", `${shortName(qb.name)} throws to ${shortName(p.name)} ${pctS(k.all)} of the time${k.rankKey === 1 ? ` and he's the top 3rd-down look` : ""}`, k.all);
+    }
+    ideas.sort((x, y) => y.score - x.score);
+    const rbIdea = ideas.find(x => x.pl.pos === "RB");
+    const top = ideas.slice(0, 2);
+    if (rbIdea && !top.includes(rbIdea)) top[1] = rbIdea;          // the check-down back always gets a spot
+    return top.filter(Boolean);
   }
 
   function slipFitHtml() {
@@ -6064,14 +6078,20 @@
         if (pa.game && pa.game === pb.game) notes.push(`<div class="fit">🏟️ <b>${legLabel(a)}</b> and <b>${legLabel(b)}</b> are in the same game. A shootout helps overs on both sides; a slugfest hurts them.</div>`);
         continue;
       }
+      // QB + one of his receivers: how much he throws to him
+      const [qbL, rcL] = pa.pos === "QB" ? [pa, pb] : pb.pos === "QB" ? [pb, pa] : [null, null];
+      if (qbL && CATCHERS.includes(rcL.pos)) {
+        const k = keyTargets(playerById(rcL.playerId));
+        if (k) notes.push(`<div class="fit ${k.all >= 0.2 ? "together" : ""}">🎯 <b>${shortName(qbL.name)} → ${shortName(rcL.name)}</b>: ${pctS(k.all)} of his targets${k.rankKey === 1 ? `, #1 on 3rd down` : ""}${k.rankLate === 1 ? `, #1 late in close games` : ""}. ${k.all >= 0.25 ? "A real connection, so this stack makes sense." : k.all >= 0.18 ? "A solid piece of the passing game." : "Not his main guy, so the stack is looser."}</div>`);
+      }
       const f = pairFit(a, b);
       if (!f) continue;
       const exp = Math.round(f.expected);
-      if (f.kind === "together") notes.push(`<div class="fit together">🔗 <b>${legLabel(a)}</b> + <b>${legLabel(b)}</b> hit together <b>${f.both} of ${f.n}</b> weeks (chance alone ≈${exp}). Good stack: when one hits, the other usually does too.</div>`);
-      else if (f.kind === "against") notes.push(`<div class="fit against">⚠️ <b>${legLabel(a)}</b> + <b>${legLabel(b)}</b> only hit together <b>${f.both} of ${f.n}</b> weeks (chance alone ≈${exp}). They tend to work against each other.</div>`);
+      if (f.kind === "together") notes.push(`<div class="fit together">🔗 <b>${legLabel(a)}</b> + <b>${legLabel(b)}</b> hit together <b>${f.both} of ${f.n}</b> weeks (≈${exp} would be luck). Good stack: when one hits, the other usually does too.</div>`);
+      else if (f.kind === "against") notes.push(`<div class="fit against">⚠️ <b>${legLabel(a)}</b> + <b>${legLabel(b)}</b> only hit together <b>${f.both} of ${f.n}</b> weeks (≈${exp} would be normal). They tend to work against each other.</div>`);
     }
     const ideas = slip.flatMap(stackIdeas).filter((x, i, arr) => arr.findIndex(y => y.id === x.id) === i).slice(0, 2);
-    const ideaHtml = ideas.map(x => `<div class="fit idea">💡 ${x.f.kind === "together" ? "Stack idea" : "Slight stack"}: <b>${shortName(x.pl.name)} ${x.side === "Over" ? "More" : "Less"} ${byId(x.id).line} ${byId(x.id).stat}</b>. Hit together ${x.f.both} of ${x.f.n} weeks (chance alone ≈${Math.round(x.f.expected)}).
+    const ideaHtml = ideas.map(x => `<div class="fit idea">💡 Stack idea: <b>${shortName(x.pl.name)} More ${byId(x.id).line} ${byId(x.id).stat}</b>. ${x.why}.${x.f && x.f.kind === "together" ? ` Hit together ${x.f.both} of ${x.f.n} weeks.` : ""}
       <button class="stack-add" data-stackadd="${x.id}" data-side="${x.side}">➕ Add</button></div>`).join("");
     if (!notes.length && !ideaHtml) return "";
     return `<div class="slip-fit"><div class="mb-h">🔗 How your legs fit together</div>${notes.join("")}${ideaHtml}</div>`;
@@ -7072,12 +7092,58 @@
     return (ktCache[pl.id] = out);
   }
   const pctS = v => Math.round(v * 100) + "%";
+  const poss = n => /s$/.test(n) ? n + "'" : n + "'s";             // Mahomes' / Goff's
+
+  // Where a team's targets go: every receiver's share, plus WR / TE / RB totals
+  const treeCache = {};
+  function targetTree(team) {
+    if (treeCache[team]) return treeCache[team];
+    const rows = DATA.players.filter(x => x.team === team && CATCHERS.includes(x.pos) && !isOut(x))
+      .map(x => ({ pl: x, k: keyTargets(x) })).filter(o => o.k && o.k.n >= 3).sort((a, b) => b.k.all - a.k.all);
+    const teamGames = {}, byPos = { WR: 0, TE: 0, RB: 0 };
+    DATA.players.filter(x => x.team === team && CATCHERS.includes(x.pos)).forEach(x => x.games.forEach(g => {
+      if (!g.ttm) return;
+      teamGames[g.week] = g.ttm;
+      byPos[x.pos] += g.tgt || 0;
+    }));
+    const total = Object.values(teamGames).reduce((a, b) => a + b, 0);
+    const share = pos => total ? byPos[pos] / total : 0;
+    return (treeCache[team] = { rows, wr: share("WR"), te: share("TE"), rb: share("RB") });
+  }
+  let leagueTree = null;
+  function leagueShares() {
+    if (leagueTree) return leagueTree;
+    const teams = Object.keys(DATA.teams || {}).map(targetTree).filter(t => t.rows.length >= 3);
+    return (leagueTree = { rb: avgOf(teams.map(t => t.rb)), te: avgOf(teams.map(t => t.te)) });
+  }
+  // A QB's tendencies: who he leans on, and whether he checks down
+  function qbNuggets(qb) {
+    const t = targetTree(qb.team), lg = leagueShares(), out = [];
+    if (t.rows.length < 3) return out;
+    const top = t.rows[0], qbN = shortName(qb.name);
+    if (top.k.all >= 0.27) out.push({ icon: "🎯", title: `Leans on ${shortName(top.pl.name)}`, weight: 1, lean: 0, short: `he leans on ${shortName(top.pl.name)} (${pctS(top.k.all)} of targets)`,
+      text: `<b>${pctS(top.k.all)}</b> of ${poss(qbN)} targets go to ${shortName(top.pl.name)}${top.k.key != null ? `, ${pctS(top.k.key)} on 3rd/4th down` : ""}. If you like ${poss(qbN)} Over, ${shortName(top.pl.name)} is the natural stack.` });
+    if (t.rb >= lg.rb + 0.05) {
+      const rb = t.rows.find(o => o.pl.pos === "RB");
+      out.push({ icon: "⬇️", title: "Checks down a lot", weight: 0.9, lean: 0, short: `he checks down to his backs a lot (${pctS(t.rb)})`,
+        text: `Running backs get <b>${pctS(t.rb)}</b> of his targets (league average ${pctS(lg.rb)}).${rb ? ` <b>${shortName(rb.pl.name)}</b> is the main outlet (${pctS(rb.k.all)}): look at his receptions.` : ""} Check-downs are short throws, so they help receptions more than passing yards.` });
+    }
+    if (t.te >= lg.te + 0.06) {
+      const te = t.rows.find(o => o.pl.pos === "TE");
+      out.push({ icon: "🧲", title: "Loves his tight ends", weight: 0.8, lean: 0, short: `his tight ends get ${pctS(t.te)} of the targets`,
+        text: `Tight ends get <b>${pctS(t.te)}</b> of his targets (league average ${pctS(lg.te)})${te ? `, mostly <b>${shortName(te.pl.name)}</b> (${pctS(te.k.all)})` : ""}.` });
+    }
+    if (!out.length) out.push({ icon: "🔀", title: "Spreads it around", weight: 0.4, lean: 0, short: `he spreads it around (top target ${pctS(top.k.all)})`,
+      text: `No one dominates: ${t.rows.slice(0, 3).map(o => `${shortName(o.pl.name)} ${pctS(o.k.all)}`).join(", ")}. Stacks with him are less reliable.` });
+    return out;
+  }
 
   // Niche, bettor-friendly facts about a player, strongest first.
   // Each: { icon, title, text, lean (for catching stats), weight, short }
   function playerNuggets(pl, stat) {
     const out = [];
     if (!pl) return out;
+    if (pl.pos === "QB" && (!stat || /Pass/.test(stat))) out.push(...qbNuggets(pl));
     const k = keyTargets(pl);
     const qb = teamQB(pl.team), qbN = qb ? shortName(qb.name) : "his QB";
     const qbs = /s$/.test(qbN) ? qbN + "'" : qbN + "'s";            // Mahomes' / Goff's
