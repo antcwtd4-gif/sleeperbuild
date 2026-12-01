@@ -1,10 +1,21 @@
 # SleeperBuild: refresh the NFL data and publish the site.
-# Runs every 30 minutes, whenever you upload new files, or when you press "Run workflow".
+# Runs every 30 minutes (more often around games), whenever you upload new
+# files, or when you press "Run workflow".
+#
+# GitHub delays or skips scheduled runs when it's busy, especially right on
+# the hour and half hour. So the times are spread out (:13 and :43), and game
+# windows get extra runs so at least one lands every ~10-20 minutes.
+# Times are UTC: Sunday games = Sun 15:00 to Mon 05:00 UTC,
+# Thursday/Monday night games = 23:00 to 05:00 UTC the next day.
 name: Update data and publish
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "13,43 * * * *"
+    - cron: "3,23,33,53 15-23 * * 0"
+    - cron: "3,23,33,53 0-5 * * 1"
+    - cron: "3,23,33,53 23 * * 1,4"
+    - cron: "3,23,33,53 0-5 * * 2,5"
   push:
     branches: [main]
   workflow_dispatch:
