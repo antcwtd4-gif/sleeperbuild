@@ -1594,6 +1594,18 @@
     .line-input { width: 100%; background: transparent; border: none; text-align: center; color: var(--text); font-size: 34px; font-weight: 800; padding: 14px 0 0; font-variant-numeric: tabular-nums; outline: none; -moz-appearance: textfield; }
     .line-input::-webkit-outer-spin-button, .line-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
     .line-input:focus { color: var(--green); }
+    div.line-input { cursor: default; user-select: none; }
+    .all-lines { margin-top: 18px; }
+    .al-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; margin-top: 8px; border-radius: 14px; background: var(--panel-2); border: 1px solid var(--line); }
+    .al-row.cur { border-color: var(--green); }
+    .al-stat { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; text-align: left; background: none; border: none; color: var(--text); cursor: pointer; padding: 0; min-width: 0; }
+    .al-stat .al-line { grid-row: span 2; font-size: 24px; font-variant-numeric: tabular-nums; min-width: 52px; }
+    .al-stat > span:nth-child(2) { font-weight: 700; }
+    .al-pp { font-size: 10px; color: #c9a6ff; border: 1px solid #a46bff; border-radius: 999px; padding: 0 5px; margin-left: 4px; }
+    .al-btns { display: flex; gap: 6px; flex: none; }
+    .al-pick { display: flex; flex-direction: column; align-items: center; min-width: 66px; padding: 7px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-weight: 800; font-size: 13px; cursor: pointer; }
+    .al-pick span { font-size: 11px; font-weight: 600; color: var(--muted); }
+    .al-pick.on { border-color: var(--green); background: rgba(124,255,79,.15); color: var(--green); }
 
     /* Matchup report */
     .mr-meter { margin: 6px 0 12px; }
@@ -2986,6 +2998,18 @@
   });
 
   document.getElementById("detail").addEventListener("click", e => {
+    const la = e.target.closest("[data-lineadd]");
+    if (la) { addLeg(la.dataset.lineadd, la.dataset.side); return; }
+    const sw = e.target.closest("[data-statswitch]");
+    if (sw) {
+      const [pid, stat] = sw.dataset.statswitch.split("|");
+      statChoice[pid] = stat; save("statChoice", statChoice);
+      const d = document.getElementById("detail");
+      selectPlayer(sw.dataset.statswitch, false);
+      (d.querySelector(".detail-top") || d).scrollIntoView({ behavior: "smooth", block: "start" });
+      renderGrid();
+      return;
+    }
     // open/close in place: no scrolling
     const mw = e.target.closest("[data-movewhy]");
     if (mw) {
@@ -5741,6 +5765,36 @@
   // 7. PLAYER DETAIL PANEL (chart + game log + matchup)
   // =========================================================
   function isPhone() { return window.matchMedia("(max-width: 900px)").matches; }
+
+  // Every prop he has on one list, like PrizePicks' player view:
+  // line, how often he's cleared it, Less / More straight onto the slip
+  function allLinesHtml(cur) {
+    const pl = playerById(cur.playerId);
+    if (!pl || typeof hubStats !== "function") return "";
+    const order = s => (s === mainStat(pl) ? 0 : 1) * 10 + (pl.pos === "QB" && /Pass/.test(s) ? 0 : 1) * 5 + STATS.indexOf(s) / 10;
+    const stats = hubStats(pl).slice().sort((a, b) => order(a) - order(b));
+    if (stats.length < 2) return "";
+    const rows = stats.map(stat => {
+      const q = byId(propId(pl.id, stat));
+      if (!q) return "";
+      const n = Math.min(q.logs.length, 10);
+      const over = hitRate(q, "Over", 10), under = hitRate(q, "Under", 10);
+      const leg = slip.find(l => l.id === q.id);
+      const wm = weekMove(q);
+      const yesNo = stat === "Anytime TD";
+      return `<div class="al-row ${stat === cur.stat ? "cur" : ""}">
+        <button class="al-stat" data-statswitch="${q.id}"><b class="al-line">${q.line}</b><span>${stat}${q.pp != null ? ` <span class="al-pp">PrizePicks</span>` : ""}</span>
+          <span class="muted small">${n ? `L${n}: <span class="${over >= 60 ? "hit" : over <= 40 ? "miss" : ""}">${over}% over</span>` : "no games yet"}${wm ? ` · ${wm.diff > 0 ? "▲" : "▼"} from ${wm.open}` : ""}</span></button>
+        <div class="al-btns">
+          ${yesNo ? "" : `<button class="al-pick ${leg && leg.side === "Under" ? "on" : ""}" data-lineadd="${q.id}" data-side="Under">↓ Less<span>${under}%</span></button>`}
+          <button class="al-pick ${leg && leg.side === "Over" ? "on" : ""}" data-lineadd="${q.id}" data-side="Over">↑ More<span>${over}%</span></button>
+        </div>
+      </div>`;
+    }).join("");
+    return `<div class="all-lines"><h4 class="sub-head">📋 All his lines</h4>${rows}
+      <div class="muted small" style="margin-top:6px">Tap a stat to see its chart and breakdown.</div></div>`;
+  }
+
   function selectPlayer(id, scroll = true) {
     const p = byId(id);
     if (!p) return;
@@ -5772,7 +5826,7 @@
           </div>
         </div>
         <div class="line-box">
-          <input class="value line-input" id="lineValue" type="number" step="0.5" min="0" value="${p.line}" title="Type the line from your app, like 55.5">
+          <div class="value line-input" id="lineValue">${p.line}</div>
           <div class="stat"><span>${p.stat}</span> · <span id="lineTag">${p.yourLine ? "your line" : p.pp != null ? "PrizePicks line" : p.stat === "Sacks" || p.stat === "Anytime TD" ? "standard line" : "L5 avg"}</span></div>
           ${p.yourLine && p.pp != null && p.pp !== p.line ? `<button class="pp-use" data-usepp="${p.pp}">Use PrizePicks ${p.pp}</button>` : ""}
           ${(() => { const w = weekMove(p); return w ? `<div class="wk-move ${w.dir}">Opened ${w.open} · ${w.diff > 0 ? "▲ +" : "▼ "}${Math.abs(w.diff)}</div>` : ""; })()}
@@ -5811,6 +5865,7 @@
         </div>
         <div>${vsPos}</div>
       </div>
+      ${allLinesHtml(p)}
 
       <div class="news-slot" data-newsfor="player:${p.playerId}">${newsSlotHtml("player:" + p.playerId)}</div>
       ${matchupReportHtml(p)}
@@ -5830,16 +5885,6 @@
     detail.querySelectorAll("[data-add]").forEach(btn =>
       btn.addEventListener("click", () => addLeg(p.id, btn.dataset.side, !btn.classList.contains("lean-add"))));
 
-    // Type the exact line (like 55.5) right in the box
-    const lineBox = detail.querySelector("#lineValue");
-    const typed = () => {
-      const v = Math.round(Number(lineBox.value) * 2) / 2;      // lines come in halves
-      if (!Number.isFinite(v) || v < 0 || v === p.line) { lineBox.value = p.line; return; }
-      setLine(p, v);
-      commitLine(p);
-    };
-    lineBox.addEventListener("change", typed);
-    lineBox.addEventListener("keydown", e => { if (e.key === "Enter") lineBox.blur(); });
     const usePP = detail.querySelector("[data-usepp]");
     if (usePP) usePP.addEventListener("click", () => { setLine(p, Number(usePP.dataset.usepp)); commitLine(p); });
 
