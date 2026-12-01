@@ -574,6 +574,9 @@
     }
     .mb { margin-top: 14px; border: 1px solid rgba(79, 243, 255, .35); }
     .mb-top { margin: 0 0 14px; }
+    .vp-head { margin-bottom: 6px; }
+    .vp-sum { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; padding: 8px 10px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; }
+    .vp-table td:nth-child(2) { text-align: left; }
     .mb-more.hidden, .gp-sec-body.hidden { display: none; }
     .gp-sec { margin-top: 14px; scroll-margin-top: 80px; }
     .gp-sec-body > .gp-sec-btn { margin-top: 14px; }
@@ -4351,12 +4354,7 @@
     selectedId = id;
     detail.classList.remove("hidden");
 
-    const rows = p.logs.map((v, i) => `
-      <tr>
-        <td>${p.weeks[i]}</td>
-        <td>${p.opps[i]}</td>
-        <td class="logcell ${didHit(v, p.line, "Over") ? "hit" : "miss"}" data-v="${v}">${v}</td>
-      </tr>`).join("");
+    const vsPos = vsPositionHtml(p);
 
     let defChip = "";
     if (p.defRank) {
@@ -4395,19 +4393,13 @@
       <div class="detail-body">
         <div>
           ${chartSVG(p)}
-          <div class="muted small" style="text-align:center">Drag the dashed line up or down to try a different line</div>
           <div class="averages">
             <div class="avg"><span class="muted small">Avg L5</span><b>${average(p.logs.slice(0, 5))}</b></div>
             <div class="avg"><span class="muted small">Avg L10</span><b>${average(p.logs)}</b></div>
             <div class="avg"><span class="muted small">Over L10</span><b id="overL10">${hitRate(p, "Over", 10)}%</b></div>
           </div>
         </div>
-        <div>
-          <table>
-            <tr><th>Week</th><th>Opp</th><th>${p.stat}</th></tr>
-            ${rows}
-          </table>
-        </div>
+        <div>${vsPos}</div>
       </div>
 
       ${matchupReportHtml(p)}
@@ -4655,6 +4647,56 @@
         </g>
       </svg>
       <div class="muted small chart-hint">Drag the <b>⇕</b> handle to move the line, or tap − / +. Scroll anywhere else.</div>`;
+  }
+
+  // What everyone at his position has done against this week's opponent
+  function vsPositionGames(p) {
+    const opp = p.next && p.next.opp;
+    if (!opp) return null;
+    const samePos = pl => isDef(p.pos) ? isDef(pl.pos) : pl.pos === p.pos;
+    const byWeek = {};
+    DATA.players.forEach(pl => {
+      if (!samePos(pl) || pl.team === opp) return;
+      pl.games.forEach(g => {
+        if (g.opp !== opp) return;
+        const v = g[p.stat] ?? 0;
+        if (!v && !(g.Touches > 0)) return;              // didn't really play
+        (byWeek[g.week] = byWeek[g.week] || { week: g.week, team: pl.team, list: [] }).list.push({ pl, v });
+      });
+    });
+    return { opp, weeks: Object.values(byWeek).sort((a, b) => b.week - a.week).slice(0, 10)
+      .map(w => ({ ...w, list: w.list.sort((a, b) => b.v - a.v) })) };
+  }
+
+  function vsPositionHtml(p) {
+    const d = vsPositionGames(p);
+    const pos = isDef(p.pos) ? "pass rushers" : p.pos + "s";
+    if (!d) return `<div class="muted small">No game this week, so there's no opponent to check.</div>`;
+    if (!d.weeks.length) return `<div class="muted small">No ${pos} have faced ${teamName(d.opp)} yet this season.</div>`;
+    const tops = d.weeks.map(w => w.list[0].v);
+    const hits = tops.filter(v => v > p.line).length;
+    const avgTop = avgOf(tops);
+    const rows = d.weeks.map(w => {
+      const [top, ...rest] = w.list;
+      return `<tr>
+        <td>Wk ${w.week}</td>
+        <td><b>${shortName(top.pl.name)}</b> <span class="muted small">${w.team}</span>
+          ${rest.length ? `<div class="muted small">${rest.slice(0, 2).map(r => `${shortName(r.pl.name)} ${r.v}`).join(" · ")}</div>` : ""}</td>
+        <td class="logcell ${top.v > p.line ? "hit" : "miss"}" data-v="${top.v}">${top.v}</td>
+      </tr>`;
+    }).join("");
+    return `
+      <div class="vp-head"><b>${p.pos === "QB" ? "QBs" : pos.toUpperCase()} vs ${teamName(d.opp)}</b>
+        <div class="muted small">His opponent this week. Top ${isDef(p.pos) ? "pass rusher" : p.pos} each week, ${p.stat}.</div></div>
+      <div class="vp-sum">
+        <span>Avg <b>${avgTop.toFixed(1)}</b></span>
+        <span>Over ${p.line} in <b class="${hits / tops.length >= 0.6 ? "hit" : hits / tops.length <= 0.4 ? "miss" : ""}">${hits} of ${tops.length}</b></span>
+        ${p.defRank ? `<span>${d.opp} <b>#${p.defRank}</b> vs ${p.pos}s</span>` : ""}
+      </div>
+      <table class="vp-table">
+        <tr><th>Week</th><th>Who faced them</th><th>${p.stat}</th></tr>
+        ${rows}
+      </table>`;
   }
 
   // Moves the line while you drag: chart, colors and hit rate update live
@@ -5467,7 +5509,7 @@
   // fun = a storyline, not evidence. Shown, but barely counted.
   // =========================================================
   const mainStat = pl => DEFAULT_STAT[pl.pos] || "Sacks";
-  const shortName = n => { const w = (n || "").split(" "); return w.length > 1 ? w[0][0] + ". " + w.slice(1).join(" ") : n; };
+  function shortName(n) { const w = (n || "").split(" "); return w.length > 1 ? w[0][0] + ". " + w.slice(1).join(" ") : n; }
 
   // Expected margin for a team from the spread (+ = favored by that much)
   function expectedMargin(team) {
