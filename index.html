@@ -788,7 +788,11 @@
     }
 
     /* ===== DRAGGABLE LINE ===== */
-    .chart { cursor: ns-resize; touch-action: none; user-select: none; }
+    .chart { cursor: ns-resize; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    .chart .drag-handle rect { filter: drop-shadow(0 0 6px rgba(124,255,79,.6)); }
+    .chart.dragging .drag-handle rect { filter: drop-shadow(0 0 12px rgba(124,255,79,.95)); }
+    .chart.dragging #dragLine { stroke: #7cff4f; }
+    .chart-hint { text-align: center; margin-top: 4px; }
     .adjust { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); }
     .adjust button {
       border: none;
@@ -4459,13 +4463,39 @@
         const value = (chartGeom.H - chartGeom.pad - yPx) / (chartGeom.H - chartGeom.pad * 2) * chartGeom.max;
         return Math.min(Math.max(Math.round(value * 2) / 2, 0), Math.floor(chartGeom.max));
       };
+      // Mouse: click or drag anywhere on the chart
       svg.addEventListener("pointerdown", e => {
+        if (e.pointerType === "touch") return;
         dragging = true;
         svg.setPointerCapture(e.pointerId);
         setLine(p, lineFromPointer(e));
       });
-      svg.addEventListener("pointermove", e => { if (dragging) setLine(p, lineFromPointer(e)); });
-      svg.addEventListener("pointerup", () => { dragging = false; commitLine(p); });
+      svg.addEventListener("pointermove", e => { if (dragging && e.pointerType !== "touch") setLine(p, lineFromPointer(e)); });
+      svg.addEventListener("pointerup", e => { if (e.pointerType !== "touch" && dragging) { dragging = false; commitLine(p); } });
+
+      // Phones: only a touch that starts ON the line or its handle moves it.
+      // Anywhere else on the chart scrolls the page like normal.
+      const nearLine = clientY => {
+        const box = svg.getBoundingClientRect();
+        const { H, pad, max } = chartGeom;
+        const lineY = box.top + (H - pad - (p.line / max) * (H - pad * 2)) * (box.height / H);
+        return Math.abs(clientY - lineY) <= 28;
+      };
+      svg.addEventListener("touchstart", e => {
+        if (e.touches.length !== 1 || !nearLine(e.touches[0].clientY)) return;
+        e.preventDefault();                       // this touch drags the line, not the page
+        dragging = true;
+        svg.classList.add("dragging");
+        if (navigator.vibrate) navigator.vibrate(8);
+      }, { passive: false });
+      svg.addEventListener("touchmove", e => {
+        if (!dragging) return;
+        e.preventDefault();
+        setLine(p, lineFromPointer(e.touches[0]));
+      }, { passive: false });
+      const endTouch = () => { if (!dragging) return; dragging = false; svg.classList.remove("dragging"); commitLine(p); };
+      svg.addEventListener("touchend", endTouch);
+      svg.addEventListener("touchcancel", endTouch);
     }
 
     renderGrid();
@@ -4621,8 +4651,12 @@
         ${bars}
         <line id="dragLine" x1="${pad}" x2="${W - pad}" y1="${y(p.line)}" y2="${y(p.line)}"
               stroke="#eef0f4" stroke-dasharray="6 5" stroke-width="2"/>
-        <text id="dragLabel" x="${W - pad + 2}" y="${y(p.line) + 4}" fill="#eef0f4" font-size="11" font-weight="700">${p.line}</text>
-      </svg>`;
+        <g id="dragHandle" class="drag-handle" transform="translate(0 ${y(p.line)})">
+          <rect x="${W - 76}" y="-12" width="74" height="24" rx="12" fill="#7cff4f"/>
+          <text id="dragLabel" x="${W - 39}" y="4.5" fill="#0b0f16" font-size="12.5" font-weight="800" text-anchor="middle">⇕ ${p.line}</text>
+        </g>
+      </svg>
+      <div class="muted small chart-hint">Drag the green <b>⇕</b> handle to move the line, or tap − / +. Scroll anywhere else.</div>`;
   }
 
   // Moves the line while you drag: chart, colors and hit rate update live
@@ -4633,7 +4667,9 @@
     const line = document.getElementById("dragLine");
     const label = document.getElementById("dragLabel");
     if (line) { line.setAttribute("y1", yPos); line.setAttribute("y2", yPos); }
-    if (label) { label.setAttribute("y", yPos + 4); label.textContent = value; }
+    const handle = document.getElementById("dragHandle");
+    if (handle) handle.setAttribute("transform", `translate(0 ${yPos})`);
+    if (label) label.textContent = "⇕ " + value;
     document.querySelectorAll("#detail rect.bar").forEach(r =>
       r.setAttribute("fill", Number(r.dataset.v) > value ? "var(--green)" : "var(--red)"));
     document.querySelectorAll("#detail .logcell").forEach(td =>
