@@ -509,16 +509,25 @@
     @keyframes spin { to { transform: rotate(360deg); } }
     @keyframes glow { 50% { opacity: .65; } }
 
-    /* Clouds: soft cloud shapes drifting across */
+    /* Clouds: 8-bit pixel clouds (matching the pixel rain) in two layers:
+       big near ones drift by twice as fast as small far ones, stepping a
+       pixel at a time like an old video game, under a soft overcast tint */
     .wx-cloud .wx {
       background-image:
-        radial-gradient(ellipse 70px 24px at 25% 28%, rgba(220, 228, 245, .20), transparent 70%),
-        radial-gradient(ellipse 90px 28px at 72% 18%, rgba(220, 228, 245, .16), transparent 70%),
-        radial-gradient(ellipse 60px 20px at 50% 72%, rgba(220, 228, 245, .12), transparent 70%);
-      background-size: 280px 100%;
-      animation: clouds 16s linear infinite;
+        url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='176'%20height='48'%20shape-rendering='crispEdges'%3E%3Crect%20x='44'%20y='4'%20width='16'%20height='4'%20fill='%23ffffff'%20fill-opacity='0.36'/%3E%3Crect%20x='36'%20y='8'%20width='32'%20height='4'%20fill='%23ffffff'%20fill-opacity='0.36'/%3E%3Crect%20x='80'%20y='8'%20width='12'%20height='4'%20fill='%23ffffff'%20fill-opacity='0.36'/%3E%3Crect%20x='32'%20y='12'%20width='40'%20height='4'%20fill='%23dfe7f7'%20fill-opacity='0.27'/%3E%3Crect%20x='76'%20y='12'%20width='20'%20height='4'%20fill='%23ffffff'%20fill-opacity='0.36'/%3E%3Crect%20x='24'%20y='16'%20width='76'%20height='4'%20fill='%23dfe7f7'%20fill-opacity='0.27'/%3E%3Crect%20x='20'%20y='20'%20width='88'%20height='4'%20fill='%23dfe7f7'%20fill-opacity='0.27'/%3E%3Crect%20x='16'%20y='24'%20width='96'%20height='4'%20fill='%23dfe7f7'%20fill-opacity='0.27'/%3E%3Crect%20x='20'%20y='28'%20width='88'%20height='4'%20fill='%238a9bb8'%20fill-opacity='0.24'/%3E%3Crect%20x='32'%20y='32'%20width='64'%20height='4'%20fill='%238a9bb8'%20fill-opacity='0.24'/%3E%3C/svg%3E"),
+        url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='176'%20height='40'%20shape-rendering='crispEdges'%3E%3Crect%20x='105'%20y='6'%20width='9'%20height='3'%20fill='%23eef3ff'%20fill-opacity='0.22'/%3E%3Crect%20x='99'%20y='9'%20width='21'%20height='3'%20fill='%23cdd7ec'%20fill-opacity='0.16'/%3E%3Crect%20x='123'%20y='9'%20width='6'%20height='3'%20fill='%23eef3ff'%20fill-opacity='0.22'/%3E%3Crect%20x='96'%20y='12'%20width='39'%20height='3'%20fill='%23cdd7ec'%20fill-opacity='0.16'/%3E%3Crect%20x='93'%20y='15'%20width='45'%20height='3'%20fill='%23cdd7ec'%20fill-opacity='0.16'/%3E%3Crect%20x='96'%20y='18'%20width='39'%20height='3'%20fill='%237f8faa'%20fill-opacity='0.14'/%3E%3C/svg%3E"),
+        url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='176'%20height='40'%20shape-rendering='crispEdges'%3E%3Crect%20x='24'%20y='18'%20width='9'%20height='3'%20fill='%23eef3ff'%20fill-opacity='0.16'/%3E%3Crect%20x='18'%20y='21'%20width='21'%20height='3'%20fill='%23cdd7ec'%20fill-opacity='0.12'/%3E%3Crect%20x='42'%20y='21'%20width='6'%20height='3'%20fill='%23eef3ff'%20fill-opacity='0.16'/%3E%3Crect%20x='15'%20y='24'%20width='39'%20height='3'%20fill='%23cdd7ec'%20fill-opacity='0.12'/%3E%3Crect%20x='12'%20y='27'%20width='45'%20height='3'%20fill='%23cdd7ec'%20fill-opacity='0.12'/%3E%3Crect%20x='15'%20y='30'%20width='39'%20height='3'%20fill='%237f8faa'%20fill-opacity='0.11'/%3E%3C/svg%3E"),
+        linear-gradient(180deg, rgba(150, 165, 195, .14), transparent 55%);
+      background-size: 176px 48px, 176px 40px, 176px 40px, 100% 100%;
+      background-repeat: repeat-x, repeat-x, repeat-x, no-repeat;
+      image-rendering: pixelated;
+      animation: clouds 22s steps(88) infinite;
     }
-    @keyframes clouds { to { background-position: 280px 0; } }
+    @keyframes clouds {
+      from { background-position: 0 2px, 60px 34px, 120px 58px, 0 0; }
+      to { background-position: 352px 2px, 236px 34px, 296px 58px, 0 0; }
+    }
+    @media (prefers-reduced-motion: reduce) { .wx-cloud .wx { animation: none; } }
 
     /* Fog: slow drifting haze */
     .wx-fog .wx {
