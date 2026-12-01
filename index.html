@@ -1310,6 +1310,10 @@
     .ms-badge.won { background: var(--green); color: #0b0f16; }
     .ms-badge.lost { background: #3a1f25; color: var(--red); }
     .ms-leg { border-top: 1px solid var(--line); padding: 10px 0 4px; }
+    .clv { font-size: 12px; margin: 6px 0 2px; color: var(--muted); }
+    .clv.good { color: var(--green); }
+    .clv.bad { color: #ffb4b4; }
+    .clv-row { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
     .ms-leg-top { display: flex; gap: 10px; align-items: center; }
     .ml-row { display: flex; gap: 12px; align-items: center; margin-top: 6px; }
     .ml-main { flex: 1; min-width: 0; }
@@ -4048,10 +4052,52 @@
   // =========================================================
   // YOUR RECORD: built from every tracked slip that has finished
   // =========================================================
+  // =========================================================
+  // CLOSING LINE VALUE: the line you played vs where PrizePicks closed
+  // (its last line before kickoff). Getting a better number than the close,
+  // over and over, is the clearest sign you're betting smart, win or lose.
+  // Before kickoff it compares against the line right now.
+  // =========================================================
+  function legKickoff(leg) {
+    const row = (DATA.schedule || []).find(r => r[0] === Number(leg.week) && (r[1] === leg.team || r[2] === leg.team));
+    return row ? new Date(row[3]).getTime() : null;
+  }
+  function legClv(leg) {
+    if (!leg || leg.line == null || !leg.week || /TD|Sacks/.test(leg.stat)) return null;     // 0.5 yes/no lines don't move
+    const h = ((DATA.ppHistory || {})[leg.id] || {})[leg.week];
+    const ko = legKickoff(leg);
+    const final = !!ko && Date.now() > ko;
+    let close = h ? h[1] : null;
+    if (close == null && !final) { const p = byId(leg.id); close = p ? p.pp : null; }
+    if (close == null) return null;
+    const edge = +(leg.side === "Over" ? close - leg.line : leg.line - close).toFixed(1);
+    return { close, edge, final };
+  }
+  function clvHtml(leg) {
+    const c = legClv(leg);
+    if (!c) return "";
+    const label = c.final ? "Closed at" : "Line now";
+    const verdict = c.edge > 0 ? `you ${c.final ? "beat the close" : "are ahead"} by <b>${c.edge}</b> ✅`
+      : c.edge < 0 ? (c.final ? `the close was <b>${-c.edge}</b> better than yours` : `the line is now <b>${-c.edge}</b> better than yours`)
+      : `same as yours`;
+    return `<div class="clv ${c.edge > 0 ? "good" : c.edge < 0 ? "bad" : ""}" title="Closing line value: your line vs PrizePicks' last line before kickoff">📏 ${label} ${c.close} · ${verdict}</div>`;
+  }
+
   function recordStats() {
-    const r = { won: 0, lost: 0, open: 0, money: 0, staked: 0, legs: [0, 0], side: { Over: [0, 0], Under: [0, 0] }, stat: {}, player: {} };
+    const r = { won: 0, lost: 0, open: 0, money: 0, staked: 0, legs: [0, 0], side: { Over: [0, 0], Under: [0, 0] }, stat: {}, player: {},
+      clv: { beat: 0, lost: 0, same: 0, beatHit: [0, 0], lostHit: [0, 0], best: null } };
     tracked.forEach(t => {
       const sl = slipLive(t);
+      // closing line value, for every leg whose game has kicked off
+      t.legs.forEach((leg, i) => {
+        const c = legClv(leg);
+        if (!c || !c.final) return;
+        const st = sl.lvs[i].state, settled = ["hit", "missed", "busted"].includes(st), hit = st === "hit" ? 1 : 0;
+        if (c.edge > 0) { r.clv.beat++; if (settled) { r.clv.beatHit[0] += hit; r.clv.beatHit[1]++; } }
+        else if (c.edge < 0) { r.clv.lost++; if (settled) { r.clv.lostHit[0] += hit; r.clv.lostHit[1]++; } }
+        else r.clv.same++;
+        if (c.edge > 0 && (!r.clv.best || c.edge / Math.max(leg.line, 1) > r.clv.best.rel)) r.clv.best = { leg, c, rel: c.edge / Math.max(leg.line, 1) };
+      });
       const entry = Number(t.entry) || 0;
       if (sl.won) { r.won++; r.money += entry * ((t.payout || 0) - 1); r.staked += entry; }
       else if (sl.lost) { r.lost++; r.money -= entry; r.staked += entry; }
@@ -4096,6 +4142,15 @@
           ${worst && pct(worst[1]) < pct(best[1]) ? `<div>🪫 Toughest: <b>${worst[0]}</b> ${fmt(worst[1])}</div>` : ""}
           ${hot.length ? `<div>🔥 Hitting for you: ${hot.map(([n, a]) => `<b>${shortName(n)}</b> ${a[0]}/${a[1]}`).join(" · ")}</div>` : ""}
           ${cold.length ? `<div>🥶 Burning you: ${cold.map(([n, a]) => `<b>${shortName(n)}</b> ${a[0]}/${a[1]}`).join(" · ")}</div>` : ""}
+          ${(() => {
+            const c = r.clv, n = c.beat + c.lost + c.same;
+            if (!n) return "";
+            const p = Math.round(c.beat / n * 100);
+            return `<div class="clv-row">📏 <b>Beat the closing line on ${c.beat} of ${n} legs</b> (${p}%)${c.lost ? ` · worse than the close on ${c.lost}` : ""}
+              ${c.beatHit[1] >= 2 && c.lostHit[1] >= 2 ? `<div class="muted">When you beat the close you hit ${pct(c.beatHit)}% · when you didn't, ${pct(c.lostHit)}%</div>` : ""}
+              ${c.best ? `<div class="muted">Best number: ${shortName(c.best.leg.name)} ${c.best.leg.side} ${c.best.leg.line} ${c.best.leg.stat}, closed ${c.best.c.close}</div>` : ""}
+              <div class="muted">${p >= 55 ? "You're getting good numbers. That's what sharp bettors do, and it pays off over time even through bad beats." : p <= 40 ? "Lines are moving against you after you lock in. Try getting in earlier in the week, or wait for news before you play." : "About even with the market. Beating the close more often is the long-run edge."}</div></div>`;
+          })()}
           ${r.open ? `<div class="muted">${r.open} slip${r.open > 1 ? "s" : ""} still open. Counted once they finish.</div>` : ""}
         </div>
       </div>`;
@@ -4144,6 +4199,7 @@
                   <div><b>${leg.name}</b> <span class="muted small">${leg.team} ${leg.pos || ""}</span>
                   <div class="muted small">${scoreLine(s.lvs[i])}</div></div></div>
                 ${liveLegHtml(leg)}
+                ${clvHtml(leg)}
               </div>`).join("")}</div>
             <div class="ms-foot">
               ${s.won ? `<button class="ms-load cash-replay" data-celebrate="${t.id}">🎉 Celebrate again</button>` : ""}
