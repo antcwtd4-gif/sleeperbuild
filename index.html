@@ -574,7 +574,9 @@
     }
     .mb { margin-top: 14px; border: 1px solid rgba(79, 243, 255, .35); }
     .mb-top { margin: 0 0 14px; }
-    .mb-more.hidden { display: none; }
+    .mb-more.hidden, .gp-sec-body.hidden { display: none; }
+    .gp-sec { margin-top: 14px; scroll-margin-top: 80px; }
+    .gp-sec-body > .gp-sec-btn { margin-top: 14px; }
     .mb-toggle { margin-top: 12px; }
     .mb-take { display: grid; gap: 6px; font-size: 14px; line-height: 1.4; padding: 10px 12px; border-radius: 10px; background: rgba(79, 243, 255, .07); }
     .mb-sec { margin-top: 14px; }
@@ -2773,13 +2775,8 @@
       </div>
       <div id="gpMini" class="mini-slips gp-mini"></div>
       ${preGame ? matchupBreakdownHtml(g) : ""}
-      ${preGame
-        ? `${gameBoardHtml(g)}
-           <button class="jump-btn" data-jumpinfo>📊 Odds, weather, injuries and leans ↓</button>
-           <div id="gamecast" class="hidden"></div>`
-        : `<div id="gamecast"></div>
-           <button class="jump-btn" data-jumpboard>📋 Jump to the full player board ↓</button>`}
-      ${preGame ? "" : matchupBreakdownHtml(g)}
+      ${preGame ? `${gameBoardHtml(g)}<div id="gamecast" class="hidden"></div>` : `<div id="gamecast"></div>${matchupBreakdownHtml(g)}`}
+      ${gpSection(g, "info", `<div class="gp-extra">
       <div class="gp-grid" id="gpInfo">
         <div class="gp-box"><h4>Odds</h4>${oddsHtml}</div>
         <div class="gp-box ${wxClass(w)}"><div class="wx"></div><h4>Weather</h4>${wxHtml}</div>
@@ -2806,7 +2803,8 @@
         <div class="muted small" style="margin-top:8px">Fair odds = what the last-10 hit rate implies, not a sportsbook price.
         If your book offers better odds than this, that's value. Type real lines on the cards and those props show up here too.</div>
       </div>
-      ${preGame ? "" : gameBoardHtml(g)}
+      </div>`)}
+      ${preGame ? "" : gpSection(g, "board", gameBoardHtml(g))}
       <div class="muted small" style="margin-top:10px">Official inactives come out about 90 minutes before kickoff. Check them before you lock a slip.</div>
     `;
     renderGamecast();
@@ -2831,14 +2829,8 @@
     }
     const tb = e.target.closest("[data-togglebreakdown]");
     if (tb) { toggleBreakdown(tb); return; }
-    if (e.target.closest("[data-jumpinfo]")) {
-      document.getElementById("gpInfo").scrollIntoView({ behavior: "smooth", block: "start" });
-      return;
-    }
-    if (e.target.closest("[data-jumpboard]")) {
-      document.getElementById("gpBoard").scrollIntoView({ behavior: "instant", block: "start" });
-      return;
-    }
+    const ts = e.target.closest("[data-gpsection]");
+    if (ts) { toggleGpSection(ts); return; }
     if (e.target.dataset.add) {
       const id = e.target.dataset.add;
       if (e.target.dataset.line !== undefined) {     // lean buttons use the lean's line
@@ -5686,6 +5678,31 @@
         </div>
       </div>`;
   }
+  // Odds/weather/injuries/leans and (live) the player board: open in place, no jumping
+  const GP_LABELS = { info: "📊 Odds, weather, injuries and leans", board: "📋 Full player board" };
+  function gpSection(g, kind, inner) {
+    const open = openBreakdowns().has(g.id + "|" + kind);
+    return `<div class="gp-sec" id="gpsec-${kind}">
+      <button class="jump-btn gp-sec-btn" data-gpsection="${kind}">${GP_LABELS[kind]} ${open ? "↑" : "↓"}</button>
+      <div class="gp-sec-body ${open ? "" : "hidden"}">
+        ${inner}
+        <button class="jump-btn gp-sec-btn" data-gpsection="${kind}" data-bottom>Hide ${GP_LABELS[kind].replace(/^\S+\s/, "").toLowerCase()} ↑</button>
+      </div>
+    </div>`;
+  }
+  function toggleGpSection(btn) {
+    const kind = btn.dataset.gpsection;
+    const sec = document.getElementById("gpsec-" + kind);
+    const body = sec.querySelector(".gp-sec-body");
+    const opening = body.classList.contains("hidden");
+    body.classList.toggle("hidden", !opening);
+    const key = selectedGame + "|" + kind;
+    if (opening) openBreakdowns().add(key); else openBreakdowns().delete(key);
+    sec.querySelector("[data-gpsection]:not([data-bottom])").textContent = `${GP_LABELS[kind]} ${opening ? "↑" : "↓"}`;
+    if (!opening && btn.dataset.bottom !== undefined && sec.getBoundingClientRect().top < 0)
+      sec.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   // games whose full breakdown is open (a function so it works before this line runs)
   function openBreakdowns() { return window.__sbOpen || (window.__sbOpen = new Set()); }
 
