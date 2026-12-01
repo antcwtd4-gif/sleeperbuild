@@ -4686,7 +4686,7 @@
       </tr>`;
     }).join("");
     return `
-      <div class="vp-head"><b>${p.pos === "QB" ? "QBs" : pos.toUpperCase()} vs ${teamName(d.opp)}</b>
+      <div class="vp-head"><b>${isDef(p.pos) ? "Pass rushers" : pos} vs ${teamName(d.opp)}</b>
         <div class="muted small">His opponent this week. Top ${isDef(p.pos) ? "pass rusher" : p.pos} each week, ${p.stat}.</div></div>
       <div class="vp-sum">
         <span>Avg <b>${avgTop.toFixed(1)}</b></span>
