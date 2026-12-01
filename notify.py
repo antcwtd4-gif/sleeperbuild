@@ -191,6 +191,9 @@ def alerts_for(device, data, games, players_by_id):
     want = lambda k: prefs.get(k, True)
     out = []
     pp = data.get("ppLines") or {}
+    if prefs.get("testAt"):                              # the "Send me a test" button
+        out.append((f"test|{prefs['testAt']}", {"title": "🧪 SleeperBuild test alert",
+            "body": "If you can read this, alerts work. You'll hear from us when your legs hit. 💰", "tag": "test"}))
     for slip in device.get("slips") or []:
         legs = slip.get("legs") or []
         states = []
@@ -286,10 +289,11 @@ def main():
         first_time = seen_key not in sent
         sent[seen_key] = int(time.time())
         if first_time:
-            # a phone that just turned alerts on: what already happened isn't news
+            # a phone that just turned alerts on: what already happened isn't news (tests still go out)
             for key, _ in todo:
-                sent[f"{dev['id']}|{key}"] = int(time.time())
-            continue
+                if not key.startswith("test|"):
+                    sent[f"{dev['id']}|{key}"] = int(time.time())
+            todo = [(k, m) for k, m in todo if k.startswith("test|")]
         if not todo:
             continue
         send_list = todo
