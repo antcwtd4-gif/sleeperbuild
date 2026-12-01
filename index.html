@@ -621,6 +621,8 @@
       .prop .side-buttons button { padding: 9px 4px; font-size: 13px; }
       .prop-remove { top: 6px; right: 6px; }
     }
+    .has-num { font-variant-numeric: tabular-nums; letter-spacing: -.02em; text-shadow: 0 1px 2px rgba(0,0,0,.5); }
+    .has-num .jn { font-size: .62em; opacity: .75; margin-right: 1px; vertical-align: .25em; }
     .news-slot:empty { display: none; }
     .news-slot { margin: 14px 0; }
     .news-item { display: block; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; color: var(--text); text-decoration: none; border-left: 3px solid #4ff3ff; }
@@ -1940,9 +1942,20 @@
     SF: ["#AA0000", "#B3995D"], SEA: ["#002244", "#69BE28"], TB: ["#D50A0A", "#34302B"],
     TEN: ["#0C2340", "#4B92DB"], WAS: ["#5A1414", "#FFB612"],
   };
+  // Jersey number when we know it (like a real jersey), otherwise initials
+  let jerseyIndex = null;
+  function jerseyOf(p) {
+    if (!DATA) return null;
+    const pid = p.playerId || (p.id && String(p.id).split("|")[0]);
+    const direct = pid && playerById(pid);
+    if (direct) return direct.jersey || null;
+    if (!jerseyIndex) { jerseyIndex = {}; DATA.players.forEach(x => { if (x.jersey) jerseyIndex[x.name + "|" + x.team] = x.jersey; }); }
+    return jerseyIndex[p.name + "|" + p.team] || null;
+  }
   function teamBadge(p, cls = "badge") {
     const [main, accent] = TEAM_COLORS[p.team] || ["#1f232c", "#7cff4f"];
-    return `<div class="${cls}" style="background:${main};border-color:${accent};color:#fff">${initials(p.name)}</div>`;
+    const num = jerseyOf(p);
+    return `<div class="${cls}${num ? " has-num" : ""}" style="background:${main};border-color:${accent};color:#fff" title="${p.name}">${num ? `<span class="jnum"><span class="jn">#</span>${num}</span>` : initials(p.name)}</div>`;
   }
 
   // Weather for a player's game this week (made by update_data.py)
@@ -4645,6 +4658,7 @@
       tag.remove();
       if (window.NFL_DATA && (!DATA || window.NFL_DATA.updated !== DATA.updated)) {
         DATA = window.NFL_DATA;
+        jerseyIndex = null;
         setupForm();
         renderAll();
         renderSlip();

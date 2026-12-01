@@ -808,6 +808,8 @@ def main():
             continue
         if r.get("birth_date") not in ("", "NA", None):
             p["born"] = r["birth_date"][:10]
+        if r.get("jersey_number") not in ("", "NA", None):
+            p["jersey"] = str(int(num(r["jersey_number"])))
         drafted = fix_team(r.get("draft_team"))
         if drafted and drafted not in ("NA",):
             p["drafted"] = drafted
