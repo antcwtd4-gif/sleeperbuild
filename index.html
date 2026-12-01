@@ -789,8 +789,10 @@
 
     /* ===== DRAGGABLE LINE ===== */
     .chart { cursor: ns-resize; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-    .chart .drag-handle rect { filter: drop-shadow(0 0 6px rgba(124,255,79,.6)); }
-    .chart.dragging .drag-handle rect { filter: drop-shadow(0 0 12px rgba(124,255,79,.95)); }
+    .chart .drag-handle { cursor: ns-resize; }
+    .chart .drag-handle rect { fill: #eef0f4; stroke: #0b0f16; stroke-width: 2; filter: drop-shadow(0 2px 6px rgba(0,0,0,.6)); transition: fill .12s; }
+    .chart .drag-handle text { fill: #0b0f16; }
+    .chart.dragging .drag-handle rect { fill: #7cff4f; filter: drop-shadow(0 0 10px rgba(124,255,79,.8)); }
     .chart.dragging #dragLine { stroke: #7cff4f; }
     .chart-hint { text-align: center; margin-top: 4px; }
     .adjust { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); }
@@ -4646,17 +4648,18 @@
     }).join("");
 
     return `
-      <svg class="chart" viewBox="0 0 ${W} ${H}">
-        <rect x="0" y="0" width="${W}" height="${H}" fill="transparent"/>
+      <svg class="chart" viewBox="0 0 ${W + 50} ${H}">
+        <rect x="0" y="0" width="${W + 50}" height="${H}" fill="transparent"/>
+        <line x1="${W - 4}" x2="${W - 4}" y1="${pad - 6}" y2="${H - pad}" stroke="#2a2f3a" stroke-width="2" stroke-linecap="round"/>
         ${bars}
-        <line id="dragLine" x1="${pad}" x2="${W - pad}" y1="${y(p.line)}" y2="${y(p.line)}"
+        <line id="dragLine" x1="${pad}" x2="${W - 4}" y1="${y(p.line)}" y2="${y(p.line)}"
               stroke="#eef0f4" stroke-dasharray="6 5" stroke-width="2"/>
         <g id="dragHandle" class="drag-handle" transform="translate(0 ${y(p.line)})">
-          <rect x="${W - 76}" y="-12" width="74" height="24" rx="12" fill="#7cff4f"/>
-          <text id="dragLabel" x="${W - 39}" y="4.5" fill="#0b0f16" font-size="12.5" font-weight="800" text-anchor="middle">⇕ ${p.line}</text>
+          <rect x="${W - 20}" y="-13" width="62" height="26" rx="13"/>
+          <text id="dragLabel" x="${W + 11}" y="4.5" font-size="12.5" font-weight="800" text-anchor="middle">⇕ ${p.line}</text>
         </g>
       </svg>
-      <div class="muted small chart-hint">Drag the green <b>⇕</b> handle to move the line, or tap − / +. Scroll anywhere else.</div>`;
+      <div class="muted small chart-hint">Drag the <b>⇕</b> handle to move the line, or tap − / +. Scroll anywhere else.</div>`;
   }
 
   // Moves the line while you drag: chart, colors and hit rate update live
