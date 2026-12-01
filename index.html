@@ -387,6 +387,7 @@
       background: transparent;
     }
     .line-edit:hover, .line-edit:focus { border-color: var(--line); background: var(--bg); outline: none; }
+    .line-static, .line-static:hover { border-color: transparent; background: transparent; line-height: 1.25; cursor: pointer; user-select: none; }
     .line-row { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
     .stat-pick {
       flex: 1;
@@ -2471,7 +2472,7 @@
           return hot.length ? `<div class="hot-tag" title="${hot.map(t => t.text).join(" · ")}">${hot[0].icon} ${hot[0].text}</div>` : "";
         })()}</div>
         <div class="line-row">
-          <input class="line-edit" type="number" step="0.5" value="${p.line}" data-line="${p.id}" title="Type the real line">
+          <div class="line-edit line-static">${p.line}</div>
           <select class="stat-pick" data-player="${p.playerId}">
             ${statsFor(p.pos).map(s => `<option ${s === p.stat ? "selected" : ""}>${s}</option>`).join("")}
           </select>
