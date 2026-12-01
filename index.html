@@ -1640,6 +1640,8 @@
     .hub-tab { flex-shrink: 0; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; font-weight: 700; cursor: pointer; }
     .hub-tab.on { background: var(--green); color: #0b0d12; border-color: var(--green); }
     .hub-list { display: grid; gap: 10px; }
+    #hubPanel .hub-head, #hubPanel .hub-list { touch-action: pan-y; }
+    #hubPanel .hub-item { -webkit-user-drag: none; -webkit-touch-callout: none; }
     .hub-item { display: flex; gap: 12px; align-items: flex-start; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel-2); color: var(--text); text-decoration: none; }
     .hub-item:hover { border-color: var(--green); }
     .hub-img { width: 92px; height: 70px; min-width: 92px; border-radius: 10px; object-fit: cover; background: var(--line); }
@@ -4152,7 +4154,7 @@
       const dx = e.touches[0].clientX - g.x, dy = e.touches[0].clientY - g.y;
       if (!g.dir) {
         if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-        if (g.hub ? dx < 0 && -dx > Math.abs(dy) * 1.4 : dx > 0 && dx > Math.abs(dy) * 1.4) g.dir = g.hub ? "left" : "right";
+        if (g.hub ? dx < 0 && -dx > Math.abs(dy) : dx > 0 && dx > Math.abs(dy) * 1.4) g.dir = g.hub ? "left" : "right";
         else if (g.sheet && dy > 0 && dy > Math.abs(dx) * 1.4 && g.el.scrollTop <= 0) g.dir = "down";
         else { g = null; return; }                                 // a normal scroll
         g.el.style.transition = "none";
@@ -4416,7 +4418,7 @@
     const list = hubList();
     const catChip = { nfl: "🏈 NFL", fantasy: "📊 Fantasy", games: "🎮 Gaming" };
     const item = x => `
-      <a class="hub-item" href="${esc(x.u)}" target="_blank" rel="noopener">
+      <a class="hub-item" href="${esc(x.u)}" target="_blank" rel="noopener" draggable="false">
         ${(() => {
           const ph = `<div class=&quot;hub-img hub-ph&quot;>${(catChip[x.cat] || "📰").split(" ")[0]}</div>`;
           if (x.i) return `<img class="hub-img" src="${esc(x.i)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='${ph}'">`;
@@ -4433,7 +4435,7 @@
       <button class="back-btn" data-back title="Back" aria-label="Back">‹</button>
       <div class="hub-head">
         <h2>🌐 The Hub</h2>
-        <div class="muted small">NFL, fantasy and gaming news, all in one spot. Tap a story to read it.</div>
+        <div class="muted small">NFL, fantasy and gaming news, all in one spot. Tap a story to read it. Swipe left to close.</div>
       </div>
       <div class="hub-tabs">${HUB_TABS.map(([k, label]) => `<button class="hub-tab ${k === hubTab ? "on" : ""}" data-hubtab="${k}">${label}</button>`).join("")}</div>
       <div class="hub-list">${list.length ? list.map(item).join("") : `<div class="muted small" style="padding:16px 4px">No stories yet. They fill in with the next data update.</div>`}</div>`;
