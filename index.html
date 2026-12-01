@@ -1760,8 +1760,8 @@
   let lineHistory = load("lineHistory", {});
   let activeStat = load("boardStat", "All");  // stat button picked above the board
   let selectedId = null;
-  let slip = [];                            // each leg: { id, side, chance }
-  let payout = 3;
+  let slip = load("slip", []);              // each leg: { id, side, chance } (saved, so a refresh keeps it)
+  let payout = load("payout", 3);
 
   // =========================================================
   // 3. HELPER FUNCTIONS
@@ -5098,6 +5098,10 @@
   }
 
   function renderSlip() {
+    // Drop legs for players who aren't in the data anymore, then save
+    if (DATA) slip = slip.filter(l => byId(l.id));
+    save("slip", slip);
+    save("payout", payout);
     document.getElementById("legs").innerHTML = slip.map((leg, i) => {
       const p = byId(leg.id);
       return `
