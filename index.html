@@ -1622,6 +1622,41 @@
     .hero-steps i { position: absolute; left: 12px; top: 12px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 900; font-size: 14px; color: #0b0f16; background: var(--green); box-shadow: 0 0 14px rgba(124,255,79,.4); }
     .hero-steps div:nth-child(2) i { background: #ffd24f; box-shadow: 0 0 14px rgba(255,210,79,.4); }
     .hero-steps div:nth-child(3) i { background: #ff4d5e; color: #fff; box-shadow: 0 0 14px rgba(255,77,94,.4); }
+    /* =========================================================
+       THE HUB (news)
+       ========================================================= */
+    .hub-btn {
+      display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+      border-radius: 999px; padding: 8px 14px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .hub-btn:hover { border-color: var(--green); }
+    .hub-head h2 { margin: 0 0 4px; }
+    .hub-tabs { display: flex; gap: 8px; overflow-x: auto; margin: 14px 0 10px; padding-bottom: 2px; scrollbar-width: none; }
+    .hub-tabs::-webkit-scrollbar { display: none; }
+    .hub-tab { flex-shrink: 0; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; font-weight: 700; cursor: pointer; }
+    .hub-tab.on { background: var(--green); color: #0b0d12; border-color: var(--green); }
+    .hub-list { display: grid; gap: 10px; }
+    .hub-item { display: flex; gap: 12px; align-items: flex-start; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel-2); color: var(--text); text-decoration: none; }
+    .hub-item:hover { border-color: var(--green); }
+    .hub-img { width: 92px; height: 70px; min-width: 92px; border-radius: 10px; object-fit: cover; background: var(--line); }
+    .hub-ph { display: flex; align-items: center; justify-content: center; font-size: 26px; }
+    .hub-body { min-width: 0; }
+    .hub-h { font-weight: 800; line-height: 1.25; }
+    .hub-x { color: var(--muted); font-size: 13px; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .hub-meta { color: var(--muted); font-size: 12px; margin-top: 6px; }
+    .hub-new { background: var(--green); color: #0b0d12; border-radius: 6px; padding: 0 5px; font-size: 10px; font-weight: 900; vertical-align: 2px; }
+    @media (max-width: 700px) {
+      .topbar { gap: 8px; }
+      .topbar .logo-text { font-size: 17px; }
+      .topbar .logo-icon { width: 40px; height: 40px; }
+      .hub-btn { padding: 6px 9px; font-size: 12.5px; gap: 4px; }
+      .hub-img { width: 76px; height: 60px; min-width: 76px; }
+    }
+    @media (max-width: 400px) {
+      .hub-btn span { display: none; }
+      .hub-btn { width: 32px; height: 32px; padding: 0; justify-content: center; font-size: 15px; }
+    }
   </style>
 </head>
 <body>
@@ -1676,6 +1711,7 @@
 
       <span class="logo-text">Sleeper<span>Build</span></span>
     </div>
+    <button id="hubBtn" class="hub-btn" title="News: NFL, fantasy and gaming">🌐 <span>Hub</span></button>
     <input id="search" class="search" placeholder="Search any player or team" autocomplete="off">
     <div id="searchDrop" class="search-drop hidden"></div>
     <button id="helpBtn" class="help-btn" title="How SleeperBuild works">?</button>
@@ -1709,6 +1745,9 @@
       </section>
 
       <!-- My Slips: every slip you're tracking, live -->
+      <!-- The Hub: NFL, fantasy and gaming news -->
+      <section id="hubPanel" class="detail card hidden"></section>
+
       <section id="mySlipsPanel" class="detail card hidden"></section>
 
       <!-- Game panel: odds, weather, injuries, leans. Hidden until you click a game -->
@@ -2653,6 +2692,7 @@
       renderGrid();
     }
     if (type === "myslips") document.getElementById("mySlipsPanel").classList.add("hidden");
+    if (type === "hub") document.getElementById("hubPanel").classList.add("hidden");
     if (type === "game") {
       selectedGame = null;
       document.getElementById("gamePanel").classList.add("hidden");
@@ -2662,7 +2702,7 @@
 
   // Logo = home: close every panel and go back to the top of the board
   function goHome() {
-    ["detail", "gamePanel", "mySlipsPanel"].forEach(id => document.getElementById(id).classList.add("hidden"));
+    ["detail", "gamePanel", "mySlipsPanel", "hubPanel"].forEach(id => document.getElementById(id).classList.add("hidden"));
     document.body.classList.remove("sheet-open");
     selectedId = null;
     selectedGame = null;
@@ -2822,6 +2862,7 @@
   }
 
   function openGame(id, scroll = true) {
+    document.getElementById("hubPanel").classList.add("hidden");
     if (scroll) document.getElementById("mySlipsPanel").classList.add("hidden");   // the slips sit beside the gamecast instead
     const panel = document.getElementById("gamePanel");
     if (scroll && panel.classList.contains("hidden")) pushPanel("game");
@@ -4075,7 +4116,7 @@
   // My Slips. On the player sheet you can also swipe down from the top.
   // =========================================================
   (() => {
-    const PANEL = { player: "detail", game: "gamePanel", myslips: "mySlipsPanel" };
+    const PANEL = { player: "detail", game: "gamePanel", myslips: "mySlipsPanel", hub: "hubPanel" };
     let g = null;
     const hScroller = el => {
       for (; el && el !== document.body; el = el.parentElement) {
@@ -4258,9 +4299,103 @@
     });
   }
 
+  // =========================================================
+  // THE HUB: NFL, fantasy and gaming headlines in one spot.
+  // The hourly update collects every feed (data.js -> DATA.hub). When the Hub
+  // is open, the feeds that allow it (ESPN, CBS, RotoWire) are also pulled
+  // straight from the phone so the newest stories show up between updates.
+  // Tapping a story opens it on the original site.
+  // =========================================================
+  const HUB_TABS = [["top", "🔥 Top"], ["nfl", "🏈 NFL"], ["fantasy", "📊 Fantasy"], ["games", "🎮 Gaming"]];
+  const HUB_LIVE = [
+    ["nfl", "ESPN", "https://www.espn.com/espn/rss/nfl/news"],
+    ["nfl", "CBS Sports", "https://www.cbssports.com/rss/headlines/nfl/"],
+    ["fantasy", "ESPN Fantasy", "https://www.espn.com/espn/rss/fantasy/news"],
+    ["fantasy", "RotoWire", "https://www.rotowire.com/rss/news.php?sport=NFL"],
+  ];
+  let hubTab = load("hubTab", "top");
+  let hubLive = { nfl: [], fantasy: [], games: [] }, hubLiveAt = 0;
+  const hubKey = t => String(t).toLowerCase().replace(/\W+/g, "").slice(0, 60);
+  const hubPlain = (h, n = 160) => { const d = document.createElement("div"); d.innerHTML = h || ""; const t = (d.textContent || "").replace(/\s+/g, " ").trim(); return t.length <= n ? t : t.slice(0, n).replace(/\s\S*$/, "") + "…"; };
+  function hubParse(xml, source) {
+    const doc = new DOMParser().parseFromString(xml, "text/xml");
+    return [...doc.querySelectorAll("item, entry")].map(it => {
+      const get = name => { const el = [...it.children].find(c => c.localName === name); return el ? el.textContent : ""; };
+      const linkEl = [...it.children].find(c => c.localName === "link");
+      const imgEl = [...it.children].find(c => ["content", "thumbnail", "enclosure"].includes(c.localName) && c.getAttribute("url"));
+      const d = new Date(get("pubDate") || get("published") || get("updated"));
+      return { t: hubPlain(get("title"), 200), u: ((linkEl && (linkEl.getAttribute("href") || linkEl.textContent)) || "").trim(), s: source,
+        d: isNaN(d) ? "" : d.toISOString(), x: hubPlain(get("description") || get("summary")), i: imgEl ? imgEl.getAttribute("url") : undefined };
+    }).filter(x => x.t && /^https?:/.test(x.u));
+  }
+  async function hubRefresh() {
+    if (Date.now() - hubLiveAt < 5 * 60e3) return;
+    hubLiveAt = Date.now();
+    const got = { nfl: [], fantasy: [], games: [] };
+    await Promise.all(HUB_LIVE.map(async ([cat, source, url]) => {
+      try { got[cat].push(...hubParse(await (await fetch(url, { cache: "no-store" })).text(), source)); } catch {}
+    }));
+    hubLive = got;
+    if (!document.getElementById("hubPanel").classList.contains("hidden")) renderHub();
+  }
+  function hubItems(cat) {
+    const base = (DATA.hub && DATA.hub[cat]) || [];
+    const seen = new Set(), out = [];
+    [...(hubLive[cat] || []), ...base].forEach(x => { const k = hubKey(x.t); if (!seen.has(k)) { seen.add(k); out.push({ ...x, cat }); } });
+    return out.sort((a, b) => (b.d || "").localeCompare(a.d || ""));
+  }
+  function hubList() {
+    if (hubTab !== "top") return hubItems(hubTab).slice(0, 40);
+    // Top: newest first, but a mix of all three
+    const lists = ["nfl", "fantasy", "games"].map(c => hubItems(c).slice(0, 12));
+    return lists.flat().sort((a, b) => (b.d || "").localeCompare(a.d || "")).slice(0, 36);
+  }
+  let hubSeenAt = load("hubSeen", 0);
+  function renderHub() {
+    const box = document.getElementById("hubPanel");
+    const list = hubList();
+    const catChip = { nfl: "🏈 NFL", fantasy: "📊 Fantasy", games: "🎮 Gaming" };
+    const item = x => `
+      <a class="hub-item" href="${esc(x.u)}" target="_blank" rel="noopener">
+        ${x.i ? `<img class="hub-img" src="${esc(x.i)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='<div class=&quot;hub-img hub-ph&quot;>📰</div>'">` : `<div class="hub-img hub-ph">${(catChip[x.cat] || "📰").split(" ")[0]}</div>`}
+        <div class="hub-body">
+          <div class="hub-h">${x.d && new Date(x.d).getTime() > hubSeenAt && hubSeenAt ? `<span class="hub-new">NEW</span> ` : ""}${esc(x.t)}</div>
+          ${x.x && x.x !== x.t ? `<div class="hub-x">${esc(x.x)}</div>` : ""}
+          <div class="hub-meta">${hubTab === "top" ? `${catChip[x.cat]} · ` : ""}${esc(x.s)}${x.d ? ` · ${ago(x.d)}` : ""}</div>
+        </div>
+      </a>`;
+    box.innerHTML = `
+      <button class="back-btn" data-back title="Back" aria-label="Back">‹</button>
+      <div class="hub-head">
+        <h2>🌐 The Hub</h2>
+        <div class="muted small">NFL, fantasy and gaming news, all in one spot. Tap a story to read it.</div>
+      </div>
+      <div class="hub-tabs">${HUB_TABS.map(([k, label]) => `<button class="hub-tab ${k === hubTab ? "on" : ""}" data-hubtab="${k}">${label}</button>`).join("")}</div>
+      <div class="hub-list">${list.length ? list.map(item).join("") : `<div class="muted small" style="padding:16px 4px">No stories yet. They fill in with the next data update.</div>`}</div>`;
+  }
+  function openHub() {
+    const box = document.getElementById("hubPanel");
+    if (box.classList.contains("hidden")) pushPanel("hub");
+    ["detail", "gamePanel", "mySlipsPanel"].forEach(id => document.getElementById(id).classList.add("hidden"));
+    document.body.classList.remove("sheet-open");
+    box.classList.remove("hidden");
+    renderHub();
+    box.scrollIntoView({ behavior: "instant", block: "start" });
+    hubRefresh();
+    // stories after this visit count as NEW next time
+    setTimeout(() => { hubSeenAt = Date.now(); save("hubSeen", hubSeenAt); }, 1500);
+  }
+  document.getElementById("hubBtn").addEventListener("click", openHub);
+  document.getElementById("hubPanel").addEventListener("click", e => {
+    if (e.target.closest("[data-back]")) return goBack();
+    const t = e.target.closest("[data-hubtab]");
+    if (t) { hubTab = t.dataset.hubtab; save("hubTab", hubTab); renderHub(); }
+  });
+
   function openMySlips() {
     const box = document.getElementById("mySlipsPanel");
     if (box.classList.contains("hidden")) pushPanel("myslips");
+    document.getElementById("hubPanel").classList.add("hidden");
     box.classList.remove("hidden");
     renderMySlips();
     pollSummaries();
@@ -4919,7 +5054,7 @@
     });
     // "?" in the header brings the welcome screen back
     document.getElementById("helpBtn").addEventListener("click", () => {
-      ["detail", "gamePanel", "mySlipsPanel"].forEach(id => document.getElementById(id).classList.add("hidden"));
+      ["detail", "gamePanel", "mySlipsPanel", "hubPanel"].forEach(id => document.getElementById(id).classList.add("hidden"));
     document.body.classList.remove("sheet-open");
       h.classList.remove("hidden");
       h.style.animation = "none"; void h.offsetWidth; h.style.animation = "";

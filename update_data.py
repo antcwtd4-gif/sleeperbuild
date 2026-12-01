@@ -10,8 +10,11 @@ week's games finish).
 """
 
 import csv
+import email.utils
 import gzip
+import html as ihtml
 import io
+import xml.etree.ElementTree as ET
 import json
 import os
 import sys
@@ -314,6 +317,134 @@ def red_zone_work(season, tries=3):
             "allowTdPct": round(100 * len(allowed_td[team]) / a) if a else 0,
         }
     return per, per_team
+
+
+
+# =========================================================
+# THE HUB: headlines for NFL, fantasy and video games (RSS feeds)
+# Only the headline, a short teaser, the picture and the link are kept.
+# Tapping a story opens it on the original site.
+# =========================================================
+HUB_FEEDS = {
+    "nfl": [("ESPN", "https://www.espn.com/espn/rss/nfl/news"),
+            ("CBS Sports", "https://www.cbssports.com/rss/headlines/nfl/"),
+            ("Yahoo Sports", "https://sports.yahoo.com/nfl/rss/"),
+            ("Pro Football Talk", "https://www.nbcsports.com/profootballtalk.rss")],
+    "fantasy": [("ESPN Fantasy", "https://www.espn.com/espn/rss/fantasy/news"),
+                ("RotoWire", "https://www.rotowire.com/rss/news.php?sport=NFL"),
+                ("FantasyPros", "https://www.fantasypros.com/nfl/rss/news.xml"),
+                ("Razzball", "https://football.razzball.com/feed")],
+    "games": [("IGN", "https://feeds.ign.com/ign/news"),
+              ("GameSpot", "https://www.gamespot.com/feeds/news/"),
+              ("Polygon", "https://www.polygon.com/rss/index.xml"),
+              ("Kotaku", "https://kotaku.com/rss"),
+              ("Eurogamer", "https://www.eurogamer.net/feed")],
+}
+HUB_KEEP = 30
+
+
+def _hub_date(text):
+    """RSS/Atom dates -> UTC ISO string (or "")."""
+    text = (text or "").strip()
+    if not text:
+        return ""
+    d = None
+    if re.search(r"\d [AP]M ", text):
+        # RotoWire style: "Mon, 30 Nov 2026 9:30:00 PM PST"
+        m = re.match(r"\w+, (\d+ \w+ \d{4} \d+:\d+:\d+ [AP]M) ([A-Z]{3})", text)
+        if m:
+            try:
+                d = datetime.strptime(m.group(1), "%d %b %Y %I:%M:%S %p")
+                off = {"PST": -8, "PDT": -7, "MST": -7, "MDT": -6, "CST": -6, "CDT": -5, "EST": -5, "EDT": -4, "GMT": 0, "UTC": 0}.get(m.group(2), 0)
+                d = d.replace(tzinfo=timezone(timedelta(hours=off)))
+            except Exception:
+                d = None
+    if d is None:
+        try:
+            d = email.utils.parsedate_to_datetime(text)
+        except Exception:
+            d = None
+    if d is None:
+        try:
+            d = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except Exception:
+            return ""
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return d.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _plain(html, limit=160):
+    t = re.sub(r"<[^>]+>", " ", html or "")
+    t = re.sub(r"\s+", " ", ihtml.unescape(t)).strip()
+    return t if len(t) <= limit else t[:limit].rsplit(" ", 1)[0] + "…"
+
+
+def read_feed(source, url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (SleeperBuild news hub)"})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        root = ET.fromstring(resp.read())
+    local = lambda el: el.tag.rsplit("}", 1)[-1]
+    items = [el for el in root.iter() if local(el) in ("item", "entry")]
+    out = []
+    for it in items:
+        f = {}
+        img = ""
+        link = ""
+        for c in it:
+            name = local(c)
+            if name == "link":
+                link = link or (c.get("href") if c.get("href") and c.get("rel", "alternate") == "alternate" else (c.text or "").strip())
+            elif name in ("content", "thumbnail") and c.get("url") and not img:
+                if (c.get("medium") or c.get("type") or "image").startswith("image") or name == "thumbnail":
+                    img = c.get("url")
+            elif name == "enclosure" and c.get("url") and (c.get("type") or "image").startswith("image") and not img:
+                img = c.get("url")
+            elif name == "group" and not img:
+                for g in c:
+                    if local(g) in ("content", "thumbnail") and g.get("url"):
+                        img = g.get("url"); break
+            else:
+                f.setdefault(name, c.text or "")
+        title = _plain(f.get("title"), 200)
+        if not title or not link:
+            continue
+        if not img:   # some feeds tuck the picture inside the description
+            m = re.search(r'<img[^>]+src="([^"]+)"', f.get("description") or f.get("encoded") or f.get("content") or "")
+            img = m.group(1) if m else ""
+        out.append({"t": title, "u": link.strip(), "s": source,
+                    "d": _hub_date(f.get("pubDate") or f.get("published") or f.get("updated") or f.get("date")),
+                    "x": _plain(f.get("description") or f.get("summary") or ""),
+                    **({"i": img} if img.startswith("http") else {})})
+    return out
+
+
+def hub_news():
+    hub = {}
+    for cat, feeds in HUB_FEEDS.items():
+        seen, items = set(), []
+        for source, url in feeds:
+            try:
+                got = read_feed(source, url)
+                print(f"  {cat}: {source} {len(got)} stories")
+            except Exception as err:
+                print(f"  {cat}: {source} didn't work ({err})")
+                continue
+            for it in got:
+                key = re.sub(r"\W+", "", it["t"].lower())[:60]
+                if key in seen:
+                    continue
+                seen.add(key)
+                items.append(it)
+        items.sort(key=lambda x: x["d"], reverse=True)
+        # don't let one site take over the list: at most 12 from each
+        per, kept = defaultdict(int), []
+        for it in items:
+            if per[it["s"]] < 12:
+                per[it["s"]] += 1
+                kept.append(it)
+        hub[cat] = kept[:HUB_KEEP]
+    return hub
 
 
 def download_json(url, tries=3):
@@ -985,6 +1116,14 @@ def main():
     pp_lines, pp_note, pp_updated = prizepicks_lines(players, here)
     print(f"  {pp_note}")
 
+    # ---------- 5d. The Hub: news headlines ----------
+    print("\n6) Hub news")
+    try:
+        hub = hub_news()
+    except Exception as err:
+        print(f"  hub news didn't work ({err})")
+        hub = {}
+
     # ---------- 6. Save data.js ----------
     data = {
         "season": season,
@@ -1000,6 +1139,7 @@ def main():
         "teamInjuries": team_injuries,
         "teamRz": team_rz,   # red-zone trips + TD rate, for offense and defense
         "ppLines": pp_lines,
+        "hub": hub,          # news headlines for the Hub page
         "ppNote": pp_note,
         "ppUpdated": pp_updated,
     }
