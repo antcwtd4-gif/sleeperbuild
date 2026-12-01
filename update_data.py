@@ -259,7 +259,7 @@ def red_zone_work(season, tries=3):
         except Exception as err:
             print(f"    didn't work ({err})")
             if "404" in str(err) or attempt == tries:
-                return {}, {}
+                return {}, {}, {}
             time.sleep(10 * attempt)
 
     per = defaultdict(lambda: defaultdict(int))
@@ -268,6 +268,9 @@ def red_zone_work(season, tries=3):
     allowed = defaultdict(set)      # defense -> trips it allowed
     allowed_td = defaultdict(set)
     looks = defaultdict(int)        # team -> red-zone carries + targets
+    # Who the QB looks for when it matters: per game, his targets and his team's,
+    # overall / on 3rd-4th down / in the 4th quarter of a close game.
+    vs_opp = defaultdict(lambda: defaultdict(int))   # (defense, week) -> that offense's target totals
     games = defaultdict(set)        # team -> games played
     def_games = defaultdict(set)
 
@@ -287,6 +290,22 @@ def red_zone_work(season, tries=3):
         pas = r.get("pass_attempt") == "1" and r.get("sack") != "1"
         rusher = r.get("rusher_player_id") if rush else ""
         target = r.get("receiver_player_id") if pas else ""
+        if pas and target and target != "NA":
+            down = r.get("down") or ""
+            key_down = down in ("3", "4", "3.0", "4.0")
+            try:
+                late_close = int(float(r.get("qtr") or 0)) >= 4 and abs(float(r.get("score_differential") or 99)) <= 8
+            except ValueError:
+                late_close = False
+            t = vs_opp[(dteam, week)]
+            mine = per[(target, week)]
+            mine["tgt"] += 1; t["ttm"] += 1
+            if key_down:
+                mine["k3"] += 1; t["k3t"] += 1
+                if r.get("first_down") == "1" or r.get("touchdown") == "1":
+                    mine["k3c"] += 1
+            if late_close:
+                mine["cl"] += 1; t["clt"] += 1
         if yl <= 20 and (rush or pas):
             trips[team].add(drive)
             allowed[dteam].add(drive)
@@ -317,7 +336,7 @@ def red_zone_work(season, tries=3):
             "allowTrips": round(a / dn, 1),
             "allowTdPct": round(100 * len(allowed_td[team]) / a) if a else 0,
         }
-    return per, per_team
+    return per, per_team, vs_opp
 
 
 
@@ -1387,13 +1406,17 @@ def main():
 
     # ---------- 5b2. Red zone / goal line work (play-by-play) ----------
     print("\n4c) Red zone work")
-    rz, team_rz = red_zone_work(season)
+    rz, team_rz, team_targets = red_zone_work(season)
     for p in players.values():
         if p.get("defense"):
             continue
         for g in p["games"]:
             for k, v in rz.get((p["id"], g["week"]), {}).items():
                 g[k] = v
+            # his team's target totals that game (so the site can work out his share)
+            if p["pos"] in ("WR", "TE", "RB"):
+                for k, v in team_targets.get((g.get("opp"), g["week"]), {}).items():
+                    g[k] = v
     print(f"  red-zone touches for {len({k[0] for k in rz})} players, {len(team_rz)} teams")
 
     # ---------- 5c. PrizePicks lines (only if you added a key) ----------

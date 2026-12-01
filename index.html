@@ -1310,6 +1310,8 @@
     .ms-badge.won { background: var(--green); color: #0b0f16; }
     .ms-badge.lost { background: #3a1f25; color: var(--red); }
     .ms-leg { border-top: 1px solid var(--line); padding: 10px 0 4px; }
+    .toast.tip { border-color: #ffd24f; text-align: left; max-width: 420px; }
+    .leg-tip { font-size: 12px; color: #ffd24f; margin: 4px 0 2px; }
     .clv { font-size: 12px; margin: 6px 0 2px; color: var(--muted); }
     .clv.good { color: var(--green); }
     .clv.bad { color: #ffb4b4; }
@@ -4784,7 +4786,7 @@
     el.innerHTML = item.html;
     document.getElementById("alerts").appendChild(el);
     if (item.kind === "bang" || item.kind === "cash") { confetti(); ding(item.kind === "cash"); }
-    const time = item.kind === "info" ? 2800 : Math.min(10000, Math.max(4500, item.html.length * 22));   // long messages stay up longer
+    const time = item.kind === "info" ? 2800 : item.kind === "tip" ? 6500 : Math.min(10000, Math.max(4500, item.html.length * 22));   // long messages stay up longer
     setTimeout(() => { el.classList.add("out"); setTimeout(() => { el.remove(); nextToast(); }, 350); }, time);
   }
 
@@ -5641,6 +5643,11 @@
         lean: ol.some(i => i.status === "Doubtful") ? 1 : 0 });
     }
 
+    // 4b2. Who the QB trusts when it matters (receiving props)
+    if (/Rec|Receptions/.test(p.stat) && !/Rush \+ Rec TDs/.test(p.stat))
+      playerNuggets(player, p.stat).filter(n => !/Sneak|runs it in|Goal-line/.test(n.title)).forEach(n =>
+        f.push({ icon: n.icon, title: n.title, text: n.text, lean: n.lean, weight: n.weight, short: n.short }));
+
     // 4c. Red zone / goal line work (TD props, and RB rushing as context)
     if (td || (ground && p.pos === "RB")) rzFactors(player, td, false).forEach(x => f.push(x));
 
@@ -5911,6 +5918,11 @@
       existing.manual = false;
     } else {
       slip.push({ id, side, chance, manual: false });
+      // A niche fact about who you just added (security blanket, goal-line role...)
+      try {
+        const p = byId(id), tip = playerNuggets(playerById(p.playerId), p.stat).find(x => x.text);
+        if (tip) toast(`💡 <b>${p.name}</b> · ${tip.icon} ${tip.title}<br><span class="small">${tip.text}</span>`, "tip");
+      } catch {}
     }
     renderSlip();
     refreshPicks();
@@ -5962,6 +5974,7 @@
             <button class="leg-remove" data-remove="${i}">✕</button>
           </div>
           <div class="track-wrap" data-track="${i}"></div>
+          ${(() => { try { const n = playerNuggets(playerById(p.playerId), p.stat).find(x => x.short); return n ? `<div class="leg-tip">${n.icon} ${n.short.charAt(0).toUpperCase() + n.short.slice(1)}</div>` : ""; } catch { return ""; } })()}
           <div class="leg-chance"><b style="color:${chanceColor(leg.chance)}">≈${leg.chance}%</b> est. <span class="muted">· hit ${legRecord(leg)}${details[i] && details[i].adj ? ` · matchup ${details[i].adj > 0 ? "+" : "−"}${Math.abs(details[i].adj)}` : ""}</span></div>
         </div>
         </div>`;
@@ -7023,6 +7036,86 @@
         lean: forTD ? (d > 0 ? 1 : -1) : 0, weight: 0.8 });
     }
     return f;
+  }
+
+
+  // =========================================================
+  // WHO THE QB TRUSTS WHEN IT MATTERS
+  // From play-by-play: his share of the team's targets overall, on 3rd/4th
+  // down, late in close games (4th quarter, within 8), and against winning
+  // teams. A "security blanket" gets MORE of the looks when it matters.
+  // =========================================================
+  const CATCHERS = ["WR", "TE", "RB"];
+  function teamQB(team) {
+    return DATA.players.filter(x => x.team === team && x.pos === "QB" && x.games.length && !isOut(x))
+      .sort((a, b) => (b.games[0].week - a.games[0].week) || ((b.games[0].Touches || 0) - (a.games[0].Touches || 0)))[0] || null;
+  }
+  const ktCache = {};
+  function keyTargets(pl) {
+    if (!pl || !CATCHERS.includes(pl.pos)) return null;
+    if (ktCache[pl.id] !== undefined) return ktCache[pl.id];
+    const gs = pl.games.filter(g => g.ttm);
+    const sum = (list, k) => list.reduce((t, g) => t + (g[k] || 0), 0);
+    let out = null;
+    if (gs.length >= 3 && sum(gs, "tgt") >= 12) {
+      const sh = (a, b, list = gs) => sum(list, b) ? sum(list, a) / sum(list, b) : null;
+      const winners = gs.filter(g => { const r = teamInfo(g.opp); return r && r.w > r.l; });
+      // his rank on the team for key-down and late-close targets (same games' worth of data)
+      const mates = DATA.players.filter(x => x.team === pl.team && CATCHERS.includes(x.pos) && x.games.some(g => g.ttm));
+      const rankBy = k => 1 + mates.filter(x => x !== pl && sum(x.games, k) > sum(gs, k)).length;
+      out = { n: gs.length, all: sh("tgt", "ttm"), key: sh("k3", "k3t"), late: sh("cl", "clt"),
+        keyN: sum(gs, "k3t"), lateN: sum(gs, "clt"), keyMine: sum(gs, "k3"), lateMine: sum(gs, "cl"),
+        conv: sum(gs, "k3") ? sum(gs, "k3c") / sum(gs, "k3") : null,
+        big: sum(winners, "ttm") >= 25 ? sh("tgt", "ttm", winners) : null, bigGames: winners.length,
+        rankKey: rankBy("k3"), rankLate: rankBy("cl") };
+    }
+    return (ktCache[pl.id] = out);
+  }
+  const pctS = v => Math.round(v * 100) + "%";
+
+  // Niche, bettor-friendly facts about a player, strongest first.
+  // Each: { icon, title, text, lean (for catching stats), weight, short }
+  function playerNuggets(pl, stat) {
+    const out = [];
+    if (!pl) return out;
+    const k = keyTargets(pl);
+    const qb = teamQB(pl.team), qbN = qb ? shortName(qb.name) : "his QB";
+    const qbs = /s$/.test(qbN) ? qbN + "'" : qbN + "'s";            // Mahomes' / Goff's
+    const catching = !stat || /Rec|Receptions|TD/.test(stat);
+    if (k && catching) {
+      if (k.rankKey === 1 && k.key >= 0.2 && k.key >= k.all * 1.1 && k.keyN >= 20)
+        out.push({ icon: "🔐", title: "Security blanket", weight: 1.2, lean: 1, short: `he's ${qbs} 3rd-down security blanket`,
+          text: `When ${qbN} needs a 3rd or 4th down, he looks for ${shortName(pl.name)}: <b>${pctS(k.key)}</b> of those targets, #1 on the team (${pctS(k.all)} of targets overall).${k.conv != null && k.keyMine >= 5 ? ` Moves the chains on ${pctS(k.conv)} of them.` : ""}` });
+      if (k.rankLate === 1 && k.late >= 0.2 && k.late >= k.all * 1.1 && k.lateN >= 12)
+        out.push({ icon: "⏱️", title: "Go-to guy in crunch time", weight: 1, lean: 1, short: `he's the go-to target late in close games`,
+          text: `4th quarter, game within 8: <b>${pctS(k.late)}</b> of the targets go to him, the most on the team (${pctS(k.all)} overall).` });
+      if (k.big != null && k.big >= k.all * 1.2 && k.bigGames >= 2) {
+        const nx = DATA.nextGame[pl.team], r = nx && teamInfo(nx.opp), goodOpp = r && r.w > r.l;
+        out.push({ icon: "🏟️", title: "Steps up against good teams", weight: goodOpp ? 1 : 0.5, lean: goodOpp ? 1 : 0, short: "he steps up against good teams",
+          text: `<b>${pctS(k.big)}</b> of the targets against winning teams vs ${pctS(k.all)} overall (${k.bigGames} games).${goodOpp ? ` ${teamName(nx.opp)} are ${r.w}-${r.l}, so this is one of those games.` : ""}` });
+      }
+      if (k.key != null && k.all >= 0.12 && k.key <= k.all * 0.7 && k.keyN >= 20)
+        out.push({ icon: "🫥", title: "Fades on 3rd down", weight: 0.6, lean: -1, short: "he disappears on 3rd down",
+          text: `Only <b>${pctS(k.key)}</b> of 3rd/4th-down targets vs ${pctS(k.all)} overall. ${qbN} looks elsewhere when it matters.` });
+      if (!out.length && k.rankKey === 1 && k.keyN >= 20)
+        out.push({ icon: "🎯", title: `${qbs} top 3rd-down target`, weight: 0.6, lean: 0, short: `he's ${qbs} top 3rd-down target`,
+          text: `Leads the team with ${pctS(k.key)} of 3rd/4th-down targets.` });
+      // who IS the security blanket, if it isn't him
+      if (!out.some(x => x.icon === "🔐")) {
+        const sb = DATA.players.filter(x => x.team === pl.team && x !== pl).map(x => ({ x, k: keyTargets(x) }))
+          .find(o => o.k && o.k.rankKey === 1 && o.k.key >= 0.2 && o.k.key >= o.k.all * 1.1 && o.k.keyN >= 20);
+        if (sb && k.key != null) out.push({ icon: "👀", title: "Not the 3rd-down guy", weight: 0.3, lean: 0, short: "",
+          text: `On 3rd down ${qbN} looks for <b>${shortName(sb.x.name)}</b> (${pctS(sb.k.key)}). ${shortName(pl.name)} gets ${pctS(k.key)} of those.` });
+      }
+    }
+    // Always give his numbers when it matters, even with nothing special to flag
+    if (k && catching && !out.some(x => x.weight >= 0.5))
+      out.push({ icon: "📊", title: "When it matters", weight: 0.2, lean: 0, short: `${pctS(k.key)} of 3rd-down looks, ${pctS(k.late || 0)} late in close games`,
+        text: `${pctS(k.all)} of the targets overall · <b>${pctS(k.key)}</b> on 3rd/4th down (#${k.rankKey} on the team) · <b>${pctS(k.late || 0)}</b> in the 4th quarter of close games (#${k.rankLate}).` });
+
+    // Goal-line roles (QB sneaks, a TE who pushes it in, goal-line backs)
+    if (!stat || /TD|Rush/.test(stat)) rzFactors(pl, true, false).filter(f => /Sneak|runs it in|Goal-line/.test(f.title)).forEach(f => out.push({ ...f, weight: 1 }));
+    return out.sort((a, b) => b.weight - a.weight);
   }
 
   // How likely is a blowout? Spread first, season point differential as a check.
