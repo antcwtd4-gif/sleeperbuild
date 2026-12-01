@@ -1312,6 +1312,7 @@
     .ms-leg { border-top: 1px solid var(--line); padding: 10px 0 4px; }
     .toast.tip { border-color: #ffd24f; text-align: left; max-width: 420px; }
     .leg-tip { font-size: 12px; color: #ffd24f; margin: 4px 0 2px; }
+    .scan-raw { white-space: pre-wrap; font-size: 11px; max-height: 240px; overflow: auto; background: rgba(0,0,0,.3); padding: 8px; border-radius: 8px; }
     .clv { font-size: 12px; margin: 6px 0 2px; color: var(--muted); }
     .clv.good { color: var(--green); }
     .clv.bad { color: #ffb4b4; }
@@ -6548,6 +6549,7 @@
       }
       const result = await bot.worker.recognize(canvas);
       text = readArrows(result.data, canvas) || result.data.text || "";
+      bot.lastScan = text;
       bar.style.width = "100%";
     } catch (err) {
       botAwake(false, "zzz… on standby");
@@ -6609,6 +6611,14 @@
     }
     if (best && best.score >= 0.84) return best;
 
+    // Screenshots: the scanner often mangles first names ("Trav1s"). A last name
+    // alone counts if exactly one player with it plays this week.
+    if (!typed) {
+      const STATWORDS = new Set(["rush", "pass", "over", "under", "more", "less", "yards", "rec", "touchdown", "receiving", "receptions", "rushing", "passing"]);
+      const hits = nameIndex().filter(e => { const ln = e.last.split(" ").pop();
+        return e.playing && ln.length >= 5 && !STATWORDS.has(ln) && words.some(w => w === ln || (w.length >= 5 && Math.abs(w.length - ln.length) <= 1 && similarity(w, ln) >= 0.8)); });
+      if (hits.length === 1) return { p: hits[0].p, score: 0.84, lastOnly: true };
+    }
     // Typed picks: last name alone is OK if it's not ambiguous
     if (typed) {
       const STATWORDS = new Set(["rush", "pass", "over", "under", "more", "less", "yards", "rec", "touchdown"]);
@@ -6686,6 +6696,9 @@
     legs.misses = [];                                     // typed rows with no player I know
     legs.offMenu = (fixStatWords(norm(text)).match(UNSUPPORTED) || [])[0] || null;   // e.g. "tackles"
     legs.entry = typed ? null : readEntry(text);
+    const pc = typed ? null : text.match(/\b([2-8])\s*-?\s*picks?\b/i);
+    legs.pickCount = pc ? Number(pc[1]) : null;          // "5-Pick" on the slip
+    const used = new Set();                               // rows that belong to a found pick
     for (let i = 0; i < rows.length; i++) {
       const hit = findPlayer(rows[i], typed);
       if (!hit) {
@@ -6701,6 +6714,7 @@
       for (let j = i; j < Math.min(rows.length, i + 6); j++) {
         if (j > i) { const nxt = findPlayer(rows[j], typed); if (nxt && !nxt.ambiguous) break; }
         win.push(rows[j]);
+        used.add(j);
       }
 
       let stat = null, line = null, plus = false, unsupported = null, statRow = -1;
@@ -6754,6 +6768,16 @@
       }
       legs.push({ player: hit.p, stat, line, side, unsupported, note, rows: win });
     }
+    // A stat + a line on rows no player claimed = a pick I couldn't put a name to
+    legs.orphans = [];
+    if (!typed) rows.forEach((row, i) => {
+      if (used.has(i)) return;
+      const t = fixStatWords(norm(stripNoise(row)));
+      const sp = STAT_PATTERNS.find(x => x.stat && x.re.test(t));
+      if (!sp || !/\d/.test(t)) return;
+      const nameGuess = [rows[i - 2], rows[i - 1]].filter(r => r && !used.has(rows.indexOf(r)) && /[a-z]{3}/i.test(r)).pop();
+      legs.orphans.push({ row, nameGuess, stat: sp.stat });
+    });
     return legs;
   }
 
@@ -6791,6 +6815,15 @@
         ? `(I don't track "${esc(l.unsupported)}" yet)` : `(couldn't read the stat or line)`}`).join(", ") +
         `. You can type those as, for example, <b>${skipped[0].player.name.split(" ").pop()} over 45.5 rec yds</b>.`);
     }
+    if (source === "screenshot") {
+      const short = legs.pickCount && legs.pickCount > usable.length ? legs.pickCount - usable.length : 0;
+      if (short || (legs.orphans && legs.orphans.length)) {
+        const seen = (legs.orphans || []).slice(0, 3).map(o => `<b>${esc(o.nameGuess ? o.nameGuess + " · " : "")}${esc(o.row)}</b>`).join(", ");
+        await say(`${short ? `Your slip says <b>${legs.pickCount} picks</b>, but I could only read <b>${usable.length}</b>. ` : ""}${seen ? `I saw ${seen} but couldn't tell whose pick it is. ` : ""}Type the missing one (like <b>Kelce more 45.5 rec yds</b>) and I'll add it to this slip.`,
+          [{ label: "🔧 What I read", style: "cyan", do: () => say(`Here's what my scanner saw:<pre class="scan-raw">${esc(bot.lastScan || "")}</pre>`) }]);
+        bot.addToSlip = true;                // the next typed pick gets added, not a new slip
+      }
+    }
     if (!usable.length) return;
 
     // Ask More/Less for anything the screenshot didn't show clearly
@@ -6813,7 +6846,8 @@
     if (!final.length) return say("All skipped. Send another whenever you're ready.", menuButtons().slice(0, 2));
 
     let replace = true;
-    if (slip.length) replace = await askReplace();
+    if (source !== "screenshot" && bot.addToSlip) { replace = false; bot.addToSlip = false; }   // filling in a missed pick
+    else if (slip.length) replace = await askReplace();
     buildSlipFrom(final, replace);
     bot.copiedEntry = !!legs.entry;
     if (legs.entry) {                       // copy the entry and payout from the slip
