@@ -659,6 +659,10 @@
     .rec-top > div { display: flex; flex-direction: column; gap: 2px; padding: 8px 4px; border-radius: 10px; background: rgba(255,255,255,.03); }
     .rec-top b { font-size: 22px; }
     .rec-rows { display: grid; gap: 5px; line-height: 1.4; }
+    .slip-fit { margin: 4px 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--panel-2); display: grid; gap: 7px; }
+    .fit { font-size: 13px; line-height: 1.4; padding-left: 8px; border-left: 3px solid var(--line); }
+    .fit.together { border-left-color: var(--green); } .fit.against { border-left-color: var(--red); } .fit.idea { border-left-color: #4ff3ff; }
+    .stack-add { margin-left: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid #4ff3ff; background: none; color: #4ff3ff; font-weight: 800; font-size: 12px; cursor: pointer; }
     .news-slot:empty { display: none; }
     .news-slot { margin: 14px 0; }
     .news-item { display: block; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; color: var(--text); text-decoration: none; border-left: 3px solid #4ff3ff; }
@@ -5387,7 +5391,7 @@
           <div class="leg-chance"><b style="color:${chanceColor(leg.chance)}">≈${leg.chance}%</b> est. <span class="muted">· hit ${legRecord(leg)}${details[i] && details[i].adj ? ` · matchup ${details[i].adj > 0 ? "+" : "−"}${Math.abs(details[i].adj)}` : ""}</span></div>
         </div>
         </div>`;
-    }).join("");
+    }).join("") + (DATA ? slipFitHtml() : "");
 
     renderLiveTracker();
 
@@ -5399,11 +5403,90 @@
   }
 
   document.getElementById("legs").addEventListener("click", e => {
+    const st = e.target.closest("[data-stackadd]");
+    if (st) {
+      addLeg(st.dataset.stackadd, st.dataset.side);
+      toast(`🔗 Stacked ${byId(st.dataset.stackadd).name} ${st.dataset.side === "Over" ? "More" : "Less"} ${byId(st.dataset.stackadd).line}`, "info");
+      return;
+    }
     if (e.target.dataset.remove === undefined) return;
     slip.splice(Number(e.target.dataset.remove), 1);
     renderSlip();
     refreshPicks();
   });
+
+  // =========================================================
+  // STACKS: do the legs on your slip hit together, or fight each other?
+  // For two legs on the same team, look at every week both played and count
+  // how often both hit, compared with what you'd expect if they had nothing
+  // to do with each other.
+  // =========================================================
+  function hitWeeks(id, side) {
+    const p = byId(id);
+    const pl = p && playerById(p.playerId);
+    if (!pl) return {};
+    const out = {};
+    pl.games.forEach(g => {
+      const v = g[p.stat];
+      if (v == null) return;
+      out[g.week] = side === "Over" ? v > p.line : v < p.line;
+    });
+    return out;
+  }
+  function pairFit(a, b) {
+    const A = hitWeeks(a.id, a.side), B = hitWeeks(b.id, b.side);
+    const weeks = Object.keys(A).filter(w => w in B);
+    if (weeks.length < 5) return null;
+    const n = weeks.length;
+    const pa = weeks.filter(w => A[w]).length / n, pb = weeks.filter(w => B[w]).length / n;
+    const both = weeks.filter(w => A[w] && B[w]).length;
+    const expected = pa * pb * n;
+    const lift = both - expected;                                   // + = they hit together more than chance
+    return { n, both, expected, lift, kind: lift >= Math.max(1, n * 0.15) ? "together" : lift <= -Math.max(1, n * 0.15) ? "against" : "neutral" };
+  }
+  const legLabel = l => { const p = byId(l.id); return `${shortName(p.name)} ${l.side === "Over" ? "More" : "Less"} ${p.line} ${p.stat}`; };
+
+  // Teammates who've hit along with this leg most often (for stack ideas)
+  function stackIdeas(leg) {
+    const p = byId(leg.id);
+    if (!p || isDef(p.pos)) return [];
+    const wantPos = p.pos === "QB" ? ["WR", "TE"] : ["WR", "TE"].includes(p.pos) ? ["QB"] : [];
+    if (!wantPos.length || !p.stat.match(/Pass|Rec/)) return [];
+    const mates = (DATA.featured[p.team] || []).map(playerById).filter(pl => pl && wantPos.includes(pl.pos) && pl.id !== p.playerId && !isOut(pl));
+    const ideas = [];
+    mates.forEach(pl => {
+      const stat = pl.pos === "QB" ? "Pass Yds" : "Rec Yds";
+      const id = propId(pl.id, stat);
+      if (slip.some(l => l.id === id)) return;
+      const f = pairFit(leg, { id, side: leg.side });
+      if (f && f.kind === "together" && f.both >= 3) ideas.push({ id, side: leg.side, f, pl });
+    });
+    return ideas.sort((x, y) => y.f.lift - x.f.lift).slice(0, 2);
+  }
+
+  function slipFitHtml() {
+    if (!slip.length) return "";
+    const notes = [];
+    for (let i = 0; i < slip.length; i++) for (let j = i + 1; j < slip.length; j++) {
+      const a = slip[i], b = slip[j], pa = byId(a.id), pb = byId(b.id);
+      if (!pa || !pb) continue;
+      if (pa.playerId === pb.playerId) { notes.push(`<div class="fit against">⚠️ <b>${shortName(pa.name)}</b> is on your slip twice. If he has a bad game, both legs go down.</div>`); continue; }
+      if (pa.team !== pb.team) {
+        if (pa.game && pa.game === pb.game) notes.push(`<div class="fit">🏟️ <b>${legLabel(a)}</b> and <b>${legLabel(b)}</b> are in the same game. A shootout helps overs on both sides; a slugfest hurts them.</div>`);
+        continue;
+      }
+      const f = pairFit(a, b);
+      if (!f) continue;
+      const exp = Math.round(f.expected);
+      if (f.kind === "together") notes.push(`<div class="fit together">🔗 <b>${legLabel(a)}</b> + <b>${legLabel(b)}</b> hit together <b>${f.both} of ${f.n}</b> weeks (chance alone ≈${exp}). Good stack: when one hits, the other usually does too.</div>`);
+      else if (f.kind === "against") notes.push(`<div class="fit against">⚠️ <b>${legLabel(a)}</b> + <b>${legLabel(b)}</b> only hit together <b>${f.both} of ${f.n}</b> weeks (chance alone ≈${exp}). They tend to work against each other.</div>`);
+    }
+    const ideas = slip.flatMap(stackIdeas).filter((x, i, arr) => arr.findIndex(y => y.id === x.id) === i).slice(0, 2);
+    const ideaHtml = ideas.map(x => `<div class="fit idea">💡 Stack idea: <b>${shortName(x.pl.name)} ${x.side === "Over" ? "More" : "Less"} ${byId(x.id).line} ${byId(x.id).stat}</b>. Hit together ${x.f.both} of ${x.f.n} weeks.
+      <button class="stack-add" data-stackadd="${x.id}" data-side="${x.side}">➕ Add</button></div>`).join("");
+    if (!notes.length && !ideaHtml) return "";
+    return `<div class="slip-fit"><div class="mb-h">🔗 How your legs fit together</div>${notes.join("")}${ideaHtml}</div>`;
+  }
 
   // Swipe a leg left to remove it (phones). A short swipe snaps back.
   (() => {
