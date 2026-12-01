@@ -4759,16 +4759,17 @@
       svg.addEventListener("pointermove", e => { if (dragging && e.pointerType !== "touch") setLine(p, lineFromPointer(e)); });
       svg.addEventListener("pointerup", e => { if (e.pointerType !== "touch" && dragging) { dragging = false; svg.classList.remove("dragging"); commitLine(p); } });
 
-      // Phones: only a touch that starts ON the line or its handle moves it.
+      // Phones: only a touch that starts on the handle moves it.
       // Anywhere else on the chart scrolls the page like normal.
-      const nearLine = clientY => {
-        const box = svg.getBoundingClientRect();
-        const { H, pad, max } = chartGeom;
-        const lineY = box.top + (H - pad - (p.line / max) * (H - pad * 2)) * (box.height / H);
-        return Math.abs(clientY - lineY) <= 28;
+      // Only a touch on the handle itself (plus a little finger room) grabs the line
+      const onHandle = t => {
+        const h = svg.querySelector("#dragHandle rect");
+        if (!h) return false;
+        const r = h.getBoundingClientRect(), slop = 12;
+        return t.clientX >= r.left - slop && t.clientX <= r.right + slop && t.clientY >= r.top - slop && t.clientY <= r.bottom + slop;
       };
       svg.addEventListener("touchstart", e => {
-        if (e.touches.length !== 1 || !nearLine(e.touches[0].clientY)) return;
+        if (e.touches.length !== 1 || !onHandle(e.touches[0])) return;
         e.preventDefault();                       // this touch drags the line, not the page
         dragging = true;
         svg.classList.add("dragging");
@@ -4950,7 +4951,7 @@
           <text id="dragLabel" x="${W + 11}" y="4.5" font-size="12.5" font-weight="800" text-anchor="middle">⇕ ${p.line}</text>
         </g>
       </svg>
-      <div class="muted small chart-hint">Drag the <b>⇕</b> handle to move the line, or tap − / +. Scroll anywhere else.</div>`;
+      <div class="muted small chart-hint">Drag the <b>⇕</b> handle to move the line, or tap − / +.</div>`;
   }
 
   // What everyone at his position has done against this week's opponent
