@@ -533,6 +533,48 @@ def hub_news():
     return hub
 
 
+def espn_injuries(players, team_injuries):
+    data = download_json("https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries")
+    if not data:
+        print("  ESPN injury list unavailable")
+        return
+    key = lambda n: re.sub(r"\s+(jr|sr|ii|iii|iv)$", "", re.sub(r"[.'’]", "", (n or "").lower())).strip()
+    by_name = defaultdict(list)
+    for p in players.values():
+        by_name[key(p["name"])].append(p)
+    now = datetime.now(timezone.utc)
+    added = 0
+    for team in data.get("injuries") or []:
+        for i in team.get("injuries") or []:
+            status = (i.get("status") or "").strip()
+            a = i.get("athlete") or {}
+            if not status or status.lower() == "active" or not a.get("displayName"):
+                continue
+            long_term = re.search(r"injured reserve|pup|suspen|reserve", status, re.I)
+            try:
+                fresh = (now - datetime.fromisoformat(str(i.get("date", "")).replace("Z", "+00:00"))).days <= 6
+            except Exception:
+                fresh = False
+            if not long_term and not fresh:
+                continue                      # an old short-term tag is stale
+            matches = by_name.get(key(a["displayName"]), [])
+            if len(matches) != 1:
+                continue                      # unknown or ambiguous name
+            p = matches[0]
+            # the official weekly report wins for game-day tags; long-term moves always apply
+            if p["injury"] and not long_term:
+                continue
+            d = i.get("details") or {}
+            label = "Injured Reserve" if re.search(r"injured reserve", status, re.I) else status
+            detail = d.get("type") or ""
+            p["injury"] = f"{label} ({detail})" if detail else label
+            if not any(x["name"] == p["name"] for x in team_injuries[p["team"]]):
+                team_injuries[p["team"]].append({"name": p["name"], "pos": p["pos"], "status": "IR" if label == "Injured Reserve" else label,
+                                                 "practice": "", "injury": detail})
+            added += 1
+    print(f"  ESPN: {added} more injury tags (IR, out, suspensions)")
+
+
 def download_json(url, tries=3):
     for attempt in range(tries):
         try:
@@ -1300,6 +1342,13 @@ def main():
         if pid in practice:
             p["practice"] = practice[pid]
 
+    # ESPN's league-wide injury list: catches roster moves the weekly report
+    # doesn't have (injured reserve, PUP, suspensions) and fresh Out tags.
+    try:
+        espn_injuries(players, team_injuries)
+    except Exception as err:
+        print(f"  ESPN injuries didn't work ({err})")
+
     # ---------- 5. Featured players: who actually gets the ball ----------
     # QB1, top 2 RBs, top 3 WRs, top TE per team, by recent usage
     # (pass attempts + carries + targets over their last 5 games),
@@ -1309,7 +1358,7 @@ def main():
     by_team = defaultdict(list)
     last_played_week = max((g["week"] for p in players.values() for g in p["games"]), default=0)
     for p in players.values():
-        if p["injury"].startswith("Out") or not p["games"]:
+        if re.match(r"(out|injured reserve|suspen|pup)", p["injury"], re.I) or not p["games"]:
             continue
         if p["games"][0]["week"] < last_played_week - 2 and not p.get("practice"):
             continue                                       # hasn't played in a while (IR, benched), unless he's back practicing

@@ -1960,8 +1960,25 @@
     if (!inj && !pl.practice) bits.push(`<span class="muted">✅ Not on the injury report</span>`);
     return `<div class="status-line">${bits.join(" · ")}</div>`;
   }
-  const isOutStatus = st => /^(out|injured reserve|ir\b|suspended|inactive|pup)/i.test(st || "");
+  const isOutStatus = st => /^(out|injured reserve|ir\b|suspen|inactive|pup)/i.test(st || "");
   const isOut = p => isOutStatus(injuryOf(p));
+  // Safety net for moves the injury feeds miss: if his team has played 2+ games
+  // since his last one (and he's not back practicing), he isn't active right now.
+  let teamWeekCache = null;
+  function teamLastWeek(team) {
+    if (!teamWeekCache) {
+      teamWeekCache = {};
+      DATA.players.forEach(x => { const w = x.games[0] && x.games[0].week; if (w && (!teamWeekCache[x.team] || w > teamWeekCache[x.team])) teamWeekCache[x.team] = w; });
+    }
+    return teamWeekCache[team] || 0;
+  }
+  function weeksAway(pl) {
+    if (!pl || !pl.games.length) return 0;
+    const gap = teamLastWeek(pl.team) - pl.games[0].week;
+    return gap >= 2 && !(pl.practice && pl.practice.status !== "DNP") ? gap : 0;
+  }
+  const unavailable = pl => !pl || isOut(pl) || weeksAway(pl) > 0;
+  const awayText = pl => isOut(pl) ? injuryOf(pl) : `hasn't played since week ${pl.games[0].week}`;
 
   // "Injured Reserve" -> "IR" (counts as out), everything else keeps its first word
   const shortStatus = st => /^injured reserve|^ir\b/i.test(st) ? "IR" : /^out/i.test(st) ? "Out" : st.split(" ")[0];
@@ -2645,7 +2662,7 @@
           ${teamBadge(p)}
           <div>
             <div class="prop-name">${p.name}</div>
-            <div class="muted small">${p.team} · ${p.pos}${p.injury && !p.out ? ` · <span style="color:var(--yellow)" title="${p.injury}">${shortStatus(p.injury)}</span>` : ""}${(() => {
+            <div class="muted small">${p.team} · ${p.pos}${p.injury && !p.out ? ` · <span style="color:var(--yellow)" title="${p.injury}">${shortStatus(p.injury)}</span>` : ""}${!p.injury && weeksAway(playerById(p.playerId)) ? ` · <span style="color:var(--red)" title="His team has played since his last game">⚠️ No game since Wk ${playerById(p.playerId).games[0].week}</span>` : ""}${(() => {
               const pl = playerById(p.playerId), pr = pl && pl.practice;
               const fresh = newsForPlayer(pl).find(n => isImportant(n) && Date.now() - new Date(n.t) < 864e5);
               return (pr && !p.out ? ` · <span class="prac-${pr.status}" title="Practice this week">${{ Full: "✅ Full", Limited: "🟡 Limited", DNP: "❌ DNP" }[pr.status]}</span>` : "")
@@ -5584,11 +5601,15 @@
     if (p.out) f.push({ icon: "🚫", title: "He's ruled OUT", text: `${p.injury}. Don't play this one. Most apps void it.`, lean: -2 });
     else if (/doubtful/i.test(p.injury)) f.push({ icon: "🩹", title: "Doubtful", text: `${p.injury}. Big risk he sits or plays limited.`, lean: -1 });
     else if (/questionable/i.test(p.injury)) f.push({ icon: "🩹", title: "Questionable", text: `${p.injury}. Check inactives about 90 minutes before kickoff.`, lean: 0 });
+    else if (weeksAway(player)) f.push({ icon: "🚫", title: "Not playing lately", text: `${player.name} hasn't played since week ${player.games[0].week} (${weeksAway(player)} games). He may be on IR or benched. Check before you play him.`, lean: -2 });
     else if (player.practice) f.push({ icon: "📋", title: "On the practice report", text: practiceText(player.practice) + ". No game status yet.", lean: player.practice.status === "DNP" ? -1 : 0 });
     else f.push({ icon: "✅", title: "Healthy", text: "Not on the injury report.", lean: 0 });
 
     // 2. Teammates out: their touches have to go somewhere
     const mates = teamInjuryList(p.team).filter(i => /^(Out|IR)$/.test(i.status) && nameKeyInj(i.name) !== nameKeyInj(p.name));
+    // plus anyone the feeds missed who hasn't played in 2+ games
+    DATA.players.filter(x => x.team === p.team && x.id !== p.playerId && !isDef(x.pos) && weeksAway(x) > 0 && !isOut(x) && avgOf(x.games.slice(0, 5).map(g => g.Touches || 0)) >= 4)
+      .forEach(x => { if (!mates.some(i => nameKeyInj(i.name) === nameKeyInj(x.name))) mates.push({ name: x.name, pos: x.pos, status: "Out", injury: "not playing" }); });
     const sameRole = mates.filter(i => sacks ? /^(DE|DT|LB|OLB|EDGE|DL)$/.test(i.pos)
       : ground ? i.pos === "RB" : air && p.pos !== "QB" ? /^(WR|TE)$/.test(i.pos) : p.pos === "QB" ? /^(WR|TE|T|G|C)$/.test(i.pos) : false);
     if (sameRole.length) {
@@ -6041,7 +6062,7 @@
     const ideas = [];
     const consider = (pl, stat, why, share) => {
       const id = propId(pl.id, stat);
-      if (slip.some(l => l.id === id) || isOut(pl) || pl.games.length < 4) return;
+      if (slip.some(l => l.id === id) || unavailable(pl) || pl.games.length < 4) return;
       const q = byId(id);
       if (!q || (stat === "Rec Yds" && q.line < 20) || (stat === "Receptions" && q.line < 2)) return;   // deep backups aren't real stack pieces
       const f = pairFit(leg, { id, side: "Over" });
@@ -7067,7 +7088,7 @@
   // =========================================================
   const CATCHERS = ["WR", "TE", "RB"];
   function teamQB(team) {
-    return DATA.players.filter(x => x.team === team && x.pos === "QB" && x.games.length && !isOut(x))
+    return DATA.players.filter(x => x.team === team && x.pos === "QB" && x.games.length && !unavailable(x))
       .sort((a, b) => (b.games[0].week - a.games[0].week) || ((b.games[0].Touches || 0) - (a.games[0].Touches || 0)))[0] || null;
   }
   const ktCache = {};
@@ -7081,7 +7102,7 @@
       const sh = (a, b, list = gs) => sum(list, b) ? sum(list, a) / sum(list, b) : null;
       const winners = gs.filter(g => { const r = teamInfo(g.opp); return r && r.w > r.l; });
       // his rank on the team for key-down and late-close targets (same games' worth of data)
-      const mates = DATA.players.filter(x => x.team === pl.team && CATCHERS.includes(x.pos) && x.games.some(g => g.ttm));
+      const mates = DATA.players.filter(x => x.team === pl.team && CATCHERS.includes(x.pos) && x.games.some(g => g.ttm) && !unavailable(x));
       const rankBy = k => 1 + mates.filter(x => x !== pl && sum(x.games, k) > sum(gs, k)).length;
       out = { n: gs.length, all: sh("tgt", "ttm"), key: sh("k3", "k3t"), late: sh("cl", "clt"),
         keyN: sum(gs, "k3t"), lateN: sum(gs, "clt"), keyMine: sum(gs, "k3"), lateMine: sum(gs, "cl"),
@@ -7098,7 +7119,7 @@
   const treeCache = {};
   function targetTree(team) {
     if (treeCache[team]) return treeCache[team];
-    const rows = DATA.players.filter(x => x.team === team && CATCHERS.includes(x.pos) && !isOut(x))
+    const rows = DATA.players.filter(x => x.team === team && CATCHERS.includes(x.pos) && !unavailable(x))
       .map(x => ({ pl: x, k: keyTargets(x) })).filter(o => o.k && o.k.n >= 3).sort((a, b) => b.k.all - a.k.all);
     const teamGames = {}, byPos = { WR: 0, TE: 0, RB: 0 };
     DATA.players.filter(x => x.team === team && CATCHERS.includes(x.pos)).forEach(x => x.games.forEach(g => {
@@ -7143,6 +7164,9 @@
   function playerNuggets(pl, stat) {
     const out = [];
     if (!pl) return out;
+    if (unavailable(pl)) return [{ icon: "🚫", title: isOut(pl) ? "He's out" : "Not playing lately", weight: 5, lean: -2,
+      short: isOut(pl) ? `he's ${injuryOf(pl)}` : `he hasn't played since week ${pl.games[0].week}`,
+      text: isOut(pl) ? `${injuryOf(pl)}. Don't play this one.` : `His team has played ${weeksAway(pl)} games since his last one (week ${pl.games[0].week}). He may be hurt, on IR or benched. Check his status before you play him.` }];
     if (pl.pos === "QB" && (!stat || /Pass/.test(stat))) out.push(...qbNuggets(pl));
     const k = keyTargets(pl);
     const qb = teamQB(pl.team), qbN = qb ? shortName(qb.name) : "his QB";
@@ -7168,12 +7192,28 @@
           text: `Leads the team with ${pctS(k.key)} of 3rd/4th-down targets.` });
       // who IS the security blanket, if it isn't him
       if (!out.some(x => x.icon === "🔐")) {
-        const sb = DATA.players.filter(x => x.team === pl.team && x !== pl).map(x => ({ x, k: keyTargets(x) }))
+        const sb = DATA.players.filter(x => x.team === pl.team && x !== pl && !unavailable(x)).map(x => ({ x, k: keyTargets(x) }))
           .find(o => o.k && o.k.rankKey === 1 && o.k.key >= 0.2 && o.k.key >= o.k.all * 1.1 && o.k.keyN >= 20);
         if (sb && k.key != null) out.push({ icon: "👀", title: "Not the 3rd-down guy", weight: 0.3, lean: 0, short: "",
           text: `On 3rd down ${qbN} looks for <b>${shortName(sb.x.name)}</b> (${pctS(sb.k.key)}). ${shortName(pl.name)} gets ${pctS(k.key)} of those.` });
       }
     }
+    // A big target-getter on his team is out: his looks are up for grabs
+    if (k && catching && !unavailable(pl)) {
+      DATA.players.filter(x => x.team === pl.team && x !== pl && CATCHERS.includes(x.pos) && unavailable(x)).forEach(x => {
+        const xk = keyTargets(x);
+        if (!xk || xk.all < 0.15) return;
+        const lastWk = x.games[0] ? x.games[0].week : 0;
+        const after = pl.games.filter(g => g.ttm && g.week > lastWk), before = pl.games.filter(g => g.ttm && g.week <= lastWk);
+        const sh = list => { const t = list.reduce((a, g) => a + (g.ttm || 0), 0); return t ? list.reduce((a, g) => a + (g.tgt || 0), 0) / t : null; };
+        const a = after.length >= 1 ? sh(after) : null, b = before.length >= 2 ? sh(before) : null;
+        const up = a != null && b != null && a >= b * 1.15;
+        out.push({ icon: "🚪", title: `${shortName(x.name)} is out`, weight: up ? 1.2 + Math.min(a / b - 1, 1.5) * 0.2 : 0.9, lean: up ? 1 : 0,
+          short: up ? `with ${shortName(x.name)} out, his targets are up (${pctS(b)} → ${pctS(a)})` : `${shortName(x.name)} is out, so his targets are up for grabs`,
+          text: `${x.name} (${awayText(x)}) got <b>${pctS(xk.all)}</b> of the targets${xk.key != null ? ` and ${pctS(xk.key)} on 3rd down` : ""}. Those looks are up for grabs.${a != null && b != null ? ` Since he went down, ${shortName(pl.name)} has gotten <b>${pctS(a)}</b> of the targets in ${after.length} game${after.length > 1 ? "s" : ""} (was ${pctS(b)}).` : ""}` });
+      });
+    }
+
     // Always give his numbers when it matters, even with nothing special to flag
     if (k && catching && !out.some(x => x.weight >= 0.5))
       out.push({ icon: "📊", title: "When it matters", weight: 0.2, lean: 0, short: `${pctS(k.key)} of 3rd-down looks, ${pctS(k.late || 0)} late in close games`,
