@@ -646,6 +646,7 @@
     @media (max-width: 700px) { .gp-board .grid { margin-inline: -30px; } }   /* 14 + 16 on phones */
     .ha-split { display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: center; font-size: 13px; margin-top: 8px; }
     .ha-split .ha-now { width: 100%; text-align: center; color: var(--muted); }
+    .hero-data { display: inline-block; margin: 0 0 12px; white-space: normal; }
     .news-slot:empty { display: none; }
     .news-slot { margin: 14px 0; }
     .news-item { display: block; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; color: var(--text); text-decoration: none; border-left: 3px solid #4ff3ff; }
@@ -1641,7 +1642,6 @@
     <div id="searchDrop" class="search-drop hidden"></div>
     <button id="helpBtn" class="help-btn" title="How SleeperBuild works">?</button>
     <button id="mySlipsBtn" class="myslips-btn">🎯 My Slips <span id="mySlipsCount" class="ms-count"></span></button>
-    <div id="dataBadge" class="demo-badge">NO DATA</div>
   </header>
 
   <!-- ===== GAMES STRIP: live + upcoming games, click one for the game panel ===== -->
@@ -1655,6 +1655,7 @@
       <!-- First-visit welcome (hidden after it's closed once) -->
       <section id="hero" class="hero hidden">
         <button class="hero-x" data-herox title="Close">✕</button>
+        <div id="dataBadge" class="demo-badge hero-data">NO DATA</div>
         <div class="hero-kicker">NFL PLAYER PROPS · MORE SPORTS COMING SOON</div>
         <h1>Build it here. Bet it there.<br><span>Watch it cash.</span> 💰</h1>
         <p>Stop tailing blind. Check who's actually been hitting, the matchups, the injuries, even the weather. See your slip's real chance of cashing, then lock it in on PrizePicks, Underdog or whatever app you rock with. Then come back here and sweat it live with us.</p>
