@@ -258,8 +258,12 @@
       background: var(--panel-2);
       border-radius: 12px;
       padding: 12px;
-      margin-bottom: 10px;
+      will-change: transform;
     }
+    .leg-swipe { position: relative; margin-bottom: 10px; border-radius: 12px; overflow: hidden; }
+    .leg-bg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; padding-right: 18px;
+      border-radius: 12px; background: rgba(255,77,94,.25); color: #ff8a96; font-weight: 900; font-size: 14px; transition: background .15s; }
+    .leg-swipe.armed .leg-bg { background: var(--red); color: #fff; }
     .leg-top { display: flex; justify-content: space-between; gap: 8px; }
     .leg-remove {
       border: none;
@@ -2341,8 +2345,8 @@
         <div class="hub-stat" data-openprop="${p.id}"><b>${stat}</b>
           <div class="muted small">Line <b>${p.line}</b>${p.pp != null ? " 🟣" : ""} · L5 avg ${stat.includes("TD") ? "–" : average(p.logs.slice(0, 5))} · L${n}: <span class="${over >= 60 ? "hit" : over <= 40 ? "miss" : ""}">${over}% over</span></div></div>
         <div class="hub-btns">
-          <button class="hub-pick ${leg && leg.side === "Over" ? "on" : ""}" data-hubadd="${p.id}" data-side="Over">Over<span>${over}%</span></button>
           <button class="hub-pick ${leg && leg.side === "Under" ? "on" : ""}" data-hubadd="${p.id}" data-side="Under">Under<span>${under}%</span></button>
+          <button class="hub-pick ${leg && leg.side === "Over" ? "on" : ""}" data-hubadd="${p.id}" data-side="Over">Over<span>${over}%</span></button>
         </div>
       </div>`;
     }).join("");
@@ -2485,8 +2489,8 @@
           <span class="tag ${p.yourLine ? "yours" : p.pp != null ? "pp" : ""}" style="margin-left:${p.yourLine && p.pp != null && p.pp !== p.line ? "4px" : "auto"}">${p.yourLine ? "your line" : p.pp != null ? "PrizePicks" : p.stat === "Anytime TD" ? "TD line" : p.stat === "Sacks" ? "0.5 line" : "L5 avg"}</span>
         </div>
         <div class="side-buttons">
-          <button class="btn-over ${pickedSide(p.id) === "Over" ? "picked" : ""}" data-add="${p.id}" data-side="Over">Over</button>
           <button class="btn-under ${pickedSide(p.id) === "Under" ? "picked" : ""}" data-add="${p.id}" data-side="Under">Under</button>
+          <button class="btn-over ${pickedSide(p.id) === "Over" ? "picked" : ""}" data-add="${p.id}" data-side="Over">Over</button>
         </div>
       </div>`;
   }
@@ -4726,8 +4730,8 @@
             <button data-step="0.5" title="Line up">+</button>
           </div>
           <div class="side-buttons">
-            <button class="btn-over ${pickedSide(p.id) === "Over" ? "picked" : ""}" data-add="${p.id}" data-side="Over">↑ Over</button>
             <button class="btn-under ${pickedSide(p.id) === "Under" ? "picked" : ""}" data-add="${p.id}" data-side="Under">↓ Under</button>
+            <button class="btn-over ${pickedSide(p.id) === "Over" ? "picked" : ""}" data-add="${p.id}" data-side="Over">↑ Over</button>
           </div>
         </div>
       </div>
@@ -5151,6 +5155,8 @@
     document.getElementById("legs").innerHTML = slip.map((leg, i) => {
       const p = byId(leg.id);
       return `
+        <div class="leg-swipe" data-legidx="${i}">
+        <div class="leg-bg">🗑️ Remove</div>
         <div class="leg ${wxClass(p.weather)}">
           <div class="wx"></div>
           <div class="leg-top">
@@ -5165,6 +5171,7 @@
             <input type="number" min="0" max="100" value="${leg.chance}" data-chance="${i}">
             <span class="muted">${leg.manual ? "your estimate" : legRecord(leg)}</span>
           </label>
+        </div>
         </div>`;
     }).join("");
 
@@ -5183,6 +5190,51 @@
     renderSlip();
     refreshPicks();
   });
+
+  // Swipe a leg left to remove it (phones). A short swipe snaps back.
+  (() => {
+    const box = document.getElementById("legs");
+    let start = null, leg = null, wrap = null, swiping = false, dx = 0;
+    box.addEventListener("touchstart", e => {
+      wrap = e.target.closest(".leg-swipe");
+      if (!wrap || e.touches.length !== 1) { wrap = null; return; }
+      leg = wrap.querySelector(".leg");
+      start = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      swiping = false; dx = 0;
+    }, { passive: true });
+    box.addEventListener("touchmove", e => {
+      if (!wrap) return;
+      const mx = e.touches[0].clientX - start.x, my = e.touches[0].clientY - start.y;
+      if (!swiping) {
+        if (Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) { wrap = null; return; }   // that's a scroll
+        if (mx < -10 && Math.abs(mx) > Math.abs(my)) { swiping = true; leg.style.transition = "none"; if (document.activeElement) document.activeElement.blur(); }
+      }
+      if (!swiping) return;
+      e.preventDefault();
+      dx = Math.min(0, mx);
+      leg.style.transform = `translateX(${dx}px)`;
+      wrap.classList.toggle("armed", -dx > wrap.offsetWidth * 0.35);
+    }, { passive: false });
+    const end = () => {
+      if (!wrap || !swiping) { wrap = null; return; }
+      const w = wrap, l = leg, idx = Number(w.dataset.legidx);
+      leg.style.transition = "transform .2s ease-out";
+      if (-dx > w.offsetWidth * 0.35) {
+        l.style.transform = "translateX(-110%)";
+        w.style.transition = "max-height .2s ease-out .15s, opacity .2s .15s";
+        w.style.maxHeight = w.offsetHeight + "px";
+        requestAnimationFrame(() => { w.style.maxHeight = "0px"; w.style.opacity = "0"; });
+        const name = byId(slip[idx].id).name;
+        setTimeout(() => { slip.splice(idx, 1); renderSlip(); refreshPicks(); toast(`🗑️ Removed ${name}`, "info"); }, 340);
+      } else {
+        l.style.transform = "";
+        w.classList.remove("armed");
+      }
+      wrap = null; swiping = false;
+    };
+    box.addEventListener("touchend", end);
+    box.addEventListener("touchcancel", end);
+  })();
 
   document.getElementById("legs").addEventListener("input", e => {
     if (e.target.dataset.chance === undefined) return;
