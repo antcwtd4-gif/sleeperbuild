@@ -1313,6 +1313,10 @@
     .ms-leg { border-top: 1px solid var(--line); padding: 10px 0 4px; }
     .toast.tip { border-color: #ffd24f; text-align: left; max-width: 420px; }
     .leg-tip { font-size: 12px; color: #ffd24f; margin: 4px 0 2px; }
+    .share-modes { display: flex; gap: 8px; justify-content: center; margin: 4px 0 10px; }
+    .share-modes button { padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font-weight: 800; cursor: pointer; }
+    .share-modes button.on { background: var(--green); color: #0b0d12; border-color: var(--green); }
+    .share-img.story { max-height: 62vh; width: auto; margin: 0 auto; display: block; }
     .scan-raw { white-space: pre-wrap; font-size: 11px; max-height: 240px; overflow: auto; background: rgba(0,0,0,.3); padding: 8px; border-radius: 8px; }
     .clv { font-size: 12px; margin: 6px 0 2px; color: var(--muted); }
     .clv.good { color: var(--green); }
@@ -5095,9 +5099,43 @@
       `\n🎯 ${fmtChance(chance)} to hit. Tail it or fade it 👇`;
   }
 
+  const SITE_SHORT = "antcwtd4-gif.github.io/sleeperbuild";
+  // Tall 9:16 version for TikTok / Instagram stories: the card centered on a branded backdrop
+  async function drawStory(card, opts, legs) {
+    const W = 1080, H = 1920, c = document.createElement("canvas");
+    c.width = W; c.height = H;
+    const x = c.getContext("2d");
+    const bg = x.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, "#0d1016"); bg.addColorStop(0.55, "#121a12"); bg.addColorStop(1, "#0d1016");
+    x.fillStyle = bg; x.fillRect(0, 0, W, H);
+    const glow = x.createRadialGradient(W / 2, H * 0.12, 20, W / 2, H * 0.12, 700);
+    glow.addColorStop(0, "rgba(124,255,79,.22)"); glow.addColorStop(1, "rgba(124,255,79,0)");
+    x.fillStyle = glow; x.fillRect(0, 0, W, H);
+    const F = (w, size) => `${w} ${size}px Inter, "Segoe UI", Arial, sans-serif`;
+    x.textAlign = "center";
+    x.fillStyle = "#eef0f4"; x.font = F(900, 64);
+    const lv = legs.map(liveLeg), st = lv.map(l => l.state);
+    const won = st.some(s => s === "hit") && st.every(s => s === "hit" || s === "void"), lost = st.some(s => s === "busted" || s === "missed");
+    x.fillText(won ? "IT CASHED 💰" : lost ? "SO CLOSE" : "LOCKED IN 🔒", W / 2, 190);
+    x.fillStyle = "#9aa1b0"; x.font = F(600, 32);
+    x.fillText(`${legs.length} picks · ${opts.payout}x${opts.entry ? ` · $${opts.entry} to win $${(opts.entry * opts.payout).toFixed(0)}` : ""}`, W / 2, 250);
+    const scale = Math.min((W - 120) / card.width, (H - 520) / card.height);
+    const cw = card.width * scale, ch = card.height * scale;
+    const top = 300, bottom = H - 220;
+    x.drawImage(card, (W - cw) / 2, top + Math.max(0, (bottom - top - ch) / 2), cw, ch);
+    x.font = F(900, 46); x.fillStyle = "#eef0f4";
+    const t1 = "Sleeper", t2 = "Build";
+    const tw = x.measureText(t1 + t2).width;
+    x.textAlign = "left"; x.fillText(t1, W / 2 - tw / 2, H - 150);
+    x.fillStyle = "#7cff4f"; x.fillText(t2, W / 2 - tw / 2 + x.measureText(t1).width, H - 150);
+    x.textAlign = "center"; x.fillStyle = "#9aa1b0"; x.font = F(600, 28);
+    x.fillText("Research your picks free · " + SITE_SHORT, W / 2, H - 100);
+    return c;
+  }
+
   async function drawSlipCard(legs, opts) {
     try { await document.fonts.ready; } catch {}
-    const S = 2, W = 540, rowH = 96, headH = 96, footH = 70;
+    const S = 2, W = 540, rowH = 118, headH = 104, footH = 84;
     const H = headH + legs.length * rowH + footH;
     const c = document.createElement("canvas");
     c.width = W * S; c.height = H * S;
@@ -5131,6 +5169,8 @@
     x.fillText(`${legs.length}-Pick${opts.entry ? ` $${(opts.entry * opts.payout).toFixed(0)}` : ""}`, 88, 42);
     x.fillStyle = "#9aa1b0"; x.font = F(600, 14);
     x.fillText(`${opts.entry ? `$${opts.entry} · ` : ""}${opts.payout}x${opts.name ? ` · ${opts.name}` : ""}`, 88, 64);
+    x.fillStyle = "#7cff4f"; x.font = F(700, 11);
+    x.fillText("🧠 GRADED BY SLEEPERBOT", 88, 84);
     const tag = won ? ["CASHED", "#7cff4f", "#0b0f16"] : lost ? ["LOST", "#3a1f25", "#ff4d5e"] : live ? ["LIVE", "#ff4d5e", "#fff"] : ["PENDING", "#2a2f3a", "#c9ced8"];
     x.font = F(900, 12);
     const tw = x.measureText(tag[0]).width + 20;
@@ -5173,6 +5213,25 @@
       x.fillStyle = st.state === "hit" ? "#7cff4f" : "#c9ced8";
       const label = st.state === "void" ? "OUT" : st.cur == null ? `${st.chance}% chance` : `${st.cur}${done ? (st.state === "hit" ? " ✓ HIT" : " ✗") : ` so far · ${st.chance}% chance`}`;
       x.fillText(label, 20, y + 91);
+      // the research: grade + hit rate + one niche fact (after the game: closing line value)
+      let research = "";
+      try {
+        const a = analyzeLeg({ id: leg.id, side: leg.side, line: leg.line });
+        const tier = bottomLine(a, leg).tier;
+        const rec = a.n ? `hit ${a.hits}/${a.n}` : "";
+        const c = done || st.state === "void" ? legClv(leg) : null;
+        const nug = c ? null : playerNuggets(playerById(leg.id.split("|")[0]), leg.stat).find(n => n.short && n.weight >= 0.5);
+        const fact = c && c.final ? (c.edge > 0 ? `beat the closing line by ${c.edge}` : c.edge < 0 ? `closed ${-c.edge} better` : "matched the close")
+          : nug ? `${nug.icon} ${nug.short}` : ((a.pros.find(p => !p.base) || {}).short || "");
+        research = [`${tier} ${rec}`.trim(), fact].filter(Boolean).join(" · ");
+      } catch {}
+      if (research) {
+        x.font = F(600, 11.5); x.fillStyle = "#ffd24f";
+        let t = research;
+        while (x.measureText(t).width > W - 40 && t.length > 10) t = t.slice(0, -2);
+        if (t !== research) t = t.replace(/\s*\S*$/, "") + "…";
+        x.fillText(t, 20, y + 109);
+      }
     });
 
     // footer
@@ -5181,6 +5240,8 @@
     x.font = F(900, 19); x.fillStyle = "#eef0f4"; x.fillText("Sleeper", 20, fy + 42);
     const sw = x.measureText("Sleeper").width;
     x.fillStyle = "#7cff4f"; x.fillText("Build", 20 + sw, fy + 42);
+    x.fillStyle = "#8b91a1"; x.font = F(600, 11);
+    x.fillText(SITE_SHORT, 20, fy + 64);
     const chance = won ? 100 : lost ? 0 : lv.reduce((a, l) => a * l.chance / 100, 1) * 100;
     x.textAlign = "right"; x.fillStyle = "#9aa1b0"; x.font = F(600, 13);
     x.fillText(`${won ? "Cashed 💰" : lost ? "Didn't hit" : `${fmtChance(chance)} to hit`} · ${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`, W - 20, fy + 41);
@@ -5190,9 +5251,13 @@
 
   async function shareSlip(legs, opts) {
     if (!legs.length) return toast("Add some legs first, then share it.", "info");
-    const canvas = await drawSlipCard(legs, opts);
-    const blob = await new Promise(r => canvas.toBlob(r, "image/png"));
-    const file = new File([blob], "sleeperbuild-slip.png", { type: "image/png" });
+    const card = await drawSlipCard(legs, opts);
+    const story = await drawStory(card, opts, legs);
+    const toBlob = cv => new Promise(r => cv.toBlob(r, "image/png"));
+    const blobs = { card: await toBlob(card), story: await toBlob(story) };
+    let mode = "card";
+    let blob = blobs.card;
+    let file = new File([blob], "sleeperbuild-slip.png", { type: "image/png" });
     const url = slipLink(legs, opts);
     const text = shareText(legs, opts);
     const canShareFile = !!(navigator.canShare && navigator.canShare({ files: [file] }));
@@ -5202,6 +5267,7 @@
     box.innerHTML = `
       <div class="share-sheet">
         <div class="share-top"><button class="share-x" data-sx>←</button><b>Share Slip</b><span></span></div>
+        <div class="share-modes"><button class="on" data-smode="card">🧾 Card</button><button data-smode="story">📱 Story size</button></div>
         <img class="share-img" src="${URL.createObjectURL(blob)}" alt="Your slip">
         <div class="share-actions">
           <button data-scopy><span>🔗</span>Copy link</button>
@@ -5214,6 +5280,15 @@
     const close = () => box.remove();
     box.addEventListener("click", async e => {
       if (e.target === box || e.target.closest("[data-sx]")) return close();
+      const m = e.target.closest("[data-smode]");
+      if (m) {
+        mode = m.dataset.smode; blob = blobs[mode];
+        file = new File([blob], mode === "story" ? "sleeperbuild-story.png" : "sleeperbuild-slip.png", { type: "image/png" });
+        box.querySelector(".share-img").src = URL.createObjectURL(blob);
+        box.querySelector(".share-img").classList.toggle("story", mode === "story");
+        box.querySelectorAll("[data-smode]").forEach(b => b.classList.toggle("on", b === m));
+        return;
+      }
       if (e.target.closest("[data-scopy]")) {
         try { await navigator.clipboard.writeText(text + "\n" + url); toast("🔗 <b>Link copied!</b><div class='small'>Paste it in a text or group chat.</div>", "info"); }
         catch { prompt("Copy your slip link:", url); }
@@ -5224,7 +5299,7 @@
           try { await navigator.share({ files: [file] }); } catch {}
         } else {
           const a = document.createElement("a");
-          a.href = URL.createObjectURL(blob); a.download = "sleeperbuild-slip.png";
+          a.href = URL.createObjectURL(blob); a.download = file.name;
           document.body.appendChild(a); a.click(); a.remove();
           toast("⬇️ <b>Saved!</b><div class='small'>Check your Downloads folder.</div>", "info");
         }
