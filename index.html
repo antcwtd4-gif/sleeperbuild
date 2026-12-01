@@ -263,6 +263,8 @@
     .leg-swipe { position: relative; margin-bottom: 10px; border-radius: 12px; overflow: hidden; }
     .leg-bg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; padding-right: 18px;
       border-radius: 12px; background: rgba(255,77,94,.25); color: #ff8a96; font-weight: 900; font-size: 14px; transition: background .15s; }
+    /* Touch screens remove legs by swiping, so no ✕ there (computers keep it: no swipe with a mouse) */
+    @media (hover: none) and (pointer: coarse) { .leg-remove { display: none; } }
     .leg-swipe.armed .leg-bg { background: var(--red); color: #fff; }
     .leg-top { display: flex; justify-content: space-between; gap: 8px; }
     .leg-remove {
