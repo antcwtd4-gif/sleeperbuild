@@ -593,7 +593,7 @@
     .news-item:hover { filter: brightness(1.15); }
     .news-h { font-weight: 800; font-size: 14px; line-height: 1.3; }
     .news-d { font-size: 13px; color: var(--muted); margin-top: 3px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .news-more.hidden { display: none; }
+    .news-more.hidden, .ang-more.hidden { display: none; }
     .news-more-btn { background: none; border: none; color: #4ff3ff; font-weight: 800; font-size: 13px; padding: 4px 2px; cursor: pointer; }
     .news-meta { font-size: 11px; color: var(--muted); margin-top: 4px; }
     .news-tag { font-size: 10px; font-weight: 900; padding: 1px 6px; border-radius: 999px; background: rgba(255,77,94,.18); color: var(--red); vertical-align: middle; }
@@ -2998,6 +2998,15 @@
       ${more.length ? `<div class="news-more hidden">${more.map(newsItemHtml).join("")}</div>
         <button class="news-more-btn" data-newsmore>More news (${more.length}) ↓</button>` : ""}`;
   }
+  document.addEventListener("click", e => {
+    const b = e.target.closest("[data-anglemore]");
+    if (!b) return;
+    const box = b.parentElement.querySelector(".ang-more");
+    const opening = box.classList.contains("hidden");
+    box.classList.toggle("hidden", !opening);
+    b.textContent = opening ? "Show fewer ↑" : `All player angles (${box.children.length} more) ↓`;
+    if (selectedGame) { if (opening) openBreakdowns().add(selectedGame + "|angles"); else openBreakdowns().delete(selectedGame + "|angles"); }
+  });
   document.addEventListener("click", e => {
     const b = e.target.closest("[data-newsmore]");
     if (!b) return;
@@ -5772,7 +5781,7 @@
     if (!(snapsUp || touchesUp) || p3 > pAll * 1.1) return null;    // already producing = not "loading"
     const what = snapsUp ? `snaps up to <b>${Math.round(snap3)}%</b> (from ${Math.round(snapBefore)}%)` : `touches + targets up to <b>${t3.toFixed(1)}</b> a game (from ${tBefore.toFixed(1)})`;
     return { icon: "🚀", title: "Breakout watch", text: `Last 3 games: ${what}, but his ${stat} haven't caught up yet (${p3.toFixed(1)} vs ${pAll.toFixed(1)} avg). More work usually shows up in the box score eventually.`,
-      lean: 1, weight: 1, short: "his workload is climbing" };
+      lean: 1, weight: 1, mag: 2, short: "his workload is climbing" };
   }
 
   // How his numbers change when his team wins vs loses (final score)
@@ -5797,7 +5806,7 @@
     const team = teamName(pl.team);
     return { icon: fits ? "📈" : "📉", title: fits ? "Game script fits him" : "Game script works against him",
       text: `${stat}: <b>${s.inLoss.toFixed(1)}</b> in ${team} losses vs <b>${s.inWin.toFixed(1)}</b> in wins. Vegas has them ${trailing ? `as ${Math.abs(exp)}-point underdogs` : `favored by ${exp}`}, so expect them ${trailing ? "playing from behind" : "playing with a lead"}.`,
-      lean: fits ? 1 : -1, weight: 1, short: fits ? "the expected game script fits him" : "the expected game script works against him" };
+      lean: fits ? 1 : -1, weight: 1, mag: hi / Math.max(lo, 1), short: fits ? "the expected game script fits him" : "the expected game script works against him" };
   }
 
   function playerAngles(pl, stat) {
@@ -5915,13 +5924,18 @@
     const angles = [g.away, g.home].flatMap(t => DATA.featured[t] || [])
       .map(playerById).filter(pl => pl && !isOut(pl))
       .flatMap(pl => playerAngles(pl).map(a => ({ pl, a })))
-      .sort((x, y) => (y.a.weight - x.a.weight))
-      .slice(0, 8);
-    const anglesHtml = angles.length ? angles.map(({ pl, a }) => `
+      .sort((x, y) => (y.a.weight - x.a.weight) || ((y.a.mag || 0) - (x.a.mag || 0)))
+      .slice(0, 12);
+    const angleHtml = ({ pl, a }) => `
       <div class="ang ${a.lean > 0 && !a.fun ? "up" : a.lean < 0 ? "down" : ""}">
         <div><b>${a.icon} ${pl.name}</b> <span class="muted small">${pl.team} ${pl.pos} · ${a.title}</span></div>
         <div class="small">${a.text}</div>
-      </div>`).join("") : `<div class="muted small">No revenge games, birthdays or breakout signs for the key players this week.</div>`;
+      </div>`;
+    // Top 3 always; the rest behind a toggle
+    const anglesHtml = angles.length ? `${angles.slice(0, 3).map(angleHtml).join("")}
+      ${angles.length > 3 ? (() => { const open = openBreakdowns().has(g.id + "|angles"); return `<div class="ang-more ${open ? "" : "hidden"}">${angles.slice(3).map(angleHtml).join("")}</div>
+        <button class="news-more-btn" data-anglemore>${open ? "Show fewer ↑" : `All player angles (${angles.length - 3} more) ↓`}</button>`; })() : ""}`
+      : `<div class="muted small">No revenge games, birthdays or breakout signs for the key players this week.</div>`;
 
     const take = bettorsTake(g);
     const open = openBreakdowns().has(g.id);
