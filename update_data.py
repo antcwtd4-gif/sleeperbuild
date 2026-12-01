@@ -44,6 +44,92 @@ STADIUMS = {
 INDOOR = {"ARI", "ATL", "DAL", "DET", "HOU", "IND", "LV", "LAC", "LA", "MIN", "NO"}
 GAMES_KEPT = 10  # how many recent games to keep per player
 
+# Divisions, for the standings and the playoff race
+DIVISIONS = {
+    "AFC East": ["BUF", "MIA", "NE", "NYJ"], "AFC North": ["BAL", "CIN", "CLE", "PIT"],
+    "AFC South": ["HOU", "IND", "JAX", "TEN"], "AFC West": ["DEN", "KC", "LV", "LAC"],
+    "NFC East": ["DAL", "NYG", "PHI", "WAS"], "NFC North": ["CHI", "DET", "GB", "MIN"],
+    "NFC South": ["ATL", "CAR", "NO", "TB"], "NFC West": ["ARI", "LA", "SF", "SEA"],
+}
+REG_SEASON_GAMES = 17
+
+
+def team_standings(season_games):
+    """Record, form and playoff picture for every team, from final scores.
+
+    The playoff part is a simple projection (7 teams per conference: the
+    4 division leaders + the 3 best other records). Real tiebreakers are
+    much more complicated, so the site words it as "if the season ended today".
+    """
+    t = {team: {"w": 0, "l": 0, "t": 0, "pf": 0, "pa": 0, "results": []}
+         for teams in DIVISIONS.values() for team in teams}
+    finals = [g for g in season_games
+              if (g.get("game_type") or "REG") == "REG" and g.get("home_score") not in ("", "NA", None)]
+    finals.sort(key=lambda g: (g.get("gameday", ""), g.get("gametime", "")))
+    for g in finals:
+        home, away = g.get("home_team"), g.get("away_team")
+        if home not in t or away not in t:
+            continue
+        hs, as_ = int(num(g.get("home_score"))), int(num(g.get("away_score")))
+        for team, us, them in ((home, hs, as_), (away, as_, hs)):
+            r = t[team]
+            r["pf"] += us
+            r["pa"] += them
+            res = "W" if us > them else "L" if us < them else "T"
+            r[{"W": "w", "L": "l", "T": "t"}[res]] += 1
+            r["results"].append(res)
+
+    def pct(r):
+        played = r["w"] + r["l"] + r["t"]
+        return (r["w"] + 0.5 * r["t"]) / played if played else 0
+
+    def order(teams):   # best record first, point differential breaks ties
+        return sorted(teams, key=lambda x: (pct(t[x]), t[x]["pf"] - t[x]["pa"]), reverse=True)
+
+    def games_back(a, b):  # how many games team a trails team b
+        return ((t[b]["w"] - t[a]["w"]) + (t[a]["l"] - t[b]["l"])) / 2
+
+    out = {}
+    for conf in ("AFC", "NFC"):
+        divs = {d: order(teams) for d, teams in DIVISIONS.items() if d.startswith(conf)}
+        leaders = order([teams[0] for teams in divs.values()])
+        others = order([x for teams in divs.values() for x in teams[1:]])
+        seeds = leaders + others[:3]
+        last_in = seeds[-1]
+        for d, teams in divs.items():
+            for rank, team in enumerate(teams, start=1):
+                r = t[team]
+                played = r["w"] + r["l"] + r["t"]
+                left = max(REG_SEASON_GAMES - played, 0)
+                seed = seeds.index(team) + 1 if team in seeds else None
+                gb = 0 if seed else games_back(team, last_in)
+                div_gb = games_back(team, teams[0])
+                res = r["results"]
+                streak = 0
+                for x in reversed(res):
+                    if x != res[-1]:
+                        break
+                    streak += 1
+                if played < 5:
+                    status = "early"            # too soon to talk playoffs
+                elif seed and rank == 1:
+                    status = "division"         # leads the division
+                elif seed:
+                    status = "wildcard"         # in as a wild card today
+                elif gb <= 1.5:
+                    status = "bubble"           # one good week from a playoff spot
+                elif gb < left:
+                    status = "chasing"          # needs to win out and get help
+                else:
+                    status = "out"              # all but out of it
+                out[team] = {
+                    "w": r["w"], "l": r["l"], "t": r["t"], "pf": r["pf"], "pa": r["pa"],
+                    "last5": "".join(res[-5:]), "streak": f"{res[-1]}{streak}" if res else "",
+                    "div": d, "divRank": rank, "divGB": div_gb,
+                    "seed": seed, "playoffGB": gb, "left": left, "status": status,
+                }
+    return out
+
 
 def current_season():
     today = date.today()
@@ -509,6 +595,9 @@ def main():
         week_games.sort(key=lambda g: (g["day"], g["time"]))
     print(f"  {len(week_games)} games this week")
 
+    teams = team_standings(season_games)
+    print(f"  standings for {len(teams)} teams")
+
     print("\n   Weather forecasts")
     for g in week_games:
         g["weather"] = game_weather(g) if g["homeScore"] is None else None
@@ -629,6 +718,7 @@ def main():
         "defRanks": def_ranks,
         "nextGame": next_game,
         "weekGames": week_games,
+        "teams": teams,   # record, last 5, streak, division + playoff race
         "featured": featured,
         "teamInjuries": team_injuries,
         "ppLines": pp_lines,

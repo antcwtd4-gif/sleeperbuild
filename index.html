@@ -950,6 +950,12 @@
     .leg-card .line { display: flex; justify-content: space-between; gap: 8px; }
     .leg-card ul { margin: 6px 0 0; padding-left: 18px; }
     .leg-card li { margin: 2px 0; }
+    .leg-card .an-sec { margin-top: 8px; }
+    .msg.bot .leg-card { font-size: .88em; line-height: 1.3; }
+    .leg-card .an-h { display: block; font-size: .85em; letter-spacing: .06em; color: var(--bot-cyan); }
+    .leg-card .an-pro .an-h { color: var(--bot-green); }
+    .leg-card .an-con .an-h { color: var(--bot-pink); }
+    .leg-card .an-bottom { padding: 8px; border-radius: 8px; background: rgba(124, 255, 79, .08); border: 1px solid rgba(124, 255, 79, .3); }
 
     .bot-input {
       display: flex;
@@ -1116,7 +1122,7 @@
     .ml-pct.won { color: var(--green); } .ml-pct.lost { color: var(--red); }
     .ml-vibe { font-size: 13px; margin-top: 5px; }
     .ml-inj { font-size: 12px; margin-top: 4px; color: #ffb4bc; }
-    .ms-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+    .ms-foot { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 10px; }
     .ms-foot button { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 12px; }
     .ms-foot button:hover { color: var(--text); border-color: var(--muted); }
     .ms-foot .ms-del[data-sure] { color: var(--red); border-color: var(--red); }
@@ -1377,6 +1383,14 @@
     .pp-use { display: block; width: calc(100% - 16px); margin: 0 8px 8px; padding: 6px; border-radius: 8px; background: rgba(164,107,255,.15); border: 1px solid #a46bff; color: #d9c2ff; font-weight: 700; font-size: 12px; cursor: pointer; }
     .share-btn { width: 100%; margin: 4px 0; padding: 10px; border-radius: 12px; cursor: pointer; background: transparent; color: var(--text); border: 1px solid var(--line); font-weight: 800; font-size: 14px; }
     .share-btn:hover { border-color: var(--green); color: var(--green); }
+    .breakdown-btn {
+      width: 100%; margin: 4px 0; padding: 10px; border-radius: 12px; cursor: pointer;
+      background: rgba(79, 243, 255, .08); color: #4ff3ff; border: 1px solid #4ff3ff;
+      font-weight: 800; font-size: 14px; display: flex; flex-direction: column; align-items: center; gap: 1px;
+    }
+    .breakdown-btn span { font-weight: 500; font-size: 11px; opacity: .8; }
+    .breakdown-btn:hover { box-shadow: 0 0 14px rgba(79, 243, 255, .35); }
+    .ms-load.ms-breakdown { color: #4ff3ff; border-color: #4ff3ff; }
     .shared-wrap { position: fixed; inset: 0; z-index: 150; background: rgba(5,7,10,.7); backdrop-filter: blur(6px); display: grid; place-items: center; padding: 16px; animation: heroIn .25s; }
     .shared-card { width: min(460px, 100%); max-height: 90vh; overflow-y: auto; background: linear-gradient(180deg, #1a1e27, #13161c); border: 1px solid rgba(124,255,79,.35); border-radius: 18px; padding: 20px; box-shadow: 0 20px 60px rgba(0,0,0,.6), 0 0 40px rgba(124,255,79,.1); }
     .shared-kicker { font-size: 11px; letter-spacing: 2px; font-weight: 800; color: var(--green); }
@@ -1553,6 +1567,7 @@
       </div>
       <div id="warnings"></div>
       <button id="trackBtn" class="track-btn">📌 Track this slip</button>
+      <button id="breakdownBtn" class="breakdown-btn">🔍 Break it down <span>why it can hit, why it might not</span></button>
       <button id="shareBtn" class="share-btn">📤 Save &amp; share</button>
       <details id="explainBox" class="explain">
         <summary>How is this worked out?</summary>
@@ -3336,6 +3351,7 @@
               </div>`).join("")}</div>
             <div class="ms-foot">
               ${s.won ? `<button class="ms-load cash-replay" data-celebrate="${t.id}">🎉 Celebrate again</button>` : ""}
+              <button class="ms-load ms-breakdown" data-breakdown="${t.id}">🔍 Break it down</button>
               <button class="ms-load" data-shareslip="${t.id}">📤 Save &amp; share</button>
               <button class="ms-load" data-loadslip="${t.id}">✏️ Load into builder</button>
               <button class="ms-del" data-delslip="${t.id}">🗑️ Remove</button>
@@ -3523,6 +3539,10 @@
   }
 
   document.getElementById("trackBtn").addEventListener("click", trackSlip);
+  document.getElementById("breakdownBtn").addEventListener("click", () => {
+    if (!slip.length) return toast("Add some legs first, then I'll break them down.", "info");
+    breakItDown();
+  });
   document.getElementById("mySlipsBtn").addEventListener("click", openMySlips);
   document.getElementById("mySlipsPanel").addEventListener("click", e => {
     if (e.target.closest("[data-back]")) return goBack();
@@ -3538,6 +3558,8 @@
       if (t && confirmInline(del)) { tracked = tracked.filter(x => x !== t); save("tracked", tracked); renderMySlips(); }
       return;
     }
+    const bd = e.target.closest("[data-breakdown]");
+    if (bd) { const t = tracked.find(x => x.id === bd.dataset.breakdown); if (t) breakItDown(t); return; }
     const cel = e.target.closest("[data-celebrate]");
     if (cel) { const t = tracked.find(x => x.id === cel.dataset.celebrate); if (t) celebrateSlip(t); return; }
     const ld = e.target.closest("[data-loadslip]");
@@ -4537,6 +4559,7 @@
   // "8 of 10" style record for a leg against its line
   function legCounts(leg) {
     const p = byId(leg.id);
+    if (leg.line != null) p.line = leg.line;     // tracked slips keep the line you played
     const recent = p.logs.slice(0, 10);
     return { hits: recent.filter(v => didHit(v, p.line, leg.side)).length, n: recent.length };
   }
@@ -4759,6 +4782,17 @@
     if (!bot.booted) boot();
   });
   $("botClose").addEventListener("click", closeBot);
+  // Opens the chat straight into analyst mode (no welcome speech)
+  function openBot() {
+    $("botPanel").classList.remove("hidden");
+    $("botFab").classList.add("hidden");
+    if (!bot.booted) { bot.booted = true; addMsg("sys", "&gt; SLEEPERBOT v1.0 · analyst mode"); }
+  }
+  function closeSlipDrawer() {
+    document.body.classList.remove("slip-open");
+    const s = document.querySelector("aside.slip");
+    if (s) s.classList.remove("open");
+  }
   function closeBot() {
     $("botPanel").classList.add("hidden");
     $("botFab").classList.remove("hidden");
@@ -5256,74 +5290,216 @@
   }
 
   // ---------- Report cards ----------
-  function legReport(leg) {
+  // =========================================================
+  // SLEEPERBOT ANALYST
+  // For each leg: the numbers, the storyline, why it can hit,
+  // why it might miss, and a bottom line. Encouraging, honest,
+  // never calls anything a lock.
+  // =========================================================
+  const stripTags = html => String(html).replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+  const recordOf = r => r ? `${r.w}-${r.l}${r.t ? "-" + r.t : ""}` : "";
+  const teamInfo = abbr => (DATA && DATA.teams && DATA.teams[abbr]) || null;
+
+  // One short line about where a team stands
+  function raceText(abbr) {
+    const r = teamInfo(abbr);
+    if (!r) return "";
+    const name = teamName(abbr);
+    const rec = `${name} (${recordOf(r)}`;
+    const hot = /^W[3-9]/.test(r.streak) ? `, won ${r.streak.slice(1)} straight` : /^L[3-9]/.test(r.streak) ? `, lost ${r.streak.slice(1)} straight` : "";
+    const gb = x => x === 0.5 ? "half a game" : `${x % 1 ? x.toFixed(1) : x} game${x === 1 ? "" : "s"}`;
+    switch (r.status) {
+      case "division": return `${rec}${hot}) lead the ${r.div}${r.divGB === 0 && r.left ? "" : ""}. Every win protects a home playoff game.`;
+      case "wildcard": return `${rec}${hot}) hold a wild card spot right now${r.divGB <= 1 ? ` and sit ${r.divGB ? gb(r.divGB) + " back" : "tied"} in the ${r.div}` : ""}. This game matters.`;
+      case "bubble": return `${rec}${hot}) are ${gb(r.playoffGB)} out of a playoff spot. They're fighting for their season.`;
+      case "chasing": return `${rec}${hot}) are ${gb(r.playoffGB)} out with ${r.left} to play. They need to win now.`;
+      case "out": return `${rec}${hot}) are all but out of the playoff race${r.left <= 5 ? ", playing out the string" : ""}.`;
+      default: return `${rec}${hot}). Still early in the season.`;
+    }
+  }
+
+  // Team situation as factors (lean is for the OVER, like matchupFactors)
+  function teamFactors(p) {
+    const f = [];
+    if (!p.next || isDef(p.pos)) return f;
+    const us = teamInfo(p.team), them = teamInfo(p.next.opp);
+    const late = us && us.left <= 5;
+    if (us && /^W[3-9]/.test(us.streak)) f.push({ icon: "🔥", title: `${teamName(p.team)} are rolling`, text: `Won ${us.streak.slice(1)} straight. The offense has rhythm.`, lean: 1, weight: 0.5 });
+    if (us && /^L[3-9]/.test(us.streak)) f.push({ icon: "🥶", title: `${teamName(p.team)} are slumping`, text: `Lost ${us.streak.slice(1)} straight.`, lean: -1, weight: 0.5 });
+    if (us && late && us.status === "out") f.push({ icon: "🪑", title: "Nothing left to play for", text: `${teamName(p.team)} are out of the race. Coaches sometimes give backups and rookies more snaps late in lost seasons.`, lean: -1, weight: 0.7 });
+    if (us && ["division", "wildcard", "bubble"].includes(us.status) && us.left <= 6) f.push({ icon: "🏆", title: "Playoff football", text: `${teamName(p.team)} need this one. Expect the starters to carry a full load.`, lean: 1, weight: 0.5 });
+    if (them && them.status === "out" && late) f.push({ icon: "🏳️", title: `${teamName(p.next.opp)} are out of it`, text: "Teams with nothing to play for can look flat late in the year.", lean: 1, weight: 0.5 });
+    return f;
+  }
+
+  // Everything the analyst knows about one leg, sorted into the two piles
+  function analyzeLeg(leg) {
     const p = byId(leg.id);
+    if (leg.line != null) p.line = leg.line;     // tracked slips keep the line you played
+    const sign = leg.side === "Over" ? 1 : -1;
     const { hits, n } = legCounts(leg);
     const pct = n ? Math.round(hits / n * 100) : 0;
-    const grade = n < 3 ? "⚪" : pct >= 60 ? "🟢" : pct >= 45 ? "🟡" : "🔴";
-    const notes = [];
-    notes.push(`Went ${leg.side.toLowerCase()} ${p.line} in <b>${hits} of last ${n}</b> (${pct}%)`);
-    if (!p.stat.includes("TD")) notes.push(`L5 avg <b>${average(p.logs.slice(0, 5))}</b> · L10 avg ${average(p.logs.slice(0, 10))}`);
-    trendsFor(p).slice(0, 3).forEach(t => notes.push(`${t.icon} ${t.text}`));
-    if (p.defRank) {
-      const label = p.defRank >= 22 ? "soft" : p.defRank <= 10 ? "tough" : "average";
-      notes.push(`🛡️ ${p.next.opp} is #${p.defRank} vs ${p.pos}s for ${p.stat} (${label})`);
+    const isTD = p.stat.includes("TD");
+    const l5 = avgOf(p.logs.slice(0, 5)), l10 = avgOf(p.logs.slice(0, 10));
+    const pros = [], cons = [];
+    // short = a few words the bottom line can quote
+    const add = (fit, icon, text, weight = 1, short = "") => (fit > 0 ? pros : cons).push({ icon, text, weight, short: short || stripTags(text).split(". ")[0] });
+
+    // 1. The hit rate is the foundation
+    if (n >= 3) {
+      if (pct >= 70) add(1, "✅", `Cleared this in <b>${hits} of his last ${n}</b>. That's a strong track record.`, 2, `he's cleared it ${hits} of ${n}`);
+      else if (pct >= 55) add(1, "✅", `Hit in <b>${hits} of ${n}</b>. More often than not.`, 1.2, `he's hit it ${hits} of ${n}`);
+      else if (pct >= 45) add(-1, "⚖️", `Only <b>${hits} of ${n}</b>. Basically a coin flip on recent form.`, 1, `recent form is a coin flip (${hits} of ${n})`);
+      else add(-1, "❌", `Just <b>${hits} of ${n}</b> at this number. History is against it.`, 2, `he's only cleared it ${hits} of ${n}`);
+    } else add(-1, "🔍", `Only ${n} game${n === 1 ? "" : "s"} of data on him. Small sample.`, 1, "there's barely any data on him");
+
+    // 2. Average vs the line (skip for TD and sack props)
+    if (!isTD && !isDef(p.pos) && p.logs.length >= 3) {
+      const gap = (l5 - p.line) * sign;
+      const unit = p.stat.includes("Yds") ? 8 : 1;
+      if (gap >= unit) add(1, "📊", `Averaging <b>${l5.toFixed(1)}</b> over his last 5. That's comfortably ${leg.side === "Over" ? "above" : "below"} ${p.line}.`, 1.2, `his last-5 average (${l5.toFixed(1)}) clears it`);
+      else if (gap <= -unit) add(-1, "📊", `His last-5 average (<b>${l5.toFixed(1)}</b>) is on the wrong side of ${p.line}.`, 1.2, `his last-5 average (${l5.toFixed(1)}) is on the wrong side`);
     }
-    if (p.injury) notes.push(`🩹 Injury report: ${p.injury}`);
-    weatherImpact(p.weather, p.pos).slice(0, 1).forEach(w => notes.push(w));
+    if (isTD) add(-1, "🎲", "Touchdowns are swingy. One goal-line carry to someone else and it's gone.", 0.8, "touchdowns are swingy");
+
+    // 3. Matchup, injuries, game script, weather, form, team situation
+    [...matchupFactors(p), ...teamFactors(p)].forEach(f => {
+      if (!f.lean) return;
+      const text = f.icon === "📜" ? f.title : `<b>${f.title}.</b> ${stripTags(f.text).replace(/\s*\(1 = allows the least\)/, "")}`;
+      const short = f.icon === "🛡️" && p.defRank && !isDef(p.pos)
+        ? `${p.next.opp} is ${f.lean > 0 ? "soft" : "tough"} against ${p.pos}s, #${p.defRank} of 32` : f.title;
+      add(f.lean * sign, f.icon, text, f.weight ?? (Math.abs(f.lean) >= 2 ? 3 : 1), short);
+    });
+
+    if (/questionable/i.test(p.injury)) add(-1, "🩹", `<b>Injury tag:</b> ${p.injury}. Check inactives about 90 minutes before kickoff.`, 1.5, `he's listed ${p.injury}`);
+
+    // 4. Line moved since last week (only when we saw both lines)
     const mv = lineMove(p);
-    if (mv && mv.dir !== "same") notes.push(`${mv.dir === "down" ? "📉" : "📈"} Line ${mv.prev} → ${mv.now} since week ${mv.prevWeek}`);
-    const gap = Number(average(p.logs.slice(0, 5))) - p.line;
-    if (p.stat.includes("Yds") && Math.abs(gap) >= 15) notes.push(`⚠️ Line is ${Math.abs(gap).toFixed(1)} ${gap > 0 ? "below" : "above"} his L5 avg. Ask why before trusting it.`);
-    if (!p.next) notes.push(`⚠️ I don't see a game for him this week. Double-check the slip.`);
+    if (mv && mv.big) add((mv.dir === "up" ? -1 : 1) * sign, mv.dir === "up" ? "📈" : "📉",
+      `Line moved ${mv.prev} → ${mv.now} since week ${mv.prevWeek}. The book has adjusted, so ask why.`, 0.6, `the line moved ${mv.prev} → ${mv.now}`);
+
+    pros.sort((a, b) => b.weight - a.weight);
+    cons.sort((a, b) => b.weight - a.weight);
+    const score = pros.reduce((t, x) => t + x.weight, 0) - cons.reduce((t, x) => t + x.weight, 0);
+    return { p, pct, hits, n, l5, l10, pros, cons, score };
+  }
+
+  // The verdict, written like a friend who watches a lot of film
+  function bottomLine(a, leg) {
+    const { p, pct, pros, cons, score } = a;
+    const risk = cons[0] ? cons[0].short.replace(/\.$/, "") : "";
+    const best = pros[0] ? pros[0].short.replace(/\.$/, "") : "";
+    if (p.out) return { tier: "🚫", text: `He's ruled out. Swap this leg before your slip locks. Most apps void it, but don't count on it.` };
+    if (pct >= 65 && score >= 3) return { tier: "🟢", text: `One of the better legs you can play. The track record and the matchup point the same way.${risk ? ` The one thing to watch: ${risk}.` : ""} No such thing as a lock, but you've got a real case here.` };
+    if (score >= 1 || pct >= 60) return { tier: "🟡", text: `A solid leg with a real case behind it${best ? ` (${best})` : ""}.${risk ? ` The risk: ${risk}.` : ""} Good pick, just not a sure thing.` };
+    if (score > -2 && !(a.n >= 5 && pct < 35)) return { tier: "🟠", text: `Coin flip territory. There's a path to it hitting${best ? ` (${best})` : ""}, but there's a catch: ${risk || "the numbers don't separate it from the line"}. If you like it, it's a fine leg. Just know it's the swing piece.` };
+    return { tier: "🔴", text: `The leg most likely to sink the slip. ${risk ? `Biggest problem: ${risk}. ` : ""}If you've got a reason the stats can't see (a new role, a hunch from watching him), play it, but consider a safer swap.` };
+  }
+
+  function legReport(leg) {
+    const a = analyzeLeg(leg);
+    const { p, pct, hits, n, l5, l10 } = a;
+    const bl = bottomLine(a, leg);
+    const opp = p.next ? p.next.opp : null;
+
+    // The numbers, all in one glance
+    const nums = [`<b>${hits}/${n}</b> (${pct}%)`];
+    if (!p.stat.includes("TD") && p.logs.length) nums.push(`L5 ${l5.toFixed(1)} · L10 ${l10.toFixed(1)}`);
+    if (p.defRank && opp) nums.push(`${opp} #${p.defRank} vs ${p.pos}s`);
+    nums.push(p.injury ? `🩹 ${p.injury}` : "✅ healthy");
+    if (p.weather) nums.push(wxShort(p.weather));
+    const g = gameForTeam(p.team);
+    if (g && g.odds && g.odds.total != null) nums.push(`O/U ${g.odds.total}`);
+
+    // The storyline: what both teams are playing for
+    const story = opp ? [raceText(p.team), raceText(opp)].filter(Boolean) : [];
+
+    const list = (items, empty) => items.length
+      ? `<ul>${items.slice(0, 3).map(x => `<li>${x.icon} ${x.text}</li>`).join("")}</ul>`
+      : `<div class="muted">${empty}</div>`;
 
     return `<div class="leg-card">
-      <div class="line"><span><span class="grade">${grade}</span> <b>${p.name}</b></span><span>${leg.side === "Over" ? "More" : "Less"} ${p.line}</span></div>
-      <div class="muted">${p.team} ${p.pos} · ${p.stat}${p.next ? ` · ${p.next.home ? "vs" : "@"} ${p.next.opp}` : ""}</div>
-      <ul>${notes.map(x => `<li>${x}</li>`).join("")}</ul>
+      <div class="line"><span><span class="grade">${bl.tier}</span> <b>${p.name}</b></span><span>${leg.side === "Over" ? "More" : "Less"} ${p.line}</span></div>
+      <div class="muted">${p.team} ${p.pos} · ${p.stat}${opp ? ` · ${p.next.home ? "vs" : "@"} ${opp}` : " · no game found this week"}</div>
+      <div class="an-sec"><span class="an-h">📊 THE NUMBERS</span><div>${nums.join(" · ")}</div></div>
+      ${story.length ? `<div class="an-sec"><span class="an-h">🏟️ THE STORYLINE</span><div>${story.join(" ")}</div></div>` : ""}
+      <div class="an-sec an-pro"><span class="an-h">🔥 WHY IT CAN HIT</span>${list(a.pros, "Not much in its favor right now.")}</div>
+      <div class="an-sec an-con"><span class="an-h">⚠️ WHY IT MIGHT MISS</span>${list(a.cons, "No red flags jump out. Variance is the only enemy.")}</div>
+      <div class="an-sec an-bottom"><span class="an-h">🎯 BOTTOM LINE</span><div>${bl.text}</div></div>
     </div>`;
   }
 
-  async function report() {
+  // Breaks down a slip leg by leg, then the slip as a whole.
+  // opts.legs / opts.payout: analyze a tracked slip instead of the builder.
+  async function report(opts = {}) {
+    const legs = opts.legs || slip;
+    const pay = opts.payout || payout;
+    const tracked = !!opts.legs;
+    const chanceOf = l => l.chance ?? l.pre ?? hitRate(byId(l.id), l.side, 10);
+    if (!legs.length) return say(`Your slip is empty. Add some legs from the board, or send me a screenshot. 📸`, menuButtons().slice(0, 2));
+
     botAwake(true, "crunching…");
-    await say(`Built your slip. 🧾 Here's the homework the app doesn't show you:`, [], 500);
-    for (const leg of slip) await say(legReport(leg), [], 350);
+    await say(opts.intro || `Built your slip. 🧾 Here's the homework the app doesn't show you:`, [], 500);
+    for (const leg of legs) await say(legReport(leg), [], 350);
 
-    const total = slip.reduce((t, l) => t * l.chance / 100, 1);
-    const needed = 1 / payout;
+    const total = legs.reduce((t, l) => t * chanceOf(l) / 100, 1);
+    const needed = 1 / pay;
     const pct = x => (x * 100).toFixed(1).replace(/\.0$/, "") + "%";
-    const lines2 = [];
-    lines2.push(`🎯 Chance all ${slip.length} hit: <b>${pct(total)}</b>`);
-    lines2.push(`💵 ${payout}x payout needs <b>${pct(needed)}</b> → ${total >= needed ? "<b>above break-even ✅</b>" : "below break-even ❌"}`);
+    const lines2 = [`<span class="an-h" style="color:var(--bot-cyan)">🧾 THE WHOLE SLIP</span>`];
+    lines2.push(`🎯 Chance all ${legs.length} hit: <b>${pct(total)}</b>${tracked ? " (pregame)" : ""}`);
+    lines2.push(`💵 ${pay}x payout needs <b>${pct(needed)}</b> → ${total >= needed ? "<b>above break-even ✅</b>" : "below break-even ❌"}`);
 
-    const games = {};
-    slip.forEach(l => { const g = byId(l.id).game; games[g] = (games[g] || 0) + 1; });
-    Object.entries(games).filter(([, c]) => c > 1).forEach(([g, c]) => lines2.push(`🔗 ${c} legs from ${g}. They can win or lose together.`));
-    const tds = slip.filter(l => byId(l.id).stat.includes("TD")).length;
+    // Legs from the same game: say whether they help or hurt each other
+    const byGame = {};
+    legs.forEach(l => { const p = byId(l.id); (byGame[p.game] = byGame[p.game] || []).push({ l, p }); });
+    Object.entries(byGame).filter(([, list]) => list.length > 1).forEach(([g, list]) => {
+      const qb = list.find(x => x.p.pos === "QB" && x.p.stat === "Pass Yds" && x.l.side === "Over");
+      const catchers = qb ? list.filter(x => x !== qb && x.p.team === qb.p.team && /Rec/.test(x.p.stat) && x.l.side === "Over") : [];
+      if (catchers.length) lines2.push(`🔗 <b>Stack:</b> ${qb.p.name} + ${catchers.map(x => x.p.name).join(", ")}. If he throws for a lot, they likely eat too. They win or lose together.`);
+      else lines2.push(`🔗 ${list.length} legs from ${g}. One game script can swing them all.`);
+    });
+    const tds = legs.filter(l => byId(l.id).stat.includes("TD")).length;
     if (tds > 1) lines2.push(`🏈 ${tds} TD legs. Touchdowns are swingy.`);
 
-    if (slip.length >= 2) {
-      const weakest = slip.reduce((a, b) => (b.chance < a.chance ? b : a));
-      const wp = byId(weakest.id);
-      lines2.push(`🪫 Weakest leg: <b>${wp.name}</b> (${weakest.chance}%).`);
-      if (slip.length >= 3 && weakest.chance > 0) {
-        const without = total / (weakest.chance / 100);
-        const pay = PRIZEPICKS_POWER[slip.length - 1];
-        lines2.push(`&nbsp;&nbsp;&nbsp;Without him: <b>${pct(without)}</b> at ${pay}x (needs ${pct(1 / pay)}) → ${without >= 1 / pay ? "above ✅" : "below ❌"}`);
+    // Strongest and weakest legs by the analyst's read
+    if (legs.length >= 2) {
+      const reads = legs.map(l => ({ l, a: analyzeLeg(l) }));
+      const best = reads.reduce((a, b) => (b.a.score > a.a.score ? b : a));
+      const worst = reads.reduce((a, b) => (b.a.score < a.a.score ? b : a));
+      lines2.push(`💪 Strongest leg: <b>${best.a.p.name}</b>. 🪫 Weakest: <b>${worst.a.p.name}</b> (${chanceOf(worst.l)}%).`);
+      if (legs.length >= 3 && chanceOf(worst.l) > 0) {
+        const without = total / (chanceOf(worst.l) / 100);
+        const p2 = PRIZEPICKS_POWER[legs.length - 1];
+        lines2.push(`&nbsp;&nbsp;&nbsp;Without him: <b>${pct(without)}</b> at ${p2}x (needs ${pct(1 / p2)}) → ${without >= 1 / p2 ? "above ✅" : "below ❌"}`);
       }
+      const reds = reads.filter(r => r.a.score <= -2).length;
+      lines2.push(reds === 0
+        ? `<br>🎯 <b>The take:</b> No leg is fighting the numbers. That's a well-built slip. It still needs every leg to land, so enjoy the sweat. 🍿`
+        : `<br>🎯 <b>The take:</b> ${reds} leg${reds > 1 ? "s are" : " is"} swimming upstream. If you believe in ${reds > 1 ? "them" : "it"}, ride it. Otherwise, swapping the weakest leg is the easiest upgrade.`);
     }
-    lines2.push(`<span class="muted">Based on each player's last 10 games, a small sample. ${bot.copiedEntry
-      ? `Payout ${payout}x copied from your slip.`
-      : `I set the payout to ${payout}x (PrizePicks Power Play for ${slip.length} legs). Change it on the slip if yours is different.`}</span>`);
-    lines2.push(`<br>📌 <b>Want me to track it live?</b> I'll follow every leg, show the live chance as the games go, and hit you with a <b>BANG!!!</b> when legs cash.`);
+    lines2.push(`<span class="muted">Based on each player's last 10 games, a small sample. No slip is a lock. ${tracked ? "" : bot.copiedEntry
+      ? `Payout ${pay}x copied from your slip.`
+      : `I set the payout to ${pay}x. Change it on the slip if yours is different.`}</span>`);
+    if (!tracked) lines2.push(`<br>📌 <b>Want me to track it live?</b> I'll follow every leg, show the live chance as the games go, and hit you with a <b>BANG!!!</b> when legs cash.`);
 
     botAwake(false, "zzz… on standby");
-    await say(lines2.join("<br>"), [
+    await say(lines2.join("<br>"), tracked ? [
+      { label: "🎯 Back to My Slips", do: () => { closeBot(); openMySlips(); } },
+      { label: "📸 Check another", style: "pink", do: () => $("botFile").click() },
+    ] : [
       { label: "📌 Track this slip", do: trackFromBot },
       { label: "🧾 Show my slip", do: showSlip },
       { label: "📸 Check another", style: "pink", do: () => $("botFile").click() },
       { label: "⌨️ Type picks", style: "cyan", do: typeHelp },
     ], 400);
+  }
+
+  // The 🔍 Break it down buttons: open SleeperBot and analyze a slip
+  async function breakItDown(t) {
+    openBot();
+    if (t) return report({ legs: t.legs.filter(l => byId(l.id)), payout: t.payout, intro: `🔍 Breaking down <b>${t.name}</b>. Here's why each leg can hit, and what could go wrong:` });
+    closeSlipDrawer();
+    return report({ intro: `🔍 Breaking down your slip. Here's why each leg can hit, and what could go wrong:` });
   }
 
   // Save the slip to My Slips and open the live tracker
