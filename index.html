@@ -260,6 +260,8 @@
       padding: 12px;
       will-change: transform;
     }
+    .leg-chance { margin-top: 6px; font-size: 13px; }
+    .leg-chance b { font-size: 16px; }
     .leg-swipe { position: relative; margin-bottom: 10px; border-radius: 12px; overflow: hidden; }
     .leg-bg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; padding-right: 18px;
       border-radius: 12px; background: rgba(255,77,94,.25); color: #ff8a96; font-weight: 900; font-size: 14px; transition: background .15s; }
@@ -5177,10 +5179,7 @@
             <button class="leg-remove" data-remove="${i}">✕</button>
           </div>
           <div class="track-wrap" data-track="${i}"></div>
-          <label>Chance %
-            <input type="number" min="0" max="100" value="${leg.chance}" data-chance="${i}">
-            <span class="muted">${leg.manual ? "your estimate" : legRecord(leg)}</span>
-          </label>
+          <div class="leg-chance"><b style="color:${chanceColor(leg.chance)}">${leg.chance}%</b> chance <span class="muted">· ${leg.manual ? "your estimate" : legRecord(leg)}</span></div>
         </div>
         </div>`;
     }).join("");
