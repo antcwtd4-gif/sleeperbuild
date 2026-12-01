@@ -892,6 +892,18 @@
       font-size: 13px;
       line-height: 1.6;
     }
+    .lh-strip { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 6px; margin-top: 6px; scrollbar-width: none; }
+    .lh-strip::-webkit-scrollbar { display: none; }
+    .move-alert { display: block; width: 100%; margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; text-align: left; cursor: pointer; font-size: 14px; color: var(--text); background: rgba(177,140,255,.12); border: 1px solid #b18cff; }
+    .move-alert.down { background: rgba(255,79,216,.1); border-color: #ff4fd8; }
+    .move-alert span { float: right; color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .lh-chip { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 62px; padding: 8px 10px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); font-size: 12px; }
+    .lh-chip b { font-size: 16px; }
+    .lh-chip.now { border-color: var(--green); }
+    .lh-chip.now.down { border-color: #ff4fd8; box-shadow: 0 0 12px rgba(255,79,216,.25); }
+    .lh-chip.now.up { border-color: var(--green); box-shadow: 0 0 12px rgba(124,255,79,.25); }
+    .lh-res { font-size: 11px; font-weight: 700; }
+    .lh-open { font-size: 10px; }
     .move-tag { margin-top: 6px; font-size: 12px; font-weight: 700; color: #b18cff; }
     .add-past { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
     .add-past input {
@@ -2217,20 +2229,42 @@
     });
   }
 
-  // This week's line vs the most recent earlier week
+  // Every line we know for a prop, by week: PrizePicks' (opening + closing,
+  // recorded by the hourly update for everyone) plus any you typed yourself.
+  // -> { 12: { open, close, pp: true }, ... }
+  function pastLines(id) {
+    const out = {};
+    Object.entries(lineHistory[id] || {}).forEach(([w, v]) => { out[w] = { open: v, close: v, pp: false }; });
+    Object.entries((DATA.ppHistory || {})[id] || {}).forEach(([w, v]) => { out[w] = { open: v[0], close: v[1], pp: true }; });
+    return out;
+  }
+  // How big a move has to be to matter, by stat
+  function bigMove(stat, from, diff) {
+    if (/Yds/.test(stat)) return Math.abs(diff) >= Math.max(5, from * 0.08);
+    if (stat === "Receptions") return Math.abs(diff) >= 1;
+    if (stat === "Pass TDs") return Math.abs(diff) >= 0.5;
+    return from ? Math.abs(diff / from) >= 0.15 : false;
+  }
+
+  // This week's line vs where it's been sitting the last few weeks
   function lineMove(p) {
-    const hist = lineHistory[p.id];
-    if (!hist || !p.next) return null;
+    if (!p || !p.next) return null;
+    const hist = pastLines(p.id);
     const thisWeek = Number(p.next.week);
+    const nowLine = p.pp ?? (hist[thisWeek] ? hist[thisWeek].close : null) ?? lines[p.id];
+    if (nowLine == null) return null;
     const earlier = Object.keys(hist).map(Number).filter(w => w < thisWeek).sort((a, b) => b - a);
-    if (!earlier.length || !(thisWeek in hist)) return null;
-    const prevWeek = earlier[0];
-    const prev = hist[prevWeek], now = hist[thisWeek];
-    const diff = now - prev;
+    if (!earlier.length) return null;
+    const prevWeek = earlier[0], prev = hist[prevWeek].close;
+    // "Sitting at 235.5 for the past couple weeks": how many weeks in a row it's been about the same
+    let weeksAt = 1;
+    for (const w of earlier.slice(1, 4)) { if (Math.abs(hist[w].close - prev) <= Math.max(prev * 0.03, 0.5)) weeksAt++; else break; }
+    const diff = +(nowLine - prev).toFixed(1);
     const pct = prev ? diff / prev : 0;
-    // Big = 15%+ change, or a full point+ on small lines like receptions/TDs
-    const big = Math.abs(pct) >= 0.15 || (prev <= 6 && Math.abs(diff) >= 1);
-    return { prevWeek, prev, now, diff, pct, big, dir: diff < 0 ? "down" : diff > 0 ? "up" : "same" };
+    const open = hist[thisWeek] ? hist[thisWeek].open : null;       // this week's opening line
+    return { prevWeek, prev, now: nowLine, diff, pct, big: bigMove(p.stat, prev, diff), weeksAt,
+      dir: diff < 0 ? "down" : diff > 0 ? "up" : "same", open,
+      weekDiff: open != null ? +(nowLine - open).toFixed(1) : 0, recent: earlier.slice(0, 4).map(w => ({ w, line: hist[w].close })) };
   }
 
   // The usual reasons a line moves, so you can tell if the move is explained
@@ -2254,62 +2288,94 @@
     if (p.defRank && (p.defRank <= 8 || p.defRank >= 25)) {
       reasons.push(`🛡️ ${p.next.opp} is #${p.defRank} vs ${p.pos}s for ${p.stat} (${p.defRank <= 8 ? "tough" : "soft"} matchup)`);
     }
+
+    const pl = playerById(p.playerId);
+    // His recent results against the lines he was given (books chase form)
+    const hist = pastLines(p.id);
+    const graded = pl.games.filter(g => hist[g.week]).slice(0, 3);
+    if (graded.length >= 2) {
+      const unders = graded.filter(g => (g[p.stat] ?? 0) < hist[g.week].close).length;
+      if (unders === graded.length) reasons.push(`📉 Went <b>under</b> his line in all of his last ${graded.length} (${graded.map(g => `${g[p.stat] ?? 0} vs ${hist[g.week].close}`).join(", ")}). Books lower lines after a cold stretch.`);
+      else if (unders === 0) reasons.push(`📈 Went <b>over</b> his line in all of his last ${graded.length}. Books raise lines after a hot stretch.`);
+    } else {
+      const l3 = avgOf(p.logs.slice(0, 3)), l10 = avgOf(p.logs.slice(0, 10));
+      if (p.logs.length >= 5 && l10 && Math.abs(l3 - l10) / l10 >= 0.2) reasons.push(`${l3 < l10 ? "📉" : "📈"} Last 3 games: <b>${l3.toFixed(1)}</b> a game vs his ${l10.toFixed(1)} average. Books follow recent form.`);
+    }
+    // Playing time
+    const snaps = pl.games.map(g => g.snap).filter(v => v != null);
+    if (snaps.length >= 4) {
+      const last = snaps[0], before = avgOf(snaps.slice(1, 5));
+      if (before - last >= 12) reasons.push(`⏱️ Snaps dropped to <b>${last}%</b> last game (was ${Math.round(before)}%). Less playing time = lower line.`);
+      if (last - before >= 12) reasons.push(`⏱️ Snaps jumped to <b>${last}%</b> last game (was ${Math.round(before)}%). Bigger role.`);
+    }
+    // Practice this week
+    if (pl.practice && pl.practice.status !== "Full") reasons.push(`📋 ${practiceText(pl.practice)}. Books shade lines for players who might be limited.`);
+    // Vegas: points expected for his team, and blowout risk
+    const imp = teamImplied(p.team), r = teamInfo(p.team), n = r ? r.w + r.l + r.t : 0;
+    if (imp && n) {
+      const usual = r.pf / n;
+      if (imp <= usual - 3) reasons.push(`🎰 Vegas expects only <b>${imp.toFixed(1)}</b> points from ${p.team} (they average ${usual.toFixed(1)}). Fewer points = lower yardage lines.`);
+      if (imp >= usual + 3) reasons.push(`🎰 Vegas expects <b>${imp.toFixed(1)}</b> points from ${p.team} (they average ${usual.toFixed(1)}). More scoring = higher lines.`);
+    }
+    const margin = expectedMargin(p.team);
+    if (margin != null && Math.abs(margin) >= 7) reasons.push(margin > 0
+      ? `💥 ${p.team} are ${margin}-point favorites. ${p.pos === "QB" || p.pos === "WR" || p.pos === "TE" ? "If they're ahead, they throw less late." : "Leads mean late carries."}`
+      : `💥 ${p.team} are ${-margin}-point underdogs. Trailing teams throw more, run less.`);
     return reasons;
   }
 
   // Line-history section for the player panel
   function lineHistoryHtml(p) {
-    const hist = lineHistory[p.id] || {};
-    const weeks = Object.keys(hist).map(Number).sort((a, b) => b - a);
+    const hist = pastLines(p.id);
+    const thisWeek = p.next ? Number(p.next.week) : null;
+    const weeks = Object.keys(hist).map(Number).filter(w => w !== thisWeek).sort((a, b) => b - a);
     const player = playerById(p.playerId);
-    const actual = wk => {
-      const g = player.games.find(g => g.week === wk);
-      return g ? g[p.stat] : null;
-    };
-
-    const rows = weeks.map(wk => {
-      const a = actual(wk);
-      const res = a === null ? `<span class="muted">not played yet</span>`
-        : a > hist[wk] ? `<span class="hit">over ✅</span>` : a < hist[wk] ? `<span class="miss">under</span>` : "push";
-      return `<tr><td>Wk ${wk}</td><td>${hist[wk]}</td><td>${a ?? "–"}</td><td>${res}</td></tr>`;
-    }).join("");
-
+    const actual = wk => { const g = player.games.find(g => g.week === wk); return g ? (g[p.stat] ?? 0) : null; };
     const move = lineMove(p);
+    const nowLine = move ? move.now : p.pp ?? p.line;
+
+    // Week-by-week strip: oldest -> this week
+    const chips = [...weeks].reverse().slice(-4).map(wk => {
+      const L = hist[wk].close, a = actual(wk);
+      const res = a === null ? "" : a > L ? `<span class="lh-res hit">✅ ${a}</span>` : a < L ? `<span class="lh-res miss">❌ ${a}</span>` : `<span class="lh-res">push</span>`;
+      return `<div class="lh-chip"><span class="muted">Wk ${wk}</span><b>${L}</b>${res}${hist[wk].open !== L ? `<span class="muted lh-open">opened ${hist[wk].open}</span>` : ""}</div>`;
+    }).join("");
+    const nowChip = thisWeek && nowLine != null ? `<div class="lh-chip now ${move && move.big ? (move.dir === "down" ? "down" : "up") : ""}"><span>Wk ${thisWeek}</span><b>${nowLine}</b>${move && move.diff ? `<span class="lh-res">${move.diff > 0 ? "▲ +" : "▼ "}${move.diff}</span>` : `<span class="lh-res muted">this week</span>`}${move && move.open != null && move.weekDiff ? `<span class="muted lh-open">opened ${move.open}</span>` : ""}</div>` : "";
+
     let moveHtml = "";
-    if (move && move.dir !== "same") {
+    if (move && move.big) {
       const reasons = whatChanged(p);
       const tail = move.dir === "down" ? "Under" : "Over";
+      const sat = move.weeksAt >= 2 ? `had been sitting at <b>${move.prev}</b> for ${move.weeksAt} straight weeks` : `was <b>${move.prev}</b> in week ${move.prevWeek}`;
       moveHtml = `
-        <div class="move-box ${move.big ? "big" : ""}">
-          <div class="move-title">${move.dir === "down" ? "📉" : "📈"} Line ${move.dir === "down" ? "dropped" : "went up"}:
-            <b>${move.prev} → ${move.now}</b> (${move.diff > 0 ? "+" : ""}${move.diff.toFixed(1)}, ${move.diff > 0 ? "+" : ""}${(move.pct * 100).toFixed(0)}%) since week ${move.prevWeek}
-            ${move.big ? `<span class="tag yours" style="margin-left:6px">big move</span>` : ""}</div>
-          <div class="sub-head" style="margin-top:10px">What changed?</div>
+        <div class="move-box big">
+          <div class="move-title">${move.dir === "down" ? "📉 Line dip" : "📈 Line jump"}: <b>${move.prev} → ${move.now}</b> (${move.diff > 0 ? "+" : ""}${move.diff}, ${move.diff > 0 ? "+" : ""}${(move.pct * 100).toFixed(0)}%)</div>
+          <div class="small" style="margin-top:4px">His ${p.stat} line ${sat}. This week it's <b>${move.now}</b>.${move.open != null && move.weekDiff ? ` It opened at ${move.open} this week and has moved ${move.weekDiff > 0 ? "up" : "down"} since.` : ""}</div>
+          <div class="sub-head" style="margin-top:10px">What's moving it?</div>
           ${reasons.length ? reasons.map(r => `<div class="small" style="margin-top:5px">${r}</div>`).join("")
-            : `<div class="small" style="margin-top:5px">🤔 Nothing obvious: no injuries, weather, volume change or extreme matchup found.</div>`}
+            : `<div class="small" style="margin-top:5px">🤔 Nothing obvious: no injury, weather, workload, form or Vegas change we can see.</div>`}
           <div class="move-lean">
-            Tail the book → <b>${tail}</b>.
             ${reasons.length
-              ? "Some of the move is explained by the above. Decide if it's fully priced in."
-              : "No clear reason, so the book may know something."}
+              ? `The book has a reason. Decide if the new line already prices it in, or overshoots it.`
+              : `<b>No clear reason, so be careful.</b> When a line moves this much with no news, the book may know something (a role change, an injury that isn't public yet). The safer play is usually the ${tail}.`}
             <span class="muted">L5 avg ${average(p.logs.slice(0, 5))} vs new line ${move.now}.</span>
-            ${(() => {
-              const gap = Number(average(p.logs.slice(0, 5))) - move.now;
-              const yards = p.stat.includes("Yds");
-              return yards && Math.abs(gap) >= 15
-                ? `<div class="small" style="color:var(--yellow);margin-top:4px">⚠️ The line is ${Math.abs(gap).toFixed(1)} ${gap > 0 ? "below" : "above"} his L5 average. Big gaps are a clue, not a reason. Make sure you know why before you tail.</div>`
-                : "";
-            })()}
             <button class="lean-add" data-add="${p.id}" data-side="${tail}" style="margin-left:6px">+ Slip ${tail}</button>
           </div>
         </div>`;
+    } else if (move && move.weeksAt >= 2 && move.dir === "same") {
+      moveHtml = `<div class="small muted" style="margin-top:6px">📌 Steady: ${move.now} for ${move.weeksAt + 1} straight weeks. The book hasn't changed its mind about him.</div>`;
     }
 
+    // How often he's cleared the lines he was given
+    const graded = weeks.filter(w => actual(w) !== null);
+    const overs = graded.filter(w => actual(w) > hist[w].close).length;
+
     return `
-      <h4 class="sub-head">Line history · ${p.stat}</h4>
+      <h4 class="sub-head" id="lineHist">📊 Line history · ${p.stat}</h4>
+      ${chips || nowChip ? `<div class="lh-strip">${chips}${nowChip}</div>` : ""}
+      ${graded.length >= 2 ? `<div class="small" style="margin-top:6px">Went over his line in <b>${overs} of ${graded.length}</b> weeks we have lines for.</div>` : ""}
       ${moveHtml}
-      ${weeks.length ? `<table style="margin-top:8px"><tr><th>Week</th><th>Line</th><th>He did</th><th>Result</th></tr>${rows}</table>`
-        : `<div class="muted small" style="margin-top:6px">No lines saved yet. Lines you type or drag get saved each week.</div>`}
+      ${!weeks.length ? `<div class="muted small" style="margin-top:6px">No past lines yet. PrizePicks lines get recorded every week, and past weeks fill in over the next few days.</div>` : ""}
       <div class="add-past">
         <span class="muted small">Add a past line:</span>
         Wk <input type="number" id="pastWeek" min="1" max="22" placeholder="11">
@@ -2554,7 +2620,7 @@
         </div>
         <div class="c-tags">${(() => {
           const m = lineMove(p);
-          return m && m.big ? `<div class="move-tag">${m.dir === "down" ? "📉" : "📈"} ${m.diff > 0 ? "+" : ""}${m.diff.toFixed(1)} vs last week (${m.prev} → ${m.now})</div>` : "";
+          return m && m.big ? `<div class="move-tag">${m.dir === "down" ? "📉 Line dip" : "📈 Line jump"} ${m.prev} → ${m.now}${m.weeksAt >= 2 ? ` (was ${m.prev} for ${m.weeksAt} wks)` : ""}</div>` : "";
         })()}${(() => {
           const hot = trendsFor(p).filter(t => t.hot);
           return hot.length ? `<div class="hot-tag" title="${hot.map(t => t.text).join(" · ")}">${hot[0].icon} ${hot[0].text}</div>` : "";
@@ -2725,6 +2791,7 @@
   });
 
   document.getElementById("detail").addEventListener("click", e => {
+    if (e.target.closest("[data-jumplh]")) { const h = document.getElementById("lineHist"); if (h) h.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
     if (e.target.closest("[data-back]")) { goBack(); return; }
     if (e.target.dataset.past) {
       const wk = Number(document.getElementById("pastWeek").value);
@@ -2767,7 +2834,7 @@
   }
 
   document.getElementById("gameStrip").addEventListener("click", e => {
-    if (e.target.closest("[data-hubtile]")) return openHub();
+    if (e.target.closest("[data-hubtile]")) return openNewsHub();
     const box = e.target.closest("[data-game]");
     if (box) openGame(box.dataset.game);
   });
@@ -2948,16 +3015,17 @@
       </div>`).join("") : `<div class="muted small">Not enough games yet.</div>`;
 
     // Big line moves for this game's players
-    const moves = Object.keys(lineHistory)
-      .map(id => byId(id)).filter(p => p && [g.away, g.home].includes(p.team))
+    const moves = [...new Set([...Object.keys(lineHistory), ...Object.keys(DATA.ppHistory || {})])]
+      .filter(id => { const pl = playerById(id.split("|")[0]); return pl && [g.away, g.home].includes(pl.team); })
+      .map(id => byId(id)).filter(Boolean)
       .map(p => ({ p, m: lineMove(p) })).filter(x => x.m && x.m.big);
     const movesHtml = moves.length ? moves.map(({ p, m }) => `
       <div class="row" style="align-items:center">
         <span><b>${p.name}</b> <span class="muted small">${p.stat}</span><br>
-        <span class="small">${m.dir === "down" ? "📉" : "📈"} ${m.prev} → ${m.now} (${m.diff > 0 ? "+" : ""}${m.diff.toFixed(1)})
-        · ${whatChanged(p).length ? "some reasons found" : "no obvious reason"}</span></span>
+        <span class="small">${m.dir === "down" ? "📉" : "📈"} ${m.prev} → ${m.now} (${m.diff > 0 ? "+" : ""}${m.diff})${m.weeksAt >= 2 ? ` · was ${m.prev} for ${m.weeksAt} weeks` : ""}
+        · ${(() => { const r = whatChanged(p); return r.length ? stripTags(r[0]).slice(0, 90) : "no obvious reason"; })()}</span></span>
         <button class="lean-add" data-add="${p.id}" data-side="${m.dir === "down" ? "Under" : "Over"}" data-line="${p.line}">Tail ${m.dir === "down" ? "Under" : "Over"}</button>
-      </div>`).join("") : `<div class="muted small">No big moves yet. Moves show up once you've saved a line for this player in an earlier week.</div>`;
+      </div>`).join("") : `<div class="muted small">No big line moves in this game.</div>`;
 
     // Leans
     const leans = leansFor(g);
@@ -4176,7 +4244,7 @@
         el.style.transition = "transform .18s ease-out"; el.style.transform = "";
         setTimeout(() => { el.style.transition = ""; }, 200);
         g = null;
-        if (done) openHub(true);
+        if (done) openNewsHub(true);
         return;
       }
       el.style.transition = "transform .2s ease-out, opacity .2s ease-out";
@@ -4362,13 +4430,13 @@
       } catch {}
     }));
     hubLive = got;
-    if (!document.getElementById("hubPanel").classList.contains("hidden")) renderHub();
+    if (!document.getElementById("hubPanel").classList.contains("hidden")) renderNewsHub();
     // ESPN stories without a photo: ask ESPN's news service for it (remembered on the phone)
     const pics = load("hubPics", {});
     const need = [...got.nfl, ...got.fantasy].filter(x => !x.i && /espn\.com\/.*\/id\/\d+/.test(x.u));
     need.forEach(x => { const id = x.u.match(/\/id\/(\d+)/)[1]; if (pics[id]) x.i = pics[id]; });
     const todo = need.filter(x => !x.i).slice(0, 25);
-    if (!todo.length) { renderHub(); return; }
+    if (!todo.length) { renderNewsHub(); return; }
     await Promise.all(todo.map(async x => {
       const id = x.u.match(/\/id\/(\d+)/)[1];
       try {
@@ -4381,7 +4449,7 @@
     const keys = Object.keys(pics);                  // keep the list small
     keys.slice(0, Math.max(0, keys.length - 200)).forEach(k => delete pics[k]);
     save("hubPics", pics);
-    if (!document.getElementById("hubPanel").classList.contains("hidden")) renderHub();
+    if (!document.getElementById("hubPanel").classList.contains("hidden")) renderNewsHub();
   }
   function hubItems(cat) {
     const base = (DATA.hub && DATA.hub[cat]) || [];
@@ -4415,7 +4483,7 @@
     return team ? `https://a.espncdn.com/i/teamlogos/nfl/500/${(ESPN_LOGO[team] || team).toLowerCase()}.png` : null;
   }
   let hubSeenAt = load("hubSeen", 0);
-  function renderHub() {
+  function renderNewsHub() {
     const box = document.getElementById("hubPanel");
     const list = hubList();
     const catChip = { nfl: "🏈 NFL", fantasy: "📊 Fantasy", games: "🎮 Gaming" };
@@ -4442,14 +4510,14 @@
       <div class="hub-tabs">${HUB_TABS.map(([k, label]) => `<button class="hub-tab ${k === hubTab ? "on" : ""}" data-hubtab="${k}">${label}</button>`).join("")}</div>
       <div class="hub-list">${list.length ? list.map(item).join("") : `<div class="muted small" style="padding:16px 4px">No stories yet. They fill in with the next data update.</div>`}</div>`;
   }
-  function openHub(swiped) {
+  function openNewsHub(swiped) {
     const box = document.getElementById("hubPanel");
     if (swiped === true) { box.classList.remove("hub-in"); void box.offsetWidth; box.classList.add("hub-in"); }
     if (box.classList.contains("hidden")) pushPanel("hub");
     ["detail", "gamePanel", "mySlipsPanel"].forEach(id => document.getElementById(id).classList.add("hidden"));
     document.body.classList.remove("sheet-open");
     box.classList.remove("hidden");
-    renderHub();
+    renderNewsHub();
     box.scrollIntoView({ behavior: "instant", block: "start" });
     hubRefresh();
     // stories after this visit count as NEW next time
@@ -4512,7 +4580,7 @@
   document.getElementById("hubPanel").addEventListener("click", e => {
     if (e.target.closest("[data-back]")) return goBack();
     const t = e.target.closest("[data-hubtab]");
-    if (t) { hubTab = t.dataset.hubtab; save("hubTab", hubTab); renderHub(); }
+    if (t) { hubTab = t.dataset.hubtab; save("hubTab", hubTab); renderNewsHub(); }
   });
 
   function openMySlips() {
@@ -5266,6 +5334,10 @@
         </div>
       </div>
 
+      ${(() => {
+        const m = lineMove(p);
+        return m && m.big ? `<button class="move-alert ${m.dir}" data-jumplh>${m.dir === "down" ? "📉 Line dip" : "📈 Line jump"}: <b>${m.prev} → ${m.now}</b>${m.weeksAt >= 2 ? ` after ${m.weeksAt} weeks at ${m.prev}` : ` since week ${m.prevWeek}`} <span>See why ↓</span></button>` : "";
+      })()}
       <div class="detail-body">
         <div>
           ${chartSVG(p)}
@@ -5298,6 +5370,7 @@
       ${lineHistoryHtml(p)}
 
     `;
+    detail.querySelectorAll(".lh-strip").forEach(el => { el.scrollLeft = el.scrollWidth; });   // newest week in view
 
     detail.querySelectorAll("[data-add]").forEach(btn =>
       btn.addEventListener("click", () => addLeg(p.id, btn.dataset.side, !btn.classList.contains("lean-add"))));
@@ -5560,7 +5633,10 @@
     const games = [...p.logs].reverse();          // oldest on the left
     const opps = [...p.opps].reverse();
     const W = 420, H = 210, pad = 28;
-    const max = Math.max(...games, p.line, 1) * 1.3;
+    const hist = pastLines(p.id);
+    const weeksOld = [...p.weeks].reverse().map(w => Number(String(w).replace(/\D/g, "")));
+    const lineAt = weeksOld.map(w => hist[w] ? hist[w].close : null);
+    const max = Math.max(...games, p.line, ...lineAt.filter(v => v != null), 1) * 1.3;
     chartGeom = { W, H, pad, max };
     const barW = (W - pad * 2) / games.length;
     const y = v => H - pad - (v / max) * (H - pad * 2);
@@ -5572,7 +5648,8 @@
       return `
         <rect class="bar" data-v="${v}" x="${x}" y="${H - pad - h}" width="${barW * 0.64}" height="${h}" rx="4" fill="${color}"/>
         <text x="${x + barW * 0.32}" y="${H - pad - h - 6}" fill="#eef0f4" font-size="11" text-anchor="middle">${v}</text>
-        <text x="${x + barW * 0.32}" y="${H - 8}" fill="#8b91a1" font-size="10" text-anchor="middle">${opps[i]}</text>`;
+        <text x="${x + barW * 0.32}" y="${H - 8}" fill="#8b91a1" font-size="10" text-anchor="middle">${opps[i]}</text>
+        ${lineAt[i] != null ? `<line x1="${x - 3}" x2="${x + barW * 0.64 + 3}" y1="${y(lineAt[i])}" y2="${y(lineAt[i])}" stroke="#b18cff" stroke-width="2.5" stroke-linecap="round"><title>Line that week: ${lineAt[i]}</title></line>` : ""}`;
     }).join("");
 
     return `
@@ -5587,7 +5664,7 @@
           <text id="dragLabel" x="${W + 11}" y="4.5" font-size="12.5" font-weight="800" text-anchor="middle">⇕ ${p.line}</text>
         </g>
       </svg>
-      <div class="muted small chart-hint">Drag the <b>⇕</b> handle to move the line, or tap − / +.</div>`;
+      <div class="muted small chart-hint">Drag the <b>⇕</b> handle to move the line, or tap − / +.${lineAt.some(v => v != null) ? ` <span style="color:#b18cff">━</span> = the line he had that week.` : ""}</div>`;
   }
 
   // What everyone at his position has done against this week's opponent
@@ -7010,6 +7087,17 @@
       : `<div class="muted small">No revenge games, birthdays or breakout signs for the key players this week.</div>`;
 
     const scorersHtml = likelyScorersHtml(g);
+    // Big line moves for this game (dips and jumps vs recent weeks)
+    const lm = Object.keys(DATA.ppHistory || {})
+      .filter(id => { const pl = playerById(id.split("|")[0]); return pl && [g.away, g.home].includes(pl.team) && !/TD|Sacks/.test(id); })
+      .map(id => byId(id)).filter(Boolean).map(p => ({ p, m: lineMove(p) })).filter(x => x.m && x.m.big)
+      .sort((a, b) => Math.abs(b.m.pct) - Math.abs(a.m.pct)).slice(0, 5);
+    const lineMovesHtml = lm.length ? lm.map(({ p, m }) => {
+      const why = whatChanged(p);
+      return `<div class="ang ${m.dir === "down" ? "down" : "up"}" data-openprop="${p.id}" style="cursor:pointer">
+        <div><b>${m.dir === "down" ? "📉" : "📈"} ${p.name}</b> <span class="muted small">${p.stat}: ${m.prev} → <b>${m.now}</b>${m.weeksAt >= 2 ? ` (was ${m.prev} for ${m.weeksAt} weeks)` : ""}</span></div>
+        <div class="small">${why.length ? stripTags(why[0]) : "No obvious reason. The book may know something."}</div>
+      </div>`; }).join("") : `<div class="muted small">No big line moves in this game${Object.keys(DATA.ppHistory || {}).length ? "" : " yet. Past lines fill in over the next few days"}.</div>`;
     const take = bettorsTake(g);
     const open = openBreakdowns().has(g.id);
     return `
@@ -7022,6 +7110,7 @@
           <div class="small">${[raceText(g.away), raceText(g.home)].filter(Boolean).join(" ") || "Standings show up after the next data update."}</div></div>
         <div class="mb-sec"><div class="mb-h">📋 Tale of the tape</div>${tape}</div>
         <div class="mb-sec"><div class="mb-h">💥 Blowout potential</div>${meter}${env ? `<div class="small" style="margin-top:6px">${env}</div>` : ""}</div>
+        <div class="mb-sec"><div class="mb-h">📉📈 Line moves</div>${lineMovesHtml}</div>
         <div class="mb-sec"><div class="mb-h">🏈 Likely scorers</div>${scorersHtml}</div>
         <div class="mb-sec"><div class="mb-h">🎯 Player angles</div>${anglesHtml}</div>
         <div class="mb-sec"><div class="mb-h">📰 Latest news</div><div data-newsfor="game:${g.away},${g.home}">${newsSlotHtml("game:" + g.away + "," + g.home)}</div></div>
@@ -7170,7 +7259,7 @@
     // 4. Line moved since last week (only when we saw both lines)
     const mv = lineMove(p);
     if (mv && mv.big) add((mv.dir === "up" ? -1 : 1) * sign, mv.dir === "up" ? "📈" : "📉",
-      `Line moved ${mv.prev} → ${mv.now} since week ${mv.prevWeek}. The book has adjusted, so ask why.`, 0.6, `the line moved ${mv.prev} → ${mv.now}`);
+      `Line ${mv.dir === "down" ? "dropped" : "jumped"} ${mv.prev} → ${mv.now}${mv.weeksAt >= 2 ? ` after ${mv.weeksAt} weeks at ${mv.prev}` : ` since week ${mv.prevWeek}`}. The book has adjusted, so ask why.`, 0.8, `the line moved ${mv.prev} → ${mv.now}`);
 
     pros.sort((a, b) => b.weight - a.weight);
     cons.sort((a, b) => b.weight - a.weight);

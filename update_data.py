@@ -664,10 +664,11 @@ ODDS_BASE = "https://api.oddspapi.io/v4"
 NFL_SPORT, NFL_TOURNAMENT = 14, 31
 MONTHLY_BUDGET = 230                       # stop a little under the 250 limit
 FIXTURES_EVERY_HOURS = 48                  # the schedule (8 days ahead) rarely changes: every 2 days
-# Each game's lines are pulled 3 times: ~3 days out (when PrizePicks usually
-# posts them), the day before, and a few hours before kickoff for final moves.
-# 3 pulls x ~15 games a week + a schedule check every 2 days = ~210 a month (plan: 250).
-LINE_PULLS_AT_HOURS = [72, 24, 4]
+# Each game's lines are pulled twice: ~2.5 days out (the opening line) and a few
+# hours before kickoff (the closing line). 2 pulls x ~16 games a week + a schedule
+# check every 2 days = ~150 a month. The rest of the 250 fills in past weeks'
+# lines from OddsPapi's history (see backfill_history).
+LINE_PULLS_AT_HOURS = [60, 5]
 PP_STATS = [                               # PrizePicks market name -> our stat
     (r"rush(ing)?\s*\+\s*rec(eiving)?\s*(yards|yds)|rush\s*\+\s*rec\s*yds", "Rush + Rec Yds"),
     (r"pass(ing)?\s*(touchdowns|tds?)|^td\s*passes", "Pass TDs"),
@@ -689,8 +690,37 @@ def oddspapi_key(here):
     return key
 
 
-def prizepicks_lines(players, here):
-    """Returns ({"playerId|stat": line}, note). Uses a cache so most runs make zero requests."""
+def _market_stat(market_name):
+    """OddsPapi market name -> our stat (only full-game lines), or None."""
+    raw = (market_name or "").lower()
+    # Full-game lines say "(incl. overtime)". The others are 1st half / 1st quarter lines.
+    if "overtime" not in raw or "longest" in raw:   # skip 1st-half lines and "longest play" props
+        return None
+    mname = re.sub(r"^over\s*under\s*player\s*", "", raw)
+    mname = re.sub(r"\(.*?\)", "", mname).strip()
+    return next((s for pat, s in PP_STATS if re.search(pat, mname)), None)
+
+
+def _week_of(schedule, team, start_iso):
+    """Which week a game kicking off at start_iso was, for this team."""
+    try:
+        st = datetime.fromisoformat(str(start_iso).replace("Z", "+00:00"))
+    except Exception:
+        return None
+    for wk, away, home, ko in schedule or []:
+        if team in (away, home):
+            k = datetime.strptime(ko, "%Y-%m-%dT%H:%MZ").replace(tzinfo=timezone.utc)
+            if abs((k - st).total_seconds()) < 14 * 3600:
+                return wk
+    return None
+
+
+def prizepicks_lines(players, here, schedule=None):
+    """Returns ({"playerId|stat": line}, note, updated, {"playerId|stat": kickoff}, backfilled).
+
+    backfilled = [(name, stat, kickoff, open_line, close_line)] read from OddsPapi's
+    history for games already played (filled in slowly with spare monthly requests).
+    Uses a cache so most runs make zero requests."""
     key = oddspapi_key(here)
     cache_path = os.path.join(here, "prizepicks_cache.json")
     try:
@@ -702,8 +732,10 @@ def prizepicks_lines(players, here):
     cache.setdefault("fixtures", {"at": 0, "list": []})
     cache.setdefault("lines", {})            # fixtureId -> {"at": time, "props": [...]}
     cache.setdefault("markets", {"at": 0, "map": {}})
+    cache.setdefault("plnames", {})          # OddsPapi player id -> name (learned from live lines)
+    cache.setdefault("backfill", {"weeks": {}, "raw": {}})
     if not key:
-        return {}, "no key (add oddspapi_key.txt to turn on PrizePicks lines)", ""
+        return {}, "no key (add oddspapi_key.txt to turn on PrizePicks lines)", "", {}, []
 
     month = datetime.now().strftime("%Y-%m")
     used = cache["usage"].get(month, 0)
@@ -773,10 +805,15 @@ def prizepicks_lines(players, here):
                             if str(plid) == "0" or not leg.get("active", True):
                                 continue
                             props.append({"player": leg.get("playerName", ""), "market": info.get("name", ""),
-                                          "line": info.get("line")})
+                                          "line": info.get("line"), "pid": str(plid)})
+                            if leg.get("playerName"):
+                                cache["plnames"][str(plid)] = leg["playerName"]
                 if not props and prev.get("props"):
                     props = prev["props"]                # nothing new posted: keep what we had
                 cache["lines"][f["id"]] = {"at": now, "start": f["start"], "props": props, "stage": stage}
+
+        # Past weeks' lines from OddsPapi's history (spare requests only)
+        backfill_history(call, cache, schedule, lambda: used)
     except Exception as err:
         note = f"stopped early: {err}"
 
@@ -798,29 +835,185 @@ def prizepicks_lines(players, here):
         by_name[key_name(p["name"] or "")].append(p)
 
     found = defaultdict(list)          # several lines for one prop = goblin / standard / demon
+    starts = {}
     for fx in cache["lines"].values():
         for prop in fx["props"]:
-            raw = (prop["market"] or "").lower()
-            # Full-game lines say "(incl. overtime)". The others are 1st half / 1st quarter lines.
-            if "overtime" not in raw or "longest" in raw:   # skip 1st-half lines and "longest play" props
-                continue
-            mname = re.sub(r"^over\s*under\s*player\s*", "", raw)
-            mname = re.sub(r"\(.*?\)", "", mname).strip()
-            stat = next((s for pat, s in PP_STATS if re.search(pat, mname)), None)
+            stat = _market_stat(prop["market"])
             if not stat or prop["line"] is None:
                 continue
             for p in by_name.get(key_name(prop["player"]), []):
                 found[f"{p['id']}|{stat}"].append(float(prop["line"]))
+                starts[f"{p['id']}|{stat}"] = fx.get("start")
     out = {}
     for k, vals in found.items():
         vals = sorted(set(vals))
         out[k] = vals[len(vals) // 2]      # the middle one is the standard line
         if k.endswith("|Rush + Rec TDs") and out[k] == 0.5:
             out[k.replace("Rush + Rec TDs", "Anytime TD")] = 0.5
+            starts[k.replace("Rush + Rec TDs", "Anytime TD")] = starts.get(k)
+    # Backfilled past lines, matched to our players by name
+    backfilled = []
+    for fid, rows in cache["backfill"]["raw"].items():
+        for r in rows:
+            name = r.get("name") or cache["plnames"].get(r.get("pid", ""), "")
+            for p in by_name.get(key_name(name), []) if name else []:
+                backfilled.append((p["id"], r["stat"], r["start"], r["open"], r["close"]))
     used_now = cache["usage"].get(month, 0)
     newest = max([v.get("at", 0) for v in cache["lines"].values()] or [0])
     updated = datetime.fromtimestamp(newest).strftime("%b %d, %I:%M %p") if newest else ""
-    return out, note or f"{len(out)} lines · {used_now}/{MONTHLY_BUDGET} requests used this month", updated
+    return out, note or f"{len(out)} lines · {used_now}/{MONTHLY_BUDGET} requests used this month", updated, starts, backfilled
+
+# How many requests the regular line pulls need per day (so backfill never eats into them)
+def _daily_need():
+    return len(LINE_PULLS_AT_HOURS) * 16 / 7 + 24 / FIXTURES_EVERY_HOURS
+
+
+BACKFILL_WEEKS = 4            # how many recent finished weeks to fill in
+BACKFILL_PER_RUN = 6          # the history endpoint wants 5 seconds between calls
+
+
+def backfill_history(call, cache, schedule, used_now):
+    """Fill in PrizePicks lines for games already played, from OddsPapi's history.
+
+    Only spends requests the month can spare after the regular pulls, a few per
+    run, newest weeks first. Results go in cache["backfill"]["raw"][fixtureId].
+    """
+    if not schedule:
+        return
+    now = datetime.now(timezone.utc)
+    days_left = (datetime(now.year + (now.month == 12), now.month % 12 + 1, 1, tzinfo=timezone.utc) - now).days + 1
+    spare = lambda: MONTHLY_BUDGET - used_now() - int(_daily_need() * days_left + 0.999) - 5
+    bf = cache["backfill"]
+    # finished weeks: every game kicked off 6+ hours ago
+    by_week = defaultdict(list)
+    for wk, away, home, ko in schedule:
+        by_week[wk].append(datetime.strptime(ko, "%Y-%m-%dT%H:%MZ").replace(tzinfo=timezone.utc))
+    done_weeks = sorted([w for w, ks in by_week.items() if max(ks) < now - timedelta(hours=6)], reverse=True)[:BACKFILL_WEEKS]
+    calls = 0
+    for wk in done_weeks:
+        w = bf["weeks"].setdefault(str(wk), {"fixtures": None, "done": []})
+        if w["fixtures"] is None:
+            if spare() <= 0:
+                return
+            ks = by_week[wk]
+            fx = call("/fixtures", sportId=NFL_SPORT, tournamentId=NFL_TOURNAMENT,
+                      **{"from": (min(ks) - timedelta(hours=12)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                         "to": (max(ks) + timedelta(hours=12)).strftime("%Y-%m-%dT%H:%M:%SZ")})
+            items = fx if isinstance(fx, list) else fx.get("fixtures", fx.get("data", []))
+            w["fixtures"] = [{"id": f.get("fixtureId"), "start": f.get("startTime")} for f in items or [] if f.get("fixtureId")]
+            print(f"    backfill week {wk}: {len(w['fixtures'])} games")
+        for f in w["fixtures"]:
+            if f["id"] in w["done"]:
+                continue
+            if calls >= BACKFILL_PER_RUN or spare() <= 0:
+                return
+            if calls:
+                time.sleep(5.5)
+            calls += 1
+            try:
+                hist = call("/historical-odds", fixtureId=f["id"], bookmakers="prizepicks")
+                rows = _parse_history(hist, cache, f["start"])
+                bf["raw"][f["id"]] = rows
+                print(f"    backfill week {wk} game {f['id']}: {len(rows)} lines")
+            except Exception as err:
+                print(f"    backfill {f['id']} didn't work ({err})")
+                if "429" in str(err):
+                    return
+            w["done"].append(f["id"])
+
+
+def _parse_history(hist, cache, start):
+    """History for one game -> [{pid, name, stat, open, close, start}].
+
+    Each market is one line (e.g. 235.5 pass yards); a player's snapshots under it
+    say when PrizePicks had it up. Opening line = the first one posted;
+    closing line = the one still up at the end."""
+    pp = ((hist or {}).get("bookmakers") or {}).get("prizepicks") or {}
+    seen = defaultdict(list)       # (pid, stat) -> [(first time, last time, active at end, line)]
+    names = {}
+    for mid, market in (pp.get("markets") or {}).items():
+        info = cache["markets"]["map"].get(str(mid), {})
+        stat = _market_stat(info.get("name", ""))
+        if not stat or info.get("line") is None:
+            continue
+        for oid, outcome in (market.get("outcomes") or {}).items():
+            side = info.get("outcomes", {}).get(str(oid), "")
+            if side and not side.lower().startswith("over"):
+                continue
+            for plid, snaps in (outcome.get("players") or {}).items():
+                if str(plid) == "0":
+                    continue
+                snaps = snaps if isinstance(snaps, list) else [snaps]
+                snaps = [x for x in snaps if isinstance(x, dict)]
+                if not snaps:
+                    continue
+                for x in snaps:
+                    if x.get("playerName"):
+                        names[str(plid)] = x["playerName"]
+                times = sorted(str(x.get("createdAt", "")) for x in snaps)
+                last = max(snaps, key=lambda x: str(x.get("createdAt", "")))
+                seen[(str(plid), stat)].append((times[0], times[-1], last.get("active", True), float(info["line"])))
+    rows = []
+    for (pid, stat), lines in seen.items():
+        lines.sort()
+        first_t = lines[0][0]
+        opening = sorted(l for (t0, t1, a, l) in lines if t0[:13] <= first_t[:13]) or [lines[0][3]]
+        closing = sorted(l for (t0, t1, a, l) in lines if a) or sorted(l for (*_, l) in lines)
+        rows.append({"pid": pid, "name": names.get(pid, ""), "stat": stat, "start": start,
+                     "open": opening[len(opening) // 2], "close": closing[len(closing) // 2]})
+    return rows
+
+
+LINE_HISTORY_FILE = "line_history.json"
+
+
+def update_line_history(here, season, players, schedule, pp_lines, starts, backfilled):
+    """Every PrizePicks line by week: {"playerId|stat": {"13": [opening, latest]}}.
+
+    Kept between runs in line_history.json (the workflow caches it). If that file
+    is ever lost, it starts again from the copy the live site is showing."""
+    path = os.path.join(here, LINE_HISTORY_FILE)
+    try:
+        with open(path, encoding="utf-8") as f:
+            hist = json.load(f)
+    except Exception:
+        hist = None
+    if not hist or hist.get("season") != season:
+        hist = {"season": season, "lines": {}}
+        try:
+            req = urllib.request.Request(SITE_DATA_URL, headers={"User-Agent": "slip-builder"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                text = resp.read().decode("utf-8")
+            old = json.loads(text[text.index("{"):text.rstrip().rstrip(";").rindex("}") + 1])
+            if old.get("season") == season and old.get("ppHistory"):
+                hist["lines"] = old["ppHistory"]
+                print(f"  picked up {len(hist['lines'])} line histories from the live site")
+        except Exception as err:
+            print(f"  (starting a new line history: {err})")
+    lines = hist["lines"]
+    # backfilled past games (don't overwrite what we saw live)
+    for pid, stat, start, op, cl in backfilled:
+        if pid not in players:
+            continue
+        wk = _week_of(schedule, players[pid]["team"], start)
+        if wk is None:
+            continue
+        lines.setdefault(f"{pid}|{stat}", {}).setdefault(str(wk), [op, cl])
+    # this week's lines as we see them now
+    for pid_stat, line in pp_lines.items():
+        pid = pid_stat.split("|")[0]
+        if pid not in players or not starts.get(pid_stat):
+            continue
+        wk = _week_of(schedule, players[pid]["team"], starts[pid_stat])
+        if wk is None:
+            continue
+        cur = lines.setdefault(pid_stat, {}).get(str(wk))
+        lines[pid_stat][str(wk)] = [cur[0] if cur else line, line]
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(hist, f)
+    weeks = sorted({w for v in lines.values() for w in v}, key=int)
+    print(f"  line history: {len(lines)} props, weeks {', '.join(weeks) or 'none yet'}")
+    return lines
 
 
 def main():
@@ -1180,8 +1373,14 @@ def main():
 
     # ---------- 5c. PrizePicks lines (only if you added a key) ----------
     print("\n5) PrizePicks lines")
-    pp_lines, pp_note, pp_updated = prizepicks_lines(players, here)
+    schedule = season_schedule(season_games)
+    pp_lines, pp_note, pp_updated, pp_starts, pp_backfilled = prizepicks_lines(players, here, schedule)
     print(f"  {pp_note}")
+    try:
+        pp_history = update_line_history(here, season, players, schedule, pp_lines, pp_starts, pp_backfilled)
+    except Exception as err:
+        print(f"  line history didn't work ({err})")
+        pp_history = {}
 
     # ---------- 5d. The Hub: news headlines ----------
     print("\n6) Hub news")
@@ -1200,12 +1399,13 @@ def main():
         "defRanks": def_ranks,
         "nextGame": next_game,
         "weekGames": week_games,
-        "schedule": season_schedule(season_games),
+        "schedule": schedule,
         "teams": teams,   # record, last 5, streak, division + playoff race
         "featured": featured,
         "teamInjuries": team_injuries,
         "teamRz": team_rz,   # red-zone trips + TD rate, for offense and defense
         "ppLines": pp_lines,
+        "ppHistory": pp_history,   # PrizePicks line by week: {"id|stat": {"13": [opening, latest]}}
         "hub": hub,          # news headlines for the Hub page
         "ppNote": pp_note,
         "ppUpdated": pp_updated,

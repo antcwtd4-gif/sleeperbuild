@@ -48,6 +48,7 @@ jobs:
         with:
           path: |
             prizepicks_cache.json
+            line_history.json
             stats_*.csv
           key: sleeperbuild-cache-${{ github.run_id }}
           restore-keys: sleeperbuild-cache-
