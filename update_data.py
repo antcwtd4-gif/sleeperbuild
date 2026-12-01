@@ -10,6 +10,7 @@ week's games finish).
 """
 
 import csv
+import gzip
 import io
 import json
 import os
@@ -231,6 +232,88 @@ def download_csv(urls, tries=3):
                     break
                 time.sleep(10 * attempt)
     return None
+
+
+def red_zone_work(season, tries=3):
+    """Who gets the ball near the goal line, from nflverse play-by-play.
+
+    Returns (per_player, per_team):
+      per_player[(player_id, week)] = {"rz": red-zone carries+targets, "i5": carries
+          inside the 5, "gl": carries from the 1-2 (sneaks / tush push), "rzTd": TDs inside the 20}
+      per_team[team] = red-zone trips a game, TD rate on those trips, red-zone looks a game,
+          and what the team's DEFENSE allows (trips + TD rate)
+    """
+    url = f"{BASE}/pbp/play_by_play_{season}.csv.gz"
+    raw = None
+    for attempt in range(1, tries + 1):
+        try:
+            print(f"  downloading {url}" + (f" (try {attempt})" if attempt > 1 else ""))
+            req = urllib.request.Request(url, headers={"User-Agent": "slip-builder"})
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                raw = resp.read()
+            break
+        except Exception as err:
+            print(f"    didn't work ({err})")
+            if "404" in str(err) or attempt == tries:
+                return {}, {}
+            time.sleep(10 * attempt)
+
+    per = defaultdict(lambda: defaultdict(int))
+    trips = defaultdict(set)        # team -> {(game, drive)} that reached the 20
+    td_trips = defaultdict(set)     # team -> {(game, drive)} that ended in a TD inside the 20
+    allowed = defaultdict(set)      # defense -> trips it allowed
+    allowed_td = defaultdict(set)
+    looks = defaultdict(int)        # team -> red-zone carries + targets
+    games = defaultdict(set)        # team -> games played
+    def_games = defaultdict(set)
+
+    rows = csv.DictReader(io.TextIOWrapper(gzip.GzipFile(fileobj=io.BytesIO(raw)), encoding="utf-8"))
+    for r in rows:
+        if r.get("season_type", "REG") not in ("REG", "POST") or r.get("two_point_attempt") == "1":
+            continue
+        team, dteam = r.get("posteam") or "", r.get("defteam") or ""
+        yl = r.get("yardline_100")
+        if not team or yl in ("", "NA", None):
+            continue
+        yl, week, gid = num(yl), int(num(r.get("week"))), r.get("game_id")
+        drive = (gid, r.get("fixed_drive") or r.get("drive"))
+        games[team].add(gid)
+        def_games[dteam].add(gid)
+        rush = r.get("rush_attempt") == "1" and r.get("qb_kneel") != "1"
+        pas = r.get("pass_attempt") == "1" and r.get("sack") != "1"
+        rusher = r.get("rusher_player_id") if rush else ""
+        target = r.get("receiver_player_id") if pas else ""
+        if yl <= 20 and (rush or pas):
+            trips[team].add(drive)
+            allowed[dteam].add(drive)
+            for pid in (rusher, target):
+                if pid and pid != "NA":
+                    per[(pid, week)]["rz"] += 1
+                    looks[team] += 1
+            if rusher and rusher != "NA":
+                if yl <= 5:
+                    per[(rusher, week)]["i5"] += 1
+                if yl <= 2 and r.get("qb_scramble") != "1":
+                    per[(rusher, week)]["gl"] += 1
+        if yl <= 20 and r.get("touchdown") == "1" and r.get("td_team") == team:
+            td_trips[team].add(drive)
+            allowed_td[dteam].add(drive)
+            scorer = r.get("td_player_id")
+            if scorer and scorer != "NA":
+                per[(scorer, week)]["rzTd"] += 1
+
+    per_team = {}
+    for team, gs in games.items():
+        n, dn = max(len(gs), 1), max(len(def_games.get(team, ())), 1)
+        t, a = len(trips[team]), len(allowed[team])
+        per_team[team] = {
+            "trips": round(t / n, 1),
+            "tdPct": round(100 * len(td_trips[team]) / t) if t else 0,
+            "looks": round(looks[team] / n, 1),
+            "allowTrips": round(a / dn, 1),
+            "allowTdPct": round(100 * len(allowed_td[team]) / a) if a else 0,
+        }
+    return per, per_team
 
 
 def download_json(url, tries=3):
@@ -886,6 +969,17 @@ def main():
                 g["snap"] = v
     print(f"  snap % for {len({k[0] for k in snap_pct})} players")
 
+    # ---------- 5b2. Red zone / goal line work (play-by-play) ----------
+    print("\n4c) Red zone work")
+    rz, team_rz = red_zone_work(season)
+    for p in players.values():
+        if p.get("defense"):
+            continue
+        for g in p["games"]:
+            for k, v in rz.get((p["id"], g["week"]), {}).items():
+                g[k] = v
+    print(f"  red-zone touches for {len({k[0] for k in rz})} players, {len(team_rz)} teams")
+
     # ---------- 5c. PrizePicks lines (only if you added a key) ----------
     print("\n5) PrizePicks lines")
     pp_lines, pp_note, pp_updated = prizepicks_lines(players, here)
@@ -904,6 +998,7 @@ def main():
         "teams": teams,   # record, last 5, streak, division + playoff race
         "featured": featured,
         "teamInjuries": team_injuries,
+        "teamRz": team_rz,   # red-zone trips + TD rate, for offense and defense
         "ppLines": pp_lines,
         "ppNote": pp_note,
         "ppUpdated": pp_updated,

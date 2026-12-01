@@ -2887,7 +2887,8 @@
         const player = playerById(pid);
         const games = player.games.slice(0, 10);
         const hits = games.filter(x => (x["Rush + Rec TDs"] ?? x["Anytime TD"] ?? 0) > 0).length;
-        const prob = (hits + 1) / (games.length + 2);
+        const m = tdModel(player);
+        const prob = m ? m.prob : (hits + 1) / (games.length + 2);
         const p = byId(propId(pid, "Anytime TD"));
         const streakNote = trendsFor({ ...p, line: 0.5 }).find(t => /TD|Scored/.test(t.text));
         const scored = L && L.state !== "pre" ? liveStat(L.eventId, player.name, "Anytime TD") : null;
@@ -2959,7 +2960,7 @@
       <div class="gp-box" style="margin-top:14px">
         <h4>🏈 Anytime TD · most likely scorers</h4>
         ${tdHtml}
-        <div class="muted small" style="margin-top:8px">Odds are fair odds from his last 10 games. Books usually price TDs with extra juice, so look for a book price better than the fair number.</div>
+        <div class="muted small" style="margin-top:8px">Fair odds from his scoring, his red-zone work and this week's Vegas team total. Books usually price TDs with extra juice, so look for a book price better than the fair number.</div>
       </div>
       <div class="gp-box" style="margin-top:14px">
         <h4>📉📈 Big line moves</h4>
@@ -3121,6 +3122,15 @@
     box.classList.toggle("hidden", !opening);
     b.textContent = opening ? "Show fewer ↑" : `All player angles (${box.children.length} more) ↓`;
     if (selectedGame) { if (opening) openBreakdowns().add(selectedGame + "|angles"); else openBreakdowns().delete(selectedGame + "|angles"); }
+  });
+  document.addEventListener("click", e => {
+    const b = e.target.closest("[data-scorerstoggle]");
+    if (!b) return;
+    const box = b.parentElement.querySelector("[data-scorersmore]");
+    const opening = box.classList.contains("hidden");
+    box.classList.toggle("hidden", !opening);
+    b.textContent = opening ? "Show fewer ↑" : `More scorers (${box.children.length}) ↓`;
+    if (selectedGame) { if (opening) openBreakdowns().add(selectedGame + "|scorers"); else openBreakdowns().delete(selectedGame + "|scorers"); }
   });
   document.addEventListener("click", e => {
     const b = e.target.closest("[data-newsmore]");
@@ -5191,6 +5201,9 @@
         lean: ol.some(i => i.status === "Doubtful") ? 1 : 0 });
     }
 
+    // 4c. Red zone / goal line work (TD props, and RB rushing as context)
+    if (td || (ground && p.pos === "RB")) rzFactors(player, td, false).forEach(x => f.push(x));
+
     // 5. Past games vs this opponent (this season + last season)
     const vs = player.vs || [];
     if (opp) {
@@ -6464,6 +6477,110 @@
     return [revengeAngle(pl), birthdayAngle(pl), breakoutAngle(pl), scriptAngle(pl, stat), homeAwayAngle(pl, stat)].filter(Boolean);
   }
 
+  // =========================================================
+  // RED ZONE + TOUCHDOWN MODEL
+  // Play-by-play tells us who gets the ball inside the 20, inside the 5,
+  // and from the 1-2 (QB sneaks / tush push). A red-zone touch scores about
+  // 13% of the time, a carry inside the 5 about 40%. Blend that with how often
+  // he's actually scored, then scale for this week's Vegas team total and how
+  // stingy the other defense is in the red zone.
+  // =========================================================
+  const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const teamRz = t => (DATA.teamRz || {})[t] || null;
+  function rzLeague(key) { const v = Object.values(DATA.teamRz || {}).map(x => x[key]).filter(x => x != null); return v.length ? avgOf(v) : null; }
+  function rzRank(team, key) {                      // 1 = most
+    const all = Object.entries(DATA.teamRz || {}).sort((a, b) => b[1][key] - a[1][key]);
+    const i = all.findIndex(x => x[0] === team);
+    return i < 0 ? null : i + 1;
+  }
+  const tdOfGame = g => g["Rush + Rec TDs"] ?? g["Anytime TD"] ?? 0;
+  function rzProfile(pl, n = 10) {
+    const gs = pl.games.slice(0, n);
+    if (!gs.length || !pl.games.some(g => g.rz != null)) return null;
+    const sum = k => gs.reduce((t, g) => t + (g[k] || 0), 0);
+    const rz = sum("rz"), team = teamRz(pl.team);
+    const glAll = pl.games.reduce((t, g) => t + (g.gl || 0), 0);
+    return { n: gs.length, rz, i5: sum("i5"), gl: sum("gl"), glAll, rzTd: sum("rzTd"), perGame: rz / gs.length,
+      share: team && team.looks ? (rz / gs.length) / team.looks : null };
+  }
+  function teamImplied(team) {
+    const g = gameForTeam(team), o = g && g.odds;
+    if (!o || o.total == null || o.spread == null) return null;
+    return o.total / 2 + (g.home === team ? o.spread / 2 : -o.spread / 2);
+  }
+  function tdModel(pl) {
+    if (!pl || isDef(pl.pos)) return null;
+    const gs = pl.games.slice(0, 10), n = gs.length;
+    if (n < 3) return null;
+    const tds = gs.reduce((t, g) => t + tdOfGame(g), 0);
+    const hist = (tds + 0.3) / (n + 1);
+    const rp = rzProfile(pl);
+    let base = hist;
+    if (rp) {
+      const xRz = ((rp.rz - rp.i5) * 0.13 + rp.i5 * 0.40) / n;      // what his red-zone work "should" score
+      const outside = Math.max(0, tds - rp.rzTd) / n;                // long TDs from outside the 20
+      base = 0.5 * hist + 0.5 * (xRz + outside);
+    }
+    const r = teamInfo(pl.team), played = r ? r.w + r.l + r.t : 0;
+    const usual = played ? r.pf / played : null;
+    const implied = teamImplied(pl.team);
+    const envMult = implied && usual ? clampN(implied / usual, 0.7, 1.4) : 1;
+    const g = gameForTeam(pl.team);
+    const opp = g ? (g.home === pl.team ? g.away : g.home) : null;
+    const od = opp && teamRz(opp), avgAllow = rzLeague("allowTdPct");
+    const defMult = od && avgAllow ? clampN(1 + (od.allowTdPct / avgAllow - 1) * 0.5, 0.85, 1.15) : 1;
+    const lam = isOut(pl) ? 0 : base * envMult * defMult;
+    return { prob: 1 - Math.exp(-lam), lam, tds, n, rp, implied, usual, opp, od, avgAllow,
+      glRole: !!(rp && rp.glAll >= 2 && pl.pos !== "RB") };
+  }
+
+  // Red-zone reasons, in the same shape as the matchup factors
+  // withEnv: include the Vegas-total note (the matchup report already has its own)
+  function rzFactors(pl, forTD, withEnv) {
+    const m = tdModel(pl), f = [];
+    if (!m) return f;
+    const rp = m.rp, team = teamRz(pl.team);
+    if (rp) {
+      const sharePct = rp.share != null ? Math.round(rp.share * 100) : null;
+      const big = sharePct != null && sharePct >= (pl.pos === "RB" ? 28 : 18);
+      const tiny = rp.perGame < (pl.pos === "RB" ? 1 : 0.6);
+      f.push({ icon: "🎯", title: big ? "He's the red-zone guy" : tiny ? "Barely used in the red zone" : "Red-zone role",
+        text: `<b>${rp.perGame.toFixed(1)}</b> red-zone touches a game${sharePct != null ? ` (${sharePct}% of ${pl.team}'s)` : ""}, ${rp.rzTd} TD${rp.rzTd === 1 ? "" : "s"} inside the 20 in his last ${rp.n}.`,
+        lean: forTD ? (big ? 1 : tiny ? -1 : 0) : 0, weight: 1.2,
+        short: big ? "he gets the red-zone work" : tiny ? "he barely sees red-zone work" : "" });
+      if (rp.i5 >= 3) f.push({ icon: "🥅", title: pl.pos === "RB" ? "Goal-line back" : "Gets goal-line carries", text: `<b>${rp.i5}</b> carries inside the 5 in his last ${rp.n}. Those score about 40% of the time.`,
+        lean: forTD ? 1 : 0, weight: 1, short: `he's had ${rp.i5} carries inside the 5` });
+      if (m.glRole) f.push({ icon: pl.pos === "QB" ? "💪" : "🧱",
+        title: pl.pos === "QB" ? "Sneak / tush push role" : `Niche: a ${pl.pos} who runs it in`,
+        text: pl.pos === "QB"
+          ? `<b>${rp.glAll}</b> designed runs from the 1-2 yard line this season. When they're knocking on the door, he keeps it himself.`
+          : `<b>${rp.glAll}</b> carries from the 1-2 yard line this season. Rare for a ${pl.pos}: they use him on short-yardage pushes, so he has a TD path the books may not price in.`,
+        lean: forTD ? 1 : 0, weight: 1, short: pl.pos === "QB" ? "he's their goal-line sneak guy" : `he gets goal-line carries as a ${pl.pos}` });
+    }
+    if (team) {
+      const rk = rzRank(pl.team, "trips"), n = Object.keys(DATA.teamRz).length;
+      const good = rk <= 8, bad = rk > n - 8;
+      f.push({ icon: "🏟️", title: good ? `${pl.team} live in the red zone` : bad ? `${pl.team} rarely reach the red zone` : `${pl.team} red-zone trips`,
+        text: `<b>${team.trips}</b> trips inside the 20 a game (#${rk} of ${n}), TDs on <b>${team.tdPct}%</b> of them.`,
+        lean: forTD ? (good ? 1 : bad ? -1 : 0) : 0, weight: 0.8,
+        short: good ? `${pl.team} get to the red zone a lot` : bad ? `${pl.team} rarely get to the red zone` : "" });
+    }
+    if (m.od && m.avgAllow && forTD) {
+      const rk = rzRank(m.opp, "allowTdPct"), n = Object.keys(DATA.teamRz).length;
+      const soft = rk <= 8, stingy = rk > n - 8;
+      if (soft || stingy) f.push({ icon: "🛡️", title: soft ? `${m.opp} leak TDs in the red zone` : `${m.opp} tighten up in the red zone`,
+        text: `They allow TDs on <b>${m.od.allowTdPct}%</b> of red-zone trips (league avg ${Math.round(m.avgAllow)}%).`,
+        lean: soft ? 1 : -1, weight: 0.8, short: soft ? `${m.opp} give up red-zone TDs` : `${m.opp} are stingy in the red zone` });
+    }
+    if (withEnv && m.implied && m.usual) {
+      const d = m.implied - m.usual;
+      if (Math.abs(d) >= 3) f.push({ icon: d > 0 ? "🔥" : "🧊", title: d > 0 ? "More points than usual expected" : "Fewer points than usual expected",
+        text: `Vegas has ${pl.team} at about <b>${m.implied.toFixed(1)}</b> points, vs their ${m.usual.toFixed(1)} average.`,
+        lean: forTD ? (d > 0 ? 1 : -1) : 0, weight: 0.8 });
+    }
+    return f;
+  }
+
   // How likely is a blowout? Spread first, season point differential as a check.
   function blowoutRisk(g) {
     const o = g.odds || {};
@@ -6539,6 +6656,42 @@
     return `<span class="team-chip" style="background:${main};border-color:${accent};box-shadow:0 0 0 1px ${accent}55, 0 0 12px ${main}88">${t}</span>`;
   }
 
+
+  // Who's most likely to find the end zone in this game
+  function likelyScorersHtml(g) {
+    const lastWeek = Math.max(0, ...DATA.players.flatMap(p => p.games.slice(0, 1).map(x => x.week)));
+    const list = DATA.players
+      .filter(pl => (pl.team === g.away || pl.team === g.home) && !isDef(pl.pos) && !isOut(pl) && pl.games.length >= 3 && pl.games[0].week >= lastWeek - 2)
+      .map(pl => ({ pl, m: tdModel(pl) })).filter(x => x.m && x.m.prob > 0.05)
+      .sort((a, b) => b.m.prob - a.m.prob);
+    if (!list.length) return `<div class="muted small">Not enough games yet.</div>`;
+    const o = g.odds || {};
+    const teamTDs = t => { const imp = (o.total != null && o.spread != null) ? o.total / 2 + (t === g.home ? o.spread / 2 : -o.spread / 2) : null; return imp ? (imp / 7.4).toFixed(1) : null; };
+    const head = o.total != null ? `<div class="small" style="margin-bottom:8px">${o.total >= 48 ? "🔥 High-scoring setup" : o.total <= 40 ? "🧱 Low-scoring setup" : "⚖️ Normal scoring setup"} (total ${o.total}): roughly <b>${teamTDs(g.away)}</b> TDs for ${g.away} and <b>${teamTDs(g.home)}</b> for ${g.home}.</div>` : "";
+    const why = ({ pl, m }) => {
+      const bits = [], rp = m.rp;
+      if (rp && rp.i5 >= 2) bits.push(`${rp.i5} carries inside the 5`);
+      if (rp && rp.perGame >= 1) bits.push(`${rp.perGame.toFixed(1)} red-zone looks a game`);
+      if (m.glRole) bits.push(pl.pos === "QB" ? `💪 goal-line sneak guy (${rp.glAll} from the 1-2)` : `🧱 runs it in from the 1-2 (${rp.glAll} carries)`);
+      bits.push(`scored in ${pl.games.slice(0, 10).filter(x => tdOfGame(x) > 0).length} of last ${Math.min(10, pl.games.length)}`);
+      return bits.slice(0, 3).join(" · ");
+    };
+    const rowHtml = x => `
+      <div class="row" style="align-items:center">
+        <span><b>${x.pl.name}</b> <span class="muted small">${x.pl.team} ${x.pl.pos}</span><br><span class="small">${why(x)}</span></span>
+        <span style="text-align:right;white-space:nowrap"><b>${Math.round(x.m.prob * 100)}%</b> <span class="muted small">${fmtOdds(fairOdds(x.m.prob))}</span><br>
+          <button class="lean-add" data-add="${x.pl.id}|Anytime TD" data-side="Over" data-line="0.5">+ Slip</button></span>
+      </div>`;
+    const top = list.slice(0, 5), rest = list.slice(5, 12);
+    // Niche goal-line roles (QB sneaks, a TE who gets the push) even if they're not top 5
+    const niche = list.filter(x => x.m.glRole && !top.includes(x));
+    const open = openBreakdowns().has(g.id + "|scorers");
+    return `${head}${top.map(rowHtml).join("")}
+      ${niche.length ? `<div class="small" style="margin-top:8px">${niche.map(x => `${x.pl.pos === "QB" ? "💪" : "🧱"} <b>Niche:</b> ${x.pl.name} (${x.pl.team} ${x.pl.pos}) has ${x.m.rp.glAll} carries from the 1-2 this season${x.pl.pos === "QB" ? ", the sneak/tush-push guy" : `, a goal-line role most ${x.pl.pos}s don't have`}.`).join("<br>")}</div>` : ""}
+      ${rest.length ? `<div class="ang-more ${open ? "" : "hidden"}" data-scorersmore>${rest.map(rowHtml).join("")}</div>
+        <button class="news-more-btn" data-scorerstoggle>${open ? "Show fewer ↑" : `More scorers (${rest.length}) ↓`}</button>` : ""}
+      <div class="muted small" style="margin-top:6px">Chance he scores at least once: his scoring + red-zone and goal-line work, scaled to this week's Vegas team total and the defense's red-zone TD rate.</div>`;
+  }
   function matchupBreakdownHtml(g) {
     const A = teamInfo(g.away), H = teamInfo(g.home);
     const o = g.odds || {};
@@ -6558,6 +6711,7 @@
         ${A && A.ats ? row("Against spread", recTxt(A.ats), recTxt(H.ats)) : ""}
         ${A && A.ou ? row("Over / under", recTxt(A.ou), recTxt(H.ou)) : ""}
         ${row("Vegas expects", implied(g.away), implied(g.home))}
+        ${teamRz(g.away) && teamRz(g.home) ? row("Red-zone trips / game", teamRz(g.away).trips, teamRz(g.home).trips) + row("Red-zone TD %", teamRz(g.away).tdPct + "%", teamRz(g.home).tdPct + "%") + row("RZ TD % allowed", teamRz(g.away).allowTdPct + "%", teamRz(g.home).allowTdPct + "%") : ""}
       </div>` : `<div class="muted small">Records show up after the next data update.</div>`;
 
     const b = blowoutRisk(g);
@@ -6597,6 +6751,7 @@
         <button class="news-more-btn" data-anglemore>${open ? "Show fewer ↑" : `All player angles (${angles.length - 3} more) ↓`}</button>`; })() : ""}`
       : `<div class="muted small">No revenge games, birthdays or breakout signs for the key players this week.</div>`;
 
+    const scorersHtml = likelyScorersHtml(g);
     const take = bettorsTake(g);
     const open = openBreakdowns().has(g.id);
     return `
@@ -6609,6 +6764,7 @@
           <div class="small">${[raceText(g.away), raceText(g.home)].filter(Boolean).join(" ") || "Standings show up after the next data update."}</div></div>
         <div class="mb-sec"><div class="mb-h">📋 Tale of the tape</div>${tape}</div>
         <div class="mb-sec"><div class="mb-h">💥 Blowout potential</div>${meter}${env ? `<div class="small" style="margin-top:6px">${env}</div>` : ""}</div>
+        <div class="mb-sec"><div class="mb-h">🏈 Likely scorers</div>${scorersHtml}</div>
         <div class="mb-sec"><div class="mb-h">🎯 Player angles</div>${anglesHtml}</div>
         <div class="mb-sec"><div class="mb-h">📰 Latest news</div><div data-newsfor="game:${g.away},${g.home}">${newsSlotHtml("game:" + g.away + "," + g.home)}</div></div>
         <div class="mb-sec"><div class="mb-h">🩹 Key absences</div>${absences}</div>
@@ -6775,7 +6931,13 @@
     const leg = { id, side, line };
     const { hits, n } = legCounts(leg);
     const raw = n ? hits / n * 100 : 50;
-    const smooth = (hits + 2) / (n + 4) * 100;
+    let smooth = (hits + 2) / (n + 4) * 100;
+    // TD props: blend in the red-zone model (usage near the goal line + this week's team total)
+    const tp = byId(id);
+    if (tp && /TD/.test(tp.stat) && tp.stat !== "Pass TDs" && (line ?? tp.line) === 0.5) {
+      const m = tdModel(playerById(tp.playerId));
+      if (m) smooth = 0.5 * smooth + 0.5 * (side === "Over" ? m.prob : 1 - m.prob) * 100;
+    }
     let adj = 0;
     try {
       const a = analyzeLeg(leg);
