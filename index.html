@@ -631,6 +631,10 @@
       .grid > .prop .side-buttons { margin-top: 0; align-self: end; }
     }
     .c-banner:empty, .c-tags:empty { display: block; min-height: 0; }
+    /* Game player boards: cards use the full width, same size as the main page */
+    .gp-board { overflow: visible; background: transparent !important; border: none !important; padding-bottom: 0; }
+    .gp-board .grid { margin-inline: -36px; }                 /* board padding 14 + panel padding 22 */
+    @media (max-width: 700px) { .gp-board .grid { margin-inline: -30px; } }   /* 14 + 16 on phones */
     .news-slot:empty { display: none; }
     .news-slot { margin: 14px 0; }
     .news-item { display: block; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; color: var(--text); text-decoration: none; border-left: 3px solid #4ff3ff; }
@@ -2760,7 +2764,7 @@
             <div class="gpb-team">${teamChip(t)} ${teamName(t)}</div>
             ${offense.length ? `<div class="grid">${offense.map(p => card(p, false)).join("")}</div>` : ""}
             ${rushers.length ? `<div class="gpb-sub">💥 Pass rushers</div><div class="grid">${rushers.map(p => card(p, false)).join("")}</div>` : ""}
-            ${!offense.length && !rushers.length ? `<div class="muted small">No ${activeStat} props for this team.</div>` : ""}`;
+            ${!offense.length && !rushers.length ? `<div class="muted small">No ${activeStat === "All" ? "" : activeStat + " "}props for this team yet.</div>` : ""}`;
         }).join("")}
       </div>`;
   }
