@@ -4867,11 +4867,22 @@
     const t = (k, label) => `<label class="al-pref"><input type="checkbox" data-alertpref="${k}" ${alertPrefs[k] !== false ? "checked" : ""}> ${label}</label>`;
     const synced = load("alertsSynced", 0);
     return `<div class="alerts-card on"><div><b>🔔 Alerts are on</b>${!synced ? ` <span style="color:var(--yellow);font-size:12px">· not connected yet <button class="link-btn" data-alertson>retry</button></span>` : ""}<div class="al-prefs">${t("legs", "✅ Legs & slips")}${t("injuries", "🚫 Injuries")}${t("lines", "📉 Line moves")}</div>
-      <div class="muted small">Checked every 10–20 min during games. <button class="link-btn" data-alerttest>📨 Send me a test</button></div></div><button class="alerts-off-btn" data-alertsoff>Turn off</button></div>`;
+      <div class="muted small">Checked every 10–20 min during games. <button class="link-btn" data-alerttest>📨 Send me a test</button> · <button class="link-btn" data-alertlocal>🔔 Test on this phone</button></div></div><button class="alerts-off-btn" data-alertsoff>Turn off</button></div>`;
   }
   document.addEventListener("click", e => {
     if (e.target.closest("[data-alertson]")) turnOnAlerts();
     if (e.target.closest("[data-alertsoff]")) turnOffAlerts();
+    if (e.target.closest("[data-alertlocal]")) {
+      (async () => {
+        const perm = "Notification" in window ? Notification.permission : "unsupported";
+        if (perm !== "granted") return toast(`Notifications are <b>${perm}</b> for SleeperBuild. Turn them on in your phone's settings (Apps → SleeperBuild → Notifications).`, "info");
+        try {
+          const reg = await navigator.serviceWorker.ready;
+          await reg.showNotification("🔔 Test on this phone", { body: "If you see this, your phone shows SleeperBuild notifications.", icon: "icons/icon-192.png", tag: "local-test" });
+          toast("Sent one to this phone just now. Didn't see it? Check Settings → Apps → SleeperBuild → Notifications, and Do Not Disturb.", "info");
+        } catch (err) { toast("Couldn't show a notification here: " + esc(String(err.message || err)), "info"); }
+      })();
+    }
     if (e.target.closest("[data-alerttest]")) {
       alertPrefs.testAt = Date.now(); save("alertPrefs", alertPrefs);
       syncAlerts().then(ok => toast(ok ? "📨 <b>Test queued!</b><div class='small'>It arrives with the next update, usually within 10–30 minutes. You can close the app.</div>" : "Couldn't reach the alerts server. Try again in a minute.", "info"));
