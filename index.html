@@ -297,6 +297,18 @@
   
     /* ===== ADD-A-PROP FORM ===== */
     body.searching #hero { display: none; }
+    .search-drop { position: fixed; z-index: 60; max-height: 60vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 30px rgba(0,0,0,.5); padding: 4px; }
+    .search-drop.hidden { display: none; }
+    .sd-row { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 11px 12px; border: none; background: none; color: var(--text); text-align: left; border-radius: 10px; cursor: pointer; font-size: 15px; }
+    .sd-row:hover, .sd-row:active { background: var(--panel-2); }
+    .sd-tag { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: rgba(124,255,79,.15); color: var(--green); white-space: nowrap; }
+    .hub-sec { margin-top: 14px; }
+    .hub-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+    .hub-stat { cursor: pointer; min-width: 0; }
+    .hub-btns { display: flex; gap: 6px; flex: none; }
+    .hub-pick { display: flex; flex-direction: column; align-items: center; min-width: 62px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font-weight: 800; font-size: 13px; cursor: pointer; }
+    .hub-pick span { font-size: 11px; font-weight: 600; color: var(--muted); }
+    .hub-pick.on { border-color: var(--green); background: rgba(124,255,79,.15); color: var(--green); }
     .extra-list { display: grid; gap: 6px; margin-bottom: 14px; }
     .extra-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: var(--panel-2); border: 1px dashed var(--line); }
     .add-prop {
@@ -1518,7 +1530,8 @@
 
       <span class="logo-text">Sleeper<span>Build</span></span>
     </div>
-    <input id="search" class="search" placeholder="Search any player or team">
+    <input id="search" class="search" placeholder="Search any player or team" autocomplete="off">
+    <div id="searchDrop" class="search-drop hidden"></div>
     <button id="helpBtn" class="help-btn" title="How SleeperBuild works">?</button>
     <button id="mySlipsBtn" class="myslips-btn">🎯 My Slips <span id="mySlipsCount" class="ms-count"></span></button>
     <div id="dataBadge" class="demo-badge">NO DATA</div>
@@ -1559,6 +1572,7 @@
       <section id="detail" class="detail card hidden"></section>
 
       <!-- All the prop cards go here -->
+      <section id="playerHub" class="detail card hidden"></section>
       <section id="grid"></section>
     </main>
 
@@ -2108,25 +2122,140 @@
     badge.classList.add("data-badge");
   }
 
-  // Search finds players who aren't on the board yet; one tap adds them
-  function searchExtras() {
-    const q = document.getElementById("search").value.trim().toLowerCase();
+
+  // =========================================================
+  // SEARCH DROPDOWN + PLAYER HUB
+  // Type any name -> pick him from the list -> every prop line we have
+  // for him, plus every tracked slip he's in.
+  // =========================================================
+  const searchBox = document.getElementById("search");
+  const drop = document.getElementById("searchDrop");
+  const slipsWith = pid => tracked.filter(t => t.legs.some(l => l.id.split("|")[0] === pid));
+
+  function searchMatches(q) {
+    q = q.trim().toLowerCase();
     if (q.length < 2 || !DATA) return [];
-    const onBoard = new Set([...custom, ...(DATA.weekGames || []).flatMap(g => [g.away, g.home]).flatMap(t => DATA.featured[t] || [])]);
+    const words = q.split(/\s+/);
+    const score = p => {
+      const n = p.name.toLowerCase(), parts = n.split(" ");
+      if (n.startsWith(q)) return 0;                                  // "mike ev"
+      if (parts.some(w => w.startsWith(words[words.length - 1])) && words.every(w => n.includes(w))) return 1;   // "evans"
+      return 2;
+    };
     return DATA.players
-      .filter(p => !onBoard.has(p.id) && p.games.length && (p.name + " " + p.team).toLowerCase().includes(q))
-      .sort((a, b) => b.games.length - a.games.length)
-      .slice(0, 6);
+      .filter(p => p.games.length && words.every(w => (p.name + " " + p.team).toLowerCase().includes(w)))
+      .sort((a, b) => score(a) - score(b) || slipsWith(b.id).length - slipsWith(a.id).length || b.games.length - a.games.length)
+      .slice(0, 8);
   }
 
-  document.getElementById("grid").addEventListener("click", e => {
-    const b = e.target.closest("[data-addplayer]");
-    if (!b) return;
-    const pid = b.dataset.addplayer;
-    if (!custom.includes(pid)) custom.unshift(pid);
-    save("custom", custom);
-    renderAll();
-    toast(`➕ ${playerById(pid).name} added to Your players.`, "info");
+  function renderDrop() {
+    const list = searchMatches(searchBox.value);
+    if (!list.length || document.activeElement !== searchBox) { drop.classList.add("hidden"); return; }
+    const r = searchBox.getBoundingClientRect();
+    drop.style.left = r.left + "px";
+    drop.style.top = (r.bottom + 6) + "px";
+    drop.style.width = r.width + "px";
+    drop.innerHTML = list.map(p => {
+      const n = slipsWith(p.id).length;
+      return `<button class="sd-row" data-hub="${p.id}">
+        <span><b>${p.name}</b> <span class="muted small">${p.team} · ${p.pos}${p.injury ? ` · <span class="st-${shortStatus(p.injury)}">${shortStatus(p.injury)}</span>` : ""}</span></span>
+        ${n ? `<span class="sd-tag">🎯 ${n} slip${n > 1 ? "s" : ""}</span>` : ""}
+      </button>`;
+    }).join("");
+    drop.classList.remove("hidden");
+  }
+  searchBox.addEventListener("input", renderDrop);
+  searchBox.addEventListener("focus", renderDrop);
+  searchBox.addEventListener("keydown", e => {
+    if (e.key === "Enter") { const first = drop.querySelector("[data-hub]"); if (first) openHub(first.dataset.hub); }
+    if (e.key === "Escape") drop.classList.add("hidden");
+  });
+  document.addEventListener("click", e => { if (!e.target.closest("#searchDrop, #search")) drop.classList.add("hidden"); });
+  window.addEventListener("scroll", () => drop.classList.add("hidden"), { passive: true });
+  // pointerdown so the tap lands before the search box loses focus
+  drop.addEventListener("pointerdown", e => {
+    const b = e.target.closest("[data-hub]");
+    if (b) { e.preventDefault(); openHub(b.dataset.hub); }
+  });
+
+  let hubId = null;
+  function openHub(pid) {
+    hubId = pid;
+    drop.classList.add("hidden");
+    searchBox.value = "";
+    document.body.classList.remove("searching");
+    searchBox.blur();
+    renderGrid();
+    renderHub();
+    document.getElementById("playerHub").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // Which stats are worth showing: the ones he actually puts up
+  function hubStats(pl) {
+    return statsFor(pl.pos).filter(stat => {
+      if (stat === "Anytime TD" || stat === "Rush + Rec TDs") return pl.pos !== "QB" || pl.games.some(g => g["Rush + Rec TDs"] > 0);
+      return pl.games.slice(0, 10).some(g => (g[stat] || 0) > 0);
+    });
+  }
+
+  function renderHub() {
+    const box = document.getElementById("playerHub");
+    const pl = hubId && playerById(hubId);
+    if (!pl) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+    const nx = DATA.nextGame[pl.team];
+    const onBoard = custom.includes(pl.id) || (DATA.weekGames || []).some(g => [g.away, g.home].includes(pl.team) && (DATA.featured[pl.team] || []).includes(pl.id));
+    const inj = injuryOf(pl);
+
+    const rows = hubStats(pl).map(stat => {
+      const p = byId(propId(pl.id, stat));
+      const n = Math.min(p.logs.length, 10);
+      const over = hitRate(p, "Over", 10), under = hitRate(p, "Under", 10);
+      const leg = slip.find(l => l.id === p.id);
+      return `<div class="hub-row">
+        <div class="hub-stat" data-openprop="${p.id}"><b>${stat}</b>
+          <div class="muted small">Line <b>${p.line}</b>${p.pp != null ? " 🟣" : ""} · L5 avg ${stat.includes("TD") ? "–" : average(p.logs.slice(0, 5))} · L${n}: <span class="${over >= 60 ? "hit" : over <= 40 ? "miss" : ""}">${over}% over</span></div></div>
+        <div class="hub-btns">
+          <button class="hub-pick ${leg && leg.side === "Over" ? "on" : ""}" data-hubadd="${p.id}" data-side="Over">Over<span>${over}%</span></button>
+          <button class="hub-pick ${leg && leg.side === "Under" ? "on" : ""}" data-hubadd="${p.id}" data-side="Under">Under<span>${under}%</span></button>
+        </div>
+      </div>`;
+    }).join("");
+
+    const mySlips = slipsWith(pl.id).map(t => {
+      const s = slipLive(t);
+      const legs = t.legs.filter(l => l.id.split("|")[0] === pl.id);
+      const badge = s.won ? `<span class="ms-badge won">💰 Cashed</span>` : s.lost ? `<span class="ms-badge lost">❌ Lost</span>` : s.anyLive ? `<span class="ms-badge live">🔴 Live</span>` : `<span class="ms-badge">⏱️ Upcoming</span>`;
+      return `<div class="row"><span><b>${t.name}</b> ${badge}<br><span class="small">${legs.map(l => `${l.side} ${l.line} ${l.stat}`).join(" · ")}</span></span>
+        <span class="muted small">${t.legs.length} legs · ${t.payout}x</span></div>`;
+    }).join("");
+
+    box.innerHTML = `
+      <div class="gp-head">
+        <div><h2>${pl.name}</h2>
+          <div class="muted small">${teamName(pl.team)} · ${pl.pos}${nx ? ` · next: ${nx.home ? "vs" : "@"} ${nx.opp}, ${niceTime(nx.day, nx.time)}` : ""}${inj ? ` · <span class="st-${shortStatus(inj)}">${inj}</span>` : ""}</div></div>
+        <button class="close-btn" data-hubclose title="Close">✕</button>
+      </div>
+      <div class="hub-sec"><div class="mb-h">📋 Every prop for him</div>
+        ${rows || `<div class="muted small">No stats yet this season.</div>`}
+        <div class="muted small" style="margin-top:6px">Tap a stat for the full breakdown. Tap Over or Under to put it on your slip.</div>
+      </div>
+      <div class="hub-sec"><div class="mb-h">🎯 Your slips with ${pl.name.split(" ").slice(-1)[0]}</div>
+        ${mySlips || `<div class="muted small">He isn't in any tracked slips yet.</div>`}
+        ${mySlips ? `<button class="jump-btn" data-hubslips>Open My Slips</button>` : ""}
+      </div>
+      ${onBoard ? "" : `<button class="jump-btn" data-hubboard="${pl.id}">➕ Add him to my board</button>`}`;
+    box.classList.remove("hidden");
+  }
+
+  document.getElementById("playerHub").addEventListener("click", e => {
+    if (e.target.closest("[data-hubclose]")) { hubId = null; renderHub(); return; }
+    const add = e.target.closest("[data-hubadd]");
+    if (add) { addLeg(add.dataset.hubadd, add.dataset.side); renderHub(); return; }
+    if (e.target.closest("[data-hubslips]")) { openMySlips(); return; }
+    const bd = e.target.closest("[data-hubboard]");
+    if (bd) { if (!custom.includes(bd.dataset.hubboard)) custom.unshift(bd.dataset.hubboard); save("custom", custom); renderAll(); renderHub(); toast("➕ Added to Your players.", "info"); return; }
+    const st = e.target.closest("[data-openprop]");
+    if (st) { statChoice[hubId] = st.dataset.openprop.split("|")[1]; save("statChoice", statChoice); selectPlayer(st.dataset.openprop); }
   });
 
   // =========================================================
@@ -2237,13 +2366,6 @@
     if (!DATA) { grid.innerHTML = ""; return; }
 
     let html = "";
-
-    const extras = searchExtras();
-    if (extras.length) {
-      html += `<div class="section-title">Not on your board yet</div><div class="extra-list">${extras.map(p => `
-        <div class="extra-row"><span><b>${p.name}</b> <span class="muted small">${p.team} · ${p.pos}${p.injury ? " · " + p.injury : ""}</span></span>
-        <button class="lean-add" data-addplayer="${p.id}">+ Add</button></div>`).join("")}</div>`;
-    }
 
     const mine = custom.map(propFor).filter(p => p && matches(p));
     if (mine.length) {
