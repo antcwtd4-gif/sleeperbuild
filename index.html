@@ -892,12 +892,19 @@
       font-size: 13px;
       line-height: 1.6;
     }
-    .lh-strip { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 6px; margin-top: 6px; scrollbar-width: none; }
-    .lh-strip::-webkit-scrollbar { display: none; }
+    .lh-sec { margin-top: 18px; }
+    .lh-toggle { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; cursor: pointer;
+      padding: 12px 14px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); font-weight: 800; font-size: 14px; }
+    .lh-toggle:hover { border-color: var(--green); }
+    .lh-sum { font-weight: 500; color: var(--muted); }
+    .lh-sum b { color: var(--text); }
+    .lh-arrow { color: var(--muted); }
+    .lh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; margin-top: 10px; }
+    .move-why { margin-top: 8px; }
     .move-alert { display: block; width: 100%; margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; text-align: left; cursor: pointer; font-size: 14px; color: var(--text); background: rgba(177,140,255,.12); border: 1px solid #b18cff; }
     .move-alert.down { background: rgba(255,79,216,.1); border-color: #ff4fd8; }
     .move-alert span { float: right; color: var(--muted); font-size: 12px; margin-top: 2px; }
-    .lh-chip { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 62px; padding: 8px 10px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); font-size: 12px; }
+    .lh-chip { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 62px; padding: 8px 10px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); font-size: 12px; }
     .lh-chip b { font-size: 16px; }
     .lh-chip.now { border-color: var(--green); }
     .lh-chip.now.down { border-color: #ff4fd8; box-shadow: 0 0 12px rgba(255,79,216,.25); }
@@ -2325,6 +2332,29 @@
   }
 
   // Line-history section for the player panel
+  // The "why did the line move" box (opens in place under the alert)
+  function moveBoxHtml(p, move) {
+    const reasons = whatChanged(p);
+    const tail = move.dir === "down" ? "Under" : "Over";
+    const sat = move.weeksAt >= 2 ? `had been sitting at <b>${move.prev}</b> for ${move.weeksAt} straight weeks` : `was <b>${move.prev}</b> in week ${move.prevWeek}`;
+    return `
+      <div class="move-box big">
+        <div class="small">His ${p.stat} line ${sat}. This week it's <b>${move.now}</b> (${move.diff > 0 ? "+" : ""}${move.diff}, ${move.diff > 0 ? "+" : ""}${(move.pct * 100).toFixed(0)}%).${move.open != null && move.weekDiff ? ` It opened at ${move.open} this week and has moved ${move.weekDiff > 0 ? "up" : "down"} since.` : ""}</div>
+        <div class="sub-head" style="margin-top:10px">What's moving it?</div>
+        ${reasons.length ? reasons.map(r => `<div class="small" style="margin-top:5px">${r}</div>`).join("")
+          : `<div class="small" style="margin-top:5px">🤔 Nothing obvious: no injury, weather, workload, form or Vegas change we can see.</div>`}
+        <div class="move-lean">
+          ${reasons.length
+            ? `The book has a reason. Decide if the new line already prices it in, or overshoots it.`
+            : `<b>No clear reason, so be careful.</b> When a line moves this much with no news, the book may know something (a role change, an injury that isn't public yet). The safer play is usually the ${tail}.`}
+          <span class="muted">L5 avg ${average(p.logs.slice(0, 5))} vs new line ${move.now}.</span>
+          <button class="lean-add" data-add="${p.id}" data-side="${tail}" style="margin-left:6px">+ Slip ${tail}</button>
+        </div>
+      </div>`;
+  }
+  const lhOpen = new Set();          // which players' past-lines dropdowns are open
+  const moveOpen = new Set();        // which line-dip alerts are open
+
   function lineHistoryHtml(p) {
     const hist = pastLines(p.id);
     const thisWeek = p.next ? Number(p.next.week) : null;
@@ -2334,53 +2364,38 @@
     const move = lineMove(p);
     const nowLine = move ? move.now : p.pp ?? p.line;
 
-    // Week-by-week strip: oldest -> this week
-    const chips = [...weeks].reverse().slice(-4).map(wk => {
+    // One tile per week, newest first, in a grid that wraps (no long sideways row)
+    const tile = wk => {
       const L = hist[wk].close, a = actual(wk);
-      const res = a === null ? "" : a > L ? `<span class="lh-res hit">✅ ${a}</span>` : a < L ? `<span class="lh-res miss">❌ ${a}</span>` : `<span class="lh-res">push</span>`;
+      const res = a === null ? `<span class="lh-res muted">no game</span>` : a > L ? `<span class="lh-res hit">✅ ${a}</span>` : a < L ? `<span class="lh-res miss">❌ ${a}</span>` : `<span class="lh-res">push ${a}</span>`;
       return `<div class="lh-chip"><span class="muted">Wk ${wk}</span><b>${L}</b>${res}${hist[wk].open !== L ? `<span class="muted lh-open">opened ${hist[wk].open}</span>` : ""}</div>`;
-    }).join("");
-    const nowChip = thisWeek && nowLine != null ? `<div class="lh-chip now ${move && move.big ? (move.dir === "down" ? "down" : "up") : ""}"><span>Wk ${thisWeek}</span><b>${nowLine}</b>${move && move.diff ? `<span class="lh-res">${move.diff > 0 ? "▲ +" : "▼ "}${move.diff}</span>` : `<span class="lh-res muted">this week</span>`}${move && move.open != null && move.weekDiff ? `<span class="muted lh-open">opened ${move.open}</span>` : ""}</div>` : "";
+    };
+    const nowTile = thisWeek && nowLine != null ? `<div class="lh-chip now ${move && move.big ? move.dir : ""}"><span>Wk ${thisWeek} · now</span><b>${nowLine}</b>${move && move.diff ? `<span class="lh-res">${move.diff > 0 ? "▲ +" : "▼ "}${move.diff}</span>` : `<span class="lh-res muted">this week</span>`}${move && move.open != null && move.weekDiff ? `<span class="muted lh-open">opened ${move.open}</span>` : ""}</div>` : "";
 
-    let moveHtml = "";
-    if (move && move.big) {
-      const reasons = whatChanged(p);
-      const tail = move.dir === "down" ? "Under" : "Over";
-      const sat = move.weeksAt >= 2 ? `had been sitting at <b>${move.prev}</b> for ${move.weeksAt} straight weeks` : `was <b>${move.prev}</b> in week ${move.prevWeek}`;
-      moveHtml = `
-        <div class="move-box big">
-          <div class="move-title">${move.dir === "down" ? "📉 Line dip" : "📈 Line jump"}: <b>${move.prev} → ${move.now}</b> (${move.diff > 0 ? "+" : ""}${move.diff}, ${move.diff > 0 ? "+" : ""}${(move.pct * 100).toFixed(0)}%)</div>
-          <div class="small" style="margin-top:4px">His ${p.stat} line ${sat}. This week it's <b>${move.now}</b>.${move.open != null && move.weekDiff ? ` It opened at ${move.open} this week and has moved ${move.weekDiff > 0 ? "up" : "down"} since.` : ""}</div>
-          <div class="sub-head" style="margin-top:10px">What's moving it?</div>
-          ${reasons.length ? reasons.map(r => `<div class="small" style="margin-top:5px">${r}</div>`).join("")
-            : `<div class="small" style="margin-top:5px">🤔 Nothing obvious: no injury, weather, workload, form or Vegas change we can see.</div>`}
-          <div class="move-lean">
-            ${reasons.length
-              ? `The book has a reason. Decide if the new line already prices it in, or overshoots it.`
-              : `<b>No clear reason, so be careful.</b> When a line moves this much with no news, the book may know something (a role change, an injury that isn't public yet). The safer play is usually the ${tail}.`}
-            <span class="muted">L5 avg ${average(p.logs.slice(0, 5))} vs new line ${move.now}.</span>
-            <button class="lean-add" data-add="${p.id}" data-side="${tail}" style="margin-left:6px">+ Slip ${tail}</button>
-          </div>
-        </div>`;
-    } else if (move && move.weeksAt >= 2 && move.dir === "same") {
-      moveHtml = `<div class="small muted" style="margin-top:6px">📌 Steady: ${move.now} for ${move.weeksAt + 1} straight weeks. The book hasn't changed its mind about him.</div>`;
-    }
-
-    // How often he's cleared the lines he was given
     const graded = weeks.filter(w => actual(w) !== null);
     const overs = graded.filter(w => actual(w) > hist[w].close).length;
+    const rec = graded.length >= 2 ? ` · over in ${overs} of ${graded.length}` : "";
+    const summary = !weeks.length ? `No past lines yet. They fill in every week.`
+      : move && move.big ? `${move.dir === "down" ? "📉" : "📈"} <b>${move.prev} → ${move.now}</b> this week${move.weeksAt >= 2 ? ` after ${move.weeksAt} weeks at ${move.prev}` : ""}${rec}`
+      : move && move.dir === "same" && move.weeksAt >= 2 ? `📌 Steady at <b>${move.now}</b> for ${move.weeksAt + 1} weeks${rec}`
+      : `Last week <b>${hist[weeks[0]].close}</b>${nowLine != null ? `, now <b>${nowLine}</b>` : ""}${rec}`;
+    const open = lhOpen.has(p.id);
 
     return `
-      <h4 class="sub-head" id="lineHist">📊 Line history · ${p.stat}</h4>
-      ${chips || nowChip ? `<div class="lh-strip">${chips}${nowChip}</div>` : ""}
-      ${graded.length >= 2 ? `<div class="small" style="margin-top:6px">Went over his line in <b>${overs} of ${graded.length}</b> weeks we have lines for.</div>` : ""}
-      ${moveHtml}
-      ${!weeks.length ? `<div class="muted small" style="margin-top:6px">No past lines yet. PrizePicks lines get recorded every week, and past weeks fill in over the next few days.</div>` : ""}
-      <div class="add-past">
-        <span class="muted small">Add a past line:</span>
-        Wk <input type="number" id="pastWeek" min="1" max="22" placeholder="11">
-        Line <input type="number" id="pastLine" step="0.5" placeholder="31.5">
-        <button class="lean-add" data-past="${p.id}">Save</button>
+      <div class="lh-sec" id="lineHist">
+        <button class="lh-toggle" data-lhtoggle="${p.id}">
+          <span>📊 Line history · ${p.stat}<br><span class="small lh-sum">${summary}</span></span>
+          <span class="lh-arrow">${open ? "▲" : "▼"}</span>
+        </button>
+        <div class="lh-body ${open ? "" : "hidden"}">
+          ${weeks.length || nowTile ? `<div class="lh-grid">${nowTile}${weeks.map(tile).join("")}</div>` : ""}
+          <div class="add-past">
+            <span class="muted small">Add a past line:</span>
+            Wk <input type="number" id="pastWeek" min="1" max="22" placeholder="11">
+            Line <input type="number" id="pastLine" step="0.5" placeholder="31.5">
+            <button class="lean-add" data-past="${p.id}">Save</button>
+          </div>
+        </div>
       </div>`;
   }
 
@@ -2791,7 +2806,23 @@
   });
 
   document.getElementById("detail").addEventListener("click", e => {
-    if (e.target.closest("[data-jumplh]")) { const h = document.getElementById("lineHist"); if (h) h.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+    // open/close in place: no scrolling
+    const mw = e.target.closest("[data-movewhy]");
+    if (mw) {
+      const box = mw.nextElementSibling, opening = box.classList.contains("hidden");
+      box.classList.toggle("hidden", !opening);
+      mw.querySelector("span").textContent = opening ? "Hide ▲" : "Why? ▼";
+      if (opening) moveOpen.add(mw.dataset.movewhy); else moveOpen.delete(mw.dataset.movewhy);
+      return;
+    }
+    const lt = e.target.closest("[data-lhtoggle]");
+    if (lt) {
+      const body = lt.nextElementSibling, opening = body.classList.contains("hidden");
+      body.classList.toggle("hidden", !opening);
+      lt.querySelector(".lh-arrow").textContent = opening ? "▲" : "▼";
+      if (opening) lhOpen.add(lt.dataset.lhtoggle); else lhOpen.delete(lt.dataset.lhtoggle);
+      return;
+    }
     if (e.target.closest("[data-back]")) { goBack(); return; }
     if (e.target.dataset.past) {
       const wk = Number(document.getElementById("pastWeek").value);
@@ -5336,7 +5367,10 @@
 
       ${(() => {
         const m = lineMove(p);
-        return m && m.big ? `<button class="move-alert ${m.dir}" data-jumplh>${m.dir === "down" ? "📉 Line dip" : "📈 Line jump"}: <b>${m.prev} → ${m.now}</b>${m.weeksAt >= 2 ? ` after ${m.weeksAt} weeks at ${m.prev}` : ` since week ${m.prevWeek}`} <span>See why ↓</span></button>` : "";
+        if (!m || !m.big) return "";
+        const open = moveOpen.has(p.id);
+        return `<button class="move-alert ${m.dir}" data-movewhy="${p.id}">${m.dir === "down" ? "📉 Line dip" : "📈 Line jump"}: <b>${m.prev} → ${m.now}</b>${m.weeksAt >= 2 ? ` after ${m.weeksAt} weeks at ${m.prev}` : ` since week ${m.prevWeek}`} <span>${open ? "Hide ▲" : "Why? ▼"}</span></button>
+          <div class="move-why ${open ? "" : "hidden"}">${moveBoxHtml(p, m)}</div>`;
       })()}
       <div class="detail-body">
         <div>
@@ -5370,7 +5404,6 @@
       ${lineHistoryHtml(p)}
 
     `;
-    detail.querySelectorAll(".lh-strip").forEach(el => { el.scrollLeft = el.scrollWidth; });   // newest week in view
 
     detail.querySelectorAll("[data-add]").forEach(btn =>
       btn.addEventListener("click", () => addLeg(p.id, btn.dataset.side, !btn.classList.contains("lean-add"))));
