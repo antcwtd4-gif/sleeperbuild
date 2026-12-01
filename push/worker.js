@@ -1,0 +1,100 @@
+// SleeperBuild alerts server (a Cloudflare Worker).
+//
+// It only remembers two things for each phone that turned alerts on:
+//   - the phone's push address (so a notification can reach it)
+//   - the slips that phone is tracking (so the updater knows what to check)
+// The updater (notify.py, run by GitHub every 10-30 minutes) asks for that list
+// and sends the notifications. This server makes its own push keys the first
+// time it runs and keeps them in its storage.
+//
+// Open to the app:     GET /vapid (public key), POST /sync, POST /off
+// Updater only (AUTH): GET /devices, GET /keys, POST /drop
+
+const MAX_BODY = 60_000;              // one phone's slips, as text
+const KEEP_DAYS = 60;                 // a phone that stops syncing is forgotten after this
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const cors = {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    };
+    const json = (obj, status = 200) =>
+      new Response(JSON.stringify(obj), { status, headers: { ...cors, "Content-Type": "application/json" } });
+    if (req.method === "OPTIONS") return new Response(null, { headers: cors });
+
+    try {
+      // ---------- for the app ----------
+      if (url.pathname === "/vapid") return json({ publicKey: (await keys(env)).publicKey });
+
+      if (url.pathname === "/sync" && req.method === "POST") {
+        const text = await req.text();
+        if (text.length > MAX_BODY) return json({ error: "too big" }, 413);
+        const b = JSON.parse(text);
+        if (!validId(b.id) || !b.sub || !/^https:\/\//.test(b.sub.endpoint || "") || !b.sub.keys) return json({ error: "bad request" }, 400);
+        const record = {
+          sub: { endpoint: b.sub.endpoint, keys: { p256dh: String(b.sub.keys.p256dh || ""), auth: String(b.sub.keys.auth || "") } },
+          prefs: b.prefs || {},
+          slips: Array.isArray(b.slips) ? b.slips.slice(0, 40) : [],
+          tz: typeof b.tz === "string" ? b.tz.slice(0, 40) : "",
+          at: Date.now(),
+        };
+        await env.KV.put("dev:" + b.id, JSON.stringify(record), { expirationTtl: KEEP_DAYS * 86400 });
+        return json({ ok: true });
+      }
+
+      if (url.pathname === "/off" && req.method === "POST") {
+        const b = await req.json();
+        if (validId(b.id)) await env.KV.delete("dev:" + b.id);
+        return json({ ok: true });
+      }
+
+      // ---------- for the updater only ----------
+      if (!env.AUTH || req.headers.get("Authorization") !== "Bearer " + env.AUTH) return json({ error: "not allowed" }, 401);
+
+      if (url.pathname === "/keys") return json(await keys(env));
+
+      if (url.pathname === "/devices") {
+        const out = [];
+        let cursor;
+        do {
+          const page = await env.KV.list({ prefix: "dev:", cursor });
+          for (const k of page.keys) {
+            const v = await env.KV.get(k.name, "json");
+            if (v) out.push({ id: k.name.slice(4), ...v });
+          }
+          cursor = page.list_complete ? null : page.cursor;
+        } while (cursor);
+        return json({ devices: out });
+      }
+
+      if (url.pathname === "/drop" && req.method === "POST") {
+        const b = await req.json();
+        for (const id of (b.ids || []).filter(validId)) await env.KV.delete("dev:" + id);
+        return json({ ok: true });
+      }
+
+      return json({ error: "not found" }, 404);
+    } catch (err) {
+      return json({ error: String(err && err.message || err).slice(0, 200) }, 500);
+    }
+  },
+};
+
+const validId = id => typeof id === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(id);
+
+const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+// The push keys (VAPID): made once, then kept in storage
+async function keys(env) {
+  const saved = await env.KV.get("vapid", "json");
+  if (saved) return saved;
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const pub = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const jwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+  const k = { publicKey: b64url(pub), privateKey: jwk.d };
+  await env.KV.put("vapid", JSON.stringify(k));
+  return k;
+}

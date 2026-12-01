@@ -1320,6 +1320,13 @@
     .scan-raw { white-space: pre-wrap; font-size: 11px; max-height: 240px; overflow: auto; background: rgba(0,0,0,.3); padding: 8px; border-radius: 8px; }
     .st-back { color: var(--green); font-weight: 700; }
     .st-note { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+    .alerts-card { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin: 12px 0; padding: 12px 14px; border-radius: 14px; background: var(--panel-2); border: 1px solid var(--line); }
+    .alerts-card.on { border-color: rgba(124,255,79,.5); }
+    .alerts-on-btn, .alerts-off-btn { flex-shrink: 0; padding: 9px 14px; border-radius: 999px; font-weight: 800; cursor: pointer; border: 1px solid var(--green); }
+    .alerts-on-btn { background: var(--green); color: #0b0d12; }
+    .alerts-off-btn { background: transparent; color: var(--muted); border-color: var(--line); }
+    .al-prefs { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 4px; font-size: 13px; }
+    .al-pref { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
     .clv { font-size: 12px; margin: 6px 0 2px; color: var(--muted); }
     .clv.good { color: var(--green); }
     .clv.bad { color: #ffb4b4; }
@@ -1954,6 +1961,7 @@
   }
   function save(key, value) {
     try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+    if (key === "tracked" && typeof syncAlertsSoon === "function") try { syncAlertsSoon(); } catch {}
   }
 
   // =========================================================
@@ -4269,6 +4277,7 @@
           <div class="muted small">Live chance updates every 20 seconds while games are on.</div></div>
         <button class="new-slip-btn" data-newslip>➕ New slip</button>
       </div>
+      ${alertsCardHtml()}
       ${recordHtml()}
       ${tracked.length ? "" : `<div class="ms-empty">No slips tracked yet. Build one on the right, then tap <b>📌 Track this slip</b>. You can track as many as you want.</div>`}
       <div class="ms-list">
@@ -4783,6 +4792,82 @@
     const t = e.target.closest("[data-hubtab]");
     if (t) { hubTab = t.dataset.hubtab; save("hubTab", hubTab); renderNewsHub(); }
   });
+
+
+  // =========================================================
+  // PHONE ALERTS: real notifications, even with the app closed.
+  // The phone signs up with our small alerts server and sends it the slips
+  // you're tracking. The updater checks them every 10-30 minutes during
+  // games and pings you: legs hitting, slips cashing, injuries, line moves.
+  // =========================================================
+  const PUSH_URL = "__PUSH_URL__";
+  const alertsReady = /^https:\/\//.test(PUSH_URL);
+  let alertsOn = load("alertsOn", false);
+  let alertPrefs = load("alertPrefs", { legs: true, injuries: true, lines: true });
+  const deviceId = load("deviceId", null) || (() => { const id = "d" + Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join(""); save("deviceId", id); return id; })();
+  const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const b64ToBytes = s => { const p = (s + "===".slice((s.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/"); return Uint8Array.from(atob(p), c => c.charCodeAt(0)); };
+
+  async function syncAlerts() {
+    if (!alertsReady || !alertsOn || !pushSupported()) return;
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (!sub) { alertsOn = false; save("alertsOn", false); renderMySlips(); return; }
+      const slips = tracked.slice(0, 40).map(t => ({ id: t.id, name: t.name, payout: t.payout, entry: t.entry,
+        legs: t.legs.map(l => ({ id: l.id, name: l.name, team: l.team, stat: l.stat, line: l.line, side: l.side, week: l.week ?? null })) }));
+      await fetch(PUSH_URL + "/sync", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: deviceId, sub: sub.toJSON(), prefs: alertPrefs, slips, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
+    } catch {}
+  }
+  let syncTimer = null;
+  function syncAlertsSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(syncAlerts, 1500); }
+
+  async function turnOnAlerts() {
+    if (!pushSupported()) {
+      return toast(isIOS ? "📲 On iPhone, add SleeperBuild to your Home Screen first (Share → Add to Home Screen), then turn alerts on from the app." : "This browser can't do phone alerts. Try Chrome.", "info");
+    }
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") return toast("Alerts are blocked. Allow notifications for SleeperBuild in your phone settings, then try again.", "info");
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const { publicKey } = await (await fetch(PUSH_URL + "/vapid")).json();
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) });
+      alertsOn = true; save("alertsOn", true);
+      await syncAlerts();
+      reg.showNotification("🔔 Alerts are on", { body: "You'll get pinged when your legs hit, slips cash, or a player on your slip gets hurt.", icon: "icons/icon-192.png", tag: "alerts-on" });
+      toast("🔔 <b>Alerts on!</b><div class='small'>Works even with the app closed.</div>", "info");
+    } catch (err) {
+      toast("Couldn't turn alerts on. Check your connection and try again.", "info");
+    }
+    renderMySlips();
+  }
+  async function turnOffAlerts() {
+    alertsOn = false; save("alertsOn", false);
+    try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch {}
+    try { await fetch(PUSH_URL + "/off", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: deviceId }) }); } catch {}
+    renderMySlips();
+  }
+  function alertsCardHtml() {
+    if (!alertsReady) return "";
+    if (!alertsOn) return `<div class="alerts-card"><div><b>🔔 Phone alerts</b><div class="muted small">Get pinged when your legs hit, slips cash, a player on your slip gets ruled out, or his line moves. Works with the app closed.</div></div>
+      <button class="alerts-on-btn" data-alertson>Turn on</button></div>`;
+    const t = (k, label) => `<label class="al-pref"><input type="checkbox" data-alertpref="${k}" ${alertPrefs[k] !== false ? "checked" : ""}> ${label}</label>`;
+    return `<div class="alerts-card on"><div><b>🔔 Alerts are on</b><div class="al-prefs">${t("legs", "✅ Legs & slips")}${t("injuries", "🚫 Injuries")}${t("lines", "📉 Line moves")}</div>
+      <div class="muted small">Checked every 10–20 min during games.</div></div><button class="alerts-off-btn" data-alertsoff>Turn off</button></div>`;
+  }
+  document.addEventListener("click", e => {
+    if (e.target.closest("[data-alertson]")) turnOnAlerts();
+    if (e.target.closest("[data-alertsoff]")) turnOffAlerts();
+  });
+  document.addEventListener("change", e => {
+    const c = e.target.closest("[data-alertpref]");
+    if (!c) return;
+    alertPrefs[c.dataset.alertpref] = c.checked; save("alertPrefs", alertPrefs); syncAlertsSoon();
+  });
+  // tapping a notification while the app is open
+  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => { if (e.data && e.data.open === "myslips") openMySlips(); });
 
   function openMySlips() {
     const box = document.getElementById("mySlipsPanel");
@@ -8188,6 +8273,8 @@
   renderAll();
   renderSlip();
   window.__appReady = true;          // started fine: the safety net stands down
+  syncAlertsSoon();                  // keep the alerts server up to date with your slips
+  if (location.hash === "#myslips") { history.replaceState(null, "", location.pathname + location.search); openMySlips(); }
   readSharedSlip();                  // opened from a friend's slip link?
   fillMissingWeather();              // backup forecast for any game the data file missed
 </script>

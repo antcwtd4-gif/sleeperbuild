@@ -29,3 +29,30 @@ self.addEventListener("fetch", e => {
       .catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match("index.html")))
   );
 });
+
+// ---------- Phone alerts ----------
+// The alerts server sends a short message; show it as a notification.
+self.addEventListener("push", e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : "" }; }
+  e.waitUntil(self.registration.showNotification(d.title || "SleeperBuild", {
+    body: d.body || "",
+    icon: "icons/icon-192.png",
+    badge: "icons/icon-192.png",
+    tag: d.tag || undefined,
+    renotify: !!d.tag,
+    data: { url: d.url || "./#myslips" },
+  }));
+});
+
+// Tapping a notification opens the app on My Slips
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || "./#myslips", self.registration.scope).href;
+  e.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
+    for (const c of list) {
+      if (c.url.startsWith(self.registration.scope)) { c.postMessage({ open: "myslips" }); return c.focus(); }
+    }
+    return clients.openWindow(url);
+  }));
+});
