@@ -668,7 +668,8 @@ FIXTURES_EVERY_HOURS = 48                  # the schedule (8 days ahead) rarely 
 # hours before kickoff (the closing line). 2 pulls x ~16 games a week + a schedule
 # check every 2 days = ~150 a month. The rest of the 250 fills in past weeks'
 # lines from OddsPapi's history (see backfill_history).
-LINE_PULLS_AT_HOURS = [60, 5]
+LINE_PULLS_AT_HOURS = [60, 24, 5]
+MID_PULL = 24        # the day-before check only runs once past weeks are filled in
 PP_STATS = [                               # PrizePicks market name -> our stat
     (r"rush(ing)?\s*\+\s*rec(eiving)?\s*(yards|yds)|rush\s*\+\s*rec\s*yds", "Rush + Rec Yds"),
     (r"pass(ing)?\s*(touchdowns|tds?)|^td\s*passes", "Pass TDs"),
@@ -789,7 +790,9 @@ def prizepicks_lines(players, here, schedule=None):
             hours_away = (ks - now) / 3600
             prev = cache["lines"].get(f["id"], {})
             # Which pull is due: the smallest checkpoint we've reached and haven't done yet
-            due = [h for h in LINE_PULLS_AT_HOURS if hours_away <= h]
+            mid_ok = cache["backfill"].get("done") and _month_spare(used) > 0
+            pulls = [h for h in LINE_PULLS_AT_HOURS if h != MID_PULL or mid_ok]
+            due = [h for h in pulls if hours_away <= h]
             stage = min(due) if due else None
             if 0 < hours_away and stage is not None and stage < prev.get("stage", 10**6):
                 odds = call("/odds", fixtureId=f["id"], bookmakers="prizepicks")
@@ -868,11 +871,18 @@ def prizepicks_lines(players, here, schedule=None):
     return out, note or f"{len(out)} lines · {used_now}/{MONTHLY_BUDGET} requests used this month", updated, starts, backfilled
 
 # How many requests the regular line pulls need per day (so backfill never eats into them)
-def _daily_need():
-    return len(LINE_PULLS_AT_HOURS) * 16 / 7 + 24 / FIXTURES_EVERY_HOURS
+def _daily_need(pulls=None):
+    return (pulls or len(LINE_PULLS_AT_HOURS) - 1) * 16 / 7 + 24 / FIXTURES_EVERY_HOURS
 
 
-BACKFILL_WEEKS = 4            # how many recent finished weeks to fill in
+def _month_spare(used):
+    """Requests left this month after the must-have pulls (opening + closing lines)."""
+    now = datetime.now(timezone.utc)
+    days_left = (datetime(now.year + (now.month == 12), now.month % 12 + 1, 1, tzinfo=timezone.utc) - now).days + 1
+    return MONTHLY_BUDGET - used - int(_daily_need() * days_left + 0.999) - 5
+
+
+BACKFILL_WEEKS = 3            # how many recent finished weeks to fill in (fits the monthly budget)
 BACKFILL_PER_RUN = 6          # the history endpoint wants 5 seconds between calls
 
 
@@ -885,14 +895,15 @@ def backfill_history(call, cache, schedule, used_now):
     if not schedule:
         return
     now = datetime.now(timezone.utc)
-    days_left = (datetime(now.year + (now.month == 12), now.month % 12 + 1, 1, tzinfo=timezone.utc) - now).days + 1
-    spare = lambda: MONTHLY_BUDGET - used_now() - int(_daily_need() * days_left + 0.999) - 5
+    spare = lambda: _month_spare(used_now())
     bf = cache["backfill"]
     # finished weeks: every game kicked off 6+ hours ago
     by_week = defaultdict(list)
     for wk, away, home, ko in schedule:
         by_week[wk].append(datetime.strptime(ko, "%Y-%m-%dT%H:%MZ").replace(tzinfo=timezone.utc))
-    done_weeks = sorted([w for w, ks in by_week.items() if max(ks) < now - timedelta(hours=6)], reverse=True)[:BACKFILL_WEEKS]
+    upcoming = min([w for w, ks in by_week.items() if max(ks) > now] or [99])
+    before = bf.setdefault("before", upcoming)        # weeks from here on are recorded live
+    done_weeks = sorted([w for w, ks in by_week.items() if max(ks) < now - timedelta(hours=6) and w < before], reverse=True)[:BACKFILL_WEEKS]
     calls = 0
     for wk in done_weeks:
         w = bf["weeks"].setdefault(str(wk), {"fixtures": None, "done": []})
@@ -929,6 +940,11 @@ def backfill_history(call, cache, schedule, used_now):
                 if "404" not in str(err):
                     continue                  # a hiccup: try this game again next run
             w["done"].append(f["id"])
+    if all(bf["weeks"].get(str(wk), {}).get("fixtures") is not None and
+           len(bf["weeks"][str(wk)]["done"]) >= len(bf["weeks"][str(wk)]["fixtures"]) for wk in done_weeks):
+        if not bf.get("done"):
+            print("    backfill finished: turning on the day-before line check")
+        bf["done"] = True
 
 
 def _parse_history(hist, cache, start):

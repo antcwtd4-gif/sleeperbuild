@@ -911,6 +911,9 @@
     .lh-chip.now.up { border-color: var(--green); box-shadow: 0 0 12px rgba(124,255,79,.25); }
     .lh-res { font-size: 11px; font-weight: 700; }
     .lh-open { font-size: 10px; }
+    .wk-move { font-size: 12px; font-weight: 800; margin-top: 4px; }
+    .wk-move.down, .move-tag.wk-down { color: #ff4fd8; }
+    .wk-move.up, .move-tag.wk-up { color: var(--green); }
     .move-tag { margin-top: 6px; font-size: 12px; font-weight: 700; color: #b18cff; }
     .add-past { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
     .add-past input {
@@ -2253,6 +2256,18 @@
     return from ? Math.abs(diff / from) >= 0.15 : false;
   }
 
+  // This week's line: where it opened vs where it is now (bumps and drops)
+  function weekMove(p) {
+    if (!p || !p.next) return null;
+    const h = ((DATA.ppHistory || {})[p.id] || {})[Number(p.next.week)];
+    const now = p.pp;
+    if (!h || now == null || h[0] == null) return null;
+    const diff = +(now - h[0]).toFixed(1);
+    if (!diff) return null;
+    return { open: h[0], now, diff, dir: diff < 0 ? "down" : "up", big: bigMove(p.stat, h[0], diff) || (/Yds/.test(p.stat) && Math.abs(diff) >= 3) };
+  }
+  const weekMoveText = w => `${w.dir === "down" ? "📉 Dropped" : "📈 Bumped"} ${w.open} → ${w.now} (${w.diff > 0 ? "▲+" : "▼"}${Math.abs(w.diff)}) since it opened`;
+
   // This week's line vs where it's been sitting the last few weeks
   function lineMove(p) {
     if (!p || !p.next) return null;
@@ -2635,7 +2650,9 @@
         </div>
         <div class="c-tags">${(() => {
           const m = lineMove(p);
-          return m && m.big ? `<div class="move-tag">${m.dir === "down" ? "📉 Line dip" : "📈 Line jump"} ${m.prev} → ${m.now}${m.weeksAt >= 2 ? ` (was ${m.prev} for ${m.weeksAt} wks)` : ""}</div>` : "";
+          if (m && m.big) return `<div class="move-tag">${m.dir === "down" ? "📉 Line dip" : "📈 Line jump"} ${m.prev} → ${m.now}${m.weeksAt >= 2 ? ` (was ${m.prev} for ${m.weeksAt} wks)` : ""}</div>`;
+          const w = weekMove(p);
+          return w ? `<div class="move-tag wk-${w.dir}">${w.dir === "down" ? "📉" : "📈"} ${w.diff > 0 ? "Bumped" : "Dropped"} ${w.open} → ${w.now} since open</div>` : "";
         })()}${(() => {
           const hot = trendsFor(p).filter(t => t.hot);
           return hot.length ? `<div class="hot-tag" title="${hot.map(t => t.text).join(" · ")}">${hot[0].icon} ${hot[0].text}</div>` : "";
@@ -3129,6 +3146,8 @@
   }
 
   document.getElementById("gamePanel").addEventListener("click", e => {
+    const op = e.target.closest("[data-openprop]");
+    if (op && !e.target.closest("[data-add]")) { selectPlayer(op.dataset.openprop); return; }
     if (e.target.dataset.closeGame !== undefined || e.target.closest("[data-back]")) {
       goBack();
       return;
@@ -5354,6 +5373,7 @@
           <input class="value line-input" id="lineValue" type="number" step="0.5" min="0" value="${p.line}" title="Type the line from your app, like 55.5">
           <div class="stat"><span>${p.stat}</span> · <span id="lineTag">${p.yourLine ? "your line" : p.pp != null ? "PrizePicks line" : p.stat === "Sacks" || p.stat === "Anytime TD" ? "standard line" : "L5 avg"}</span></div>
           ${p.yourLine && p.pp != null && p.pp !== p.line ? `<button class="pp-use" data-usepp="${p.pp}">Use PrizePicks ${p.pp}</button>` : ""}
+          ${(() => { const w = weekMove(p); return w ? `<div class="wk-move ${w.dir}">Opened ${w.open} · ${w.diff > 0 ? "▲ +" : "▼ "}${Math.abs(w.diff)}</div>` : ""; })()}
           <div class="adjust">
             <button data-step="-0.5" title="Line down">−</button>
             <button data-step="0.5" title="Line up">+</button>
@@ -7123,13 +7143,15 @@
     // Big line moves for this game (dips and jumps vs recent weeks)
     const lm = Object.keys(DATA.ppHistory || {})
       .filter(id => { const pl = playerById(id.split("|")[0]); return pl && [g.away, g.home].includes(pl.team) && !/TD|Sacks/.test(id); })
-      .map(id => byId(id)).filter(Boolean).map(p => ({ p, m: lineMove(p) })).filter(x => x.m && x.m.big)
-      .sort((a, b) => Math.abs(b.m.pct) - Math.abs(a.m.pct)).slice(0, 5);
-    const lineMovesHtml = lm.length ? lm.map(({ p, m }) => {
+      .map(id => byId(id)).filter(Boolean).map(p => ({ p, m: lineMove(p), w: weekMove(p) })).filter(x => (x.m && x.m.big) || (x.w && x.w.big))
+      .sort((a, b) => (b.m && b.m.big ? Math.abs(b.m.pct) : 0) - (a.m && a.m.big ? Math.abs(a.m.pct) : 0)).slice(0, 6);
+    const lineMovesHtml = lm.length ? lm.map(({ p, m, w }) => {
       const why = whatChanged(p);
-      return `<div class="ang ${m.dir === "down" ? "down" : "up"}" data-openprop="${p.id}" style="cursor:pointer">
-        <div><b>${m.dir === "down" ? "📉" : "📈"} ${p.name}</b> <span class="muted small">${p.stat}: ${m.prev} → <b>${m.now}</b>${m.weeksAt >= 2 ? ` (was ${m.prev} for ${m.weeksAt} weeks)` : ""}</span></div>
-        <div class="small">${why.length ? stripTags(why[0]) : "No obvious reason. The book may know something."}</div>
+      const wk = m && m.big;
+      const dir = wk ? m.dir : w.dir;
+      return `<div class="ang ${dir === "down" ? "down" : "up"}" data-openprop="${p.id}" style="cursor:pointer">
+        <div><b>${dir === "down" ? "📉" : "📈"} ${p.name}</b> <span class="muted small">${p.stat}: ${wk ? `${m.prev} → <b>${m.now}</b>${m.weeksAt >= 2 ? ` (was ${m.prev} for ${m.weeksAt} weeks)` : " vs last week"}` : `opened ${w.open} → <b>${w.now}</b> this week`}</span></div>
+        <div class="small">${wk && w ? `${weekMoveText(w)}. ` : ""}${why.length ? stripTags(why[0]) : "No obvious reason. The book may know something."}</div>
       </div>`; }).join("") : `<div class="muted small">No big line moves in this game${Object.keys(DATA.ppHistory || {}).length ? "" : " yet. Past lines fill in over the next few days"}.</div>`;
     const take = bettorsTake(g);
     const open = openBreakdowns().has(g.id);
@@ -7288,6 +7310,11 @@
     if (prac && prac.status === "Limited") add(-1, "🟡", `<b>Limited in practice</b> ${practiceText(prac).replace(/^🟡 Limited practice\s*/, "")}.`, 0.6, "he was limited in practice");
     if (prac && prac.status === "Full" && p.injury) add(1, "✅", `<b>Full practice</b> despite the injury tag. Good sign he plays.`, 0.6, "he was a full go at practice");
     if (/questionable/i.test(p.injury)) add(-1, "🩹", `<b>Injury tag:</b> ${p.injury}. Check inactives about 90 minutes before kickoff.`, 1.5, `he's listed ${p.injury}`);
+
+    // 4a. Line moved during this week (opening line -> now): books reacting to bets or news
+    const wm = weekMove(p);
+    if (wm && wm.big && leg.line == null) add((wm.dir === "up" ? -1 : 1) * sign, wm.dir === "up" ? "📈" : "📉",
+      `<b>${wm.dir === "down" ? "Dropped" : "Bumped"} since it opened:</b> ${wm.open} → ${wm.now}. Lines move mid-week when money or news comes in.`, 0.5, `the line ${wm.dir === "down" ? "dropped" : "rose"} ${wm.open} → ${wm.now} this week`);
 
     // 4. Line moved since last week (only when we saw both lines)
     const mv = lineMove(p);
