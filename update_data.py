@@ -131,6 +131,50 @@ def team_standings(season_games):
     return out
 
 
+# Old team codes -> today's codes (for draft teams and old games)
+TEAM_FIX = {"OAK": "LV", "SD": "LAC", "STL": "LA", "LAR": "LA", "WSH": "WAS", "JAC": "JAX", "ARZ": "ARI",
+            "BLT": "BAL", "CLV": "CLE", "HST": "HOU", "SL": "LA"}
+fix_team = lambda t: TEAM_FIX.get(t or "", t or "")
+
+
+def final_games(games):
+    """Only games with a final score."""
+    return [g for g in games if g.get("home_score") not in ("", "NA", None)]
+
+
+def betting_records(season_games):
+    """Against the spread (ATS) and over/under records for every team.
+
+    nflverse spread_line: + means the HOME team was favored by that much.
+    """
+    rec = defaultdict(lambda: {"ats": [0, 0, 0], "ou": [0, 0, 0]})
+    for g in final_games(season_games):
+        if (g.get("game_type") or "REG") != "REG":
+            continue
+        try:
+            hs, as_ = float(g["home_score"]), float(g["away_score"])
+            spread, total = float(g.get("spread_line")), float(g.get("total_line"))
+        except (TypeError, ValueError):
+            continue
+        home, away = g.get("home_team"), g.get("away_team")
+        cover = (hs - as_) - spread            # > 0: home covered
+        for team, sign in ((home, 1), (away, -1)):
+            c = cover * sign
+            rec[team]["ats"][0 if c > 0 else 1 if c < 0 else 2] += 1
+            pts = hs + as_
+            rec[team]["ou"][0 if pts > total else 1 if pts < total else 2] += 1
+    return rec
+
+
+def last_meetings(games, a, b, how_many=3):
+    """The most recent finished games between two teams, any season."""
+    met = [g for g in final_games(games) if {g.get("home_team"), g.get("away_team")} == {a, b}]
+    met.sort(key=lambda g: g.get("gameday", ""), reverse=True)
+    return [{"season": int(num(g.get("season"))), "week": g.get("week"), "home": g.get("home_team"),
+             "away": g.get("away_team"), "homeScore": int(num(g.get("home_score"))),
+             "awayScore": int(num(g.get("away_score")))} for g in met[:how_many]]
+
+
 def current_season():
     today = date.today()
     # NFL seasons run Sept -> Feb, so January/February belong to last year's season
@@ -596,7 +640,28 @@ def main():
     print(f"  {len(week_games)} games this week")
 
     teams = team_standings(season_games)
+    for team, r in betting_records(season_games).items():
+        if team in teams:
+            teams[team].update(r)
     print(f"  standings for {len(teams)} teams")
+
+    # Final margin of every game, so the site can split a player's games
+    # into "his team was losing" vs "his team was winning" (game script)
+    margin = {}
+    for g in final_games(season_games):
+        hs, as_ = int(num(g.get("home_score"))), int(num(g.get("away_score")))
+        margin[(g.get("home_team"), int(num(g.get("week"))))] = hs - as_
+        margin[(g.get("away_team"), int(num(g.get("week"))))] = as_ - hs
+    for p in players.values():
+        for g in p["games"]:
+            m = margin.get((p["team"], g["week"]))
+            if m is None:                       # traded: look it up by opponent instead
+                m = next((-v for (t, w), v in margin.items() if t == g["opp"] and w == g["week"]), None)
+            if m is not None:
+                g["margin"] = m
+
+    for g in week_games:
+        g["h2h"] = last_meetings(games, g["away"], g["home"])
 
     print("\n   Weather forecasts")
     for g in week_games:
@@ -703,6 +768,50 @@ def main():
         games.sort(key=lambda g: (g["season"], g["week"]), reverse=True)
         players[pid]["vs"] = games[:6]
     print(f"  {len(vs_rows)} players have played their next opponent before")
+
+    # ---------- 5b2. Old teams (revenge games) ----------
+    old_teams = defaultdict(set)
+    for r in (prev_rows or []) + rows:
+        p = players.get(r.get("player_id"))
+        t = fix_team(r.get("team") or r.get("recent_team"))
+        if p and t and t != p["team"]:
+            old_teams[p["id"]].add(t)
+
+    # ---------- 5b3. Birthdays, draft team, snap counts ----------
+    print("\n4b) Player bios + snap counts")
+    bio = download_csv([f"{BASE}/players/players.csv"]) or []
+    pfr_to_id = {}
+    for r in bio:
+        p = players.get(r.get("gsis_id"))
+        if not p:
+            continue
+        if r.get("birth_date") not in ("", "NA", None):
+            p["born"] = r["birth_date"][:10]
+        drafted = fix_team(r.get("draft_team"))
+        if drafted and drafted not in ("NA",):
+            p["drafted"] = drafted
+            if drafted != p["team"]:
+                old_teams[p["id"]].add(drafted)
+        if r.get("pfr_id") not in ("", "NA", None):
+            pfr_to_id[r["pfr_id"]] = p["id"]
+    for pid, ts in old_teams.items():
+        players[pid]["oldTeams"] = sorted(ts)
+    print(f"  {sum(1 for p in players.values() if p.get('born'))} birthdays, {len(old_teams)} players with old teams")
+
+    snaps = download_csv([f"{BASE}/snap_counts/snap_counts_{season}.csv"]) or []
+    snap_pct = {}
+    for r in snaps:
+        pid = pfr_to_id.get(r.get("pfr_player_id"))
+        if not pid or r.get("offense_pct") in ("", "NA", None):
+            continue
+        v = num(r.get("offense_pct"))
+        snap_pct[(pid, int(num(r.get("week"))))] = round(v * 100 if v <= 1.0 else v)
+    for p in players.values():
+        for g in p["games"]:
+            v = snap_pct.get((p["id"], g["week"]))
+            if v is not None:
+                g["snap"] = v
+    print(f"  snap % for {len({k[0] for k in snap_pct})} players")
 
     # ---------- 5c. PrizePicks lines (only if you added a key) ----------
     print("\n5) PrizePicks lines")

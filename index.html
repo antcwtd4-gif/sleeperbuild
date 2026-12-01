@@ -557,6 +557,23 @@
       font-weight: 800;
       cursor: pointer;
     }
+    .mb { margin-top: 14px; border: 1px solid rgba(79, 243, 255, .35); }
+    .mb-top { margin: 0 0 14px; }
+    .mb-take { display: grid; gap: 6px; font-size: 14px; line-height: 1.4; padding: 10px 12px; border-radius: 10px; background: rgba(79, 243, 255, .07); }
+    .mb-sec { margin-top: 14px; }
+    .mb-h { font-weight: 800; font-size: 13px; letter-spacing: .03em; margin-bottom: 6px; color: #4ff3ff; }
+    .tt { display: grid; gap: 2px; font-size: 14px; }
+    .tt-row { display: grid; grid-template-columns: 1fr 1.3fr 1fr; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
+    .tt-row:last-child { border-bottom: none; }
+    .tt-row b:first-child { text-align: left; } .tt-row b:last-child { text-align: right; }
+    .tt-row > span { text-align: center; color: var(--muted); font-size: 12px; }
+    .tt-head b { font-size: 15px; }
+    .bk-W { color: var(--green); font-weight: 900; } .bk-L { color: var(--red); font-weight: 900; } .bk-T { color: var(--muted); font-weight: 900; }
+    .bo-meter { display: flex; gap: 4px; margin-bottom: 6px; }
+    .bo-meter span { flex: 1; height: 8px; border-radius: 4px; background: var(--line); }
+    .bo-meter .lv0 { background: var(--green); } .bo-meter .lv1 { background: #c6f24f; } .bo-meter .lv2 { background: #ffb84f; } .bo-meter .lv3 { background: var(--red); }
+    .ang { padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.03); border-left: 3px solid var(--line); margin-bottom: 6px; }
+    .ang.up { border-left-color: var(--green); } .ang.down { border-left-color: #ff4fd8; }
     .jump-btn {
       margin-top: 14px;
       padding: 10px 16px;
@@ -2634,12 +2651,14 @@
         <button class="close-btn" data-close-game title="Close">✕</button>
       </div>
       <div id="gpMini" class="mini-slips gp-mini"></div>
+      ${preGame ? takeCardHtml(g) : ""}
       ${preGame
         ? `${gameBoardHtml(g)}
            <button class="jump-btn" data-jumpinfo>📊 Odds, weather, injuries and leans ↓</button>
            <div id="gamecast" class="hidden"></div>`
         : `<div id="gamecast"></div>
            <button class="jump-btn" data-jumpboard>📋 Jump to the full player board ↓</button>`}
+      ${matchupBreakdownHtml(g)}
       <div class="gp-grid" id="gpInfo">
         <div class="gp-box"><h4>Odds</h4>${oddsHtml}</div>
         <div class="gp-box ${wxClass(w)}"><div class="wx"></div><h4>Weather</h4>${wxHtml}</div>
@@ -2687,6 +2706,10 @@
       const y = window.scrollY;
       openGameQuiet(selectedGame);
       window.scrollTo(0, y);
+      return;
+    }
+    if (e.target.closest("[data-jumpbreakdown]")) {
+      document.getElementById("gpBreakdown").scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
     if (e.target.closest("[data-jumpinfo]")) {
@@ -5291,6 +5314,230 @@
 
   // ---------- Report cards ----------
   // =========================================================
+  // PLAYER ANGLES: revenge games, birthdays, breakout watch,
+  // and how his workload changes when his team is winning vs losing.
+  // Each angle: { icon, title, text, lean (for the OVER), weight, fun }
+  // fun = a storyline, not evidence. Shown, but barely counted.
+  // =========================================================
+  const mainStat = pl => DEFAULT_STAT[pl.pos] || "Sacks";
+  const shortName = n => { const w = (n || "").split(" "); return w.length > 1 ? w[0][0] + ". " + w.slice(1).join(" ") : n; };
+
+  // Expected margin for a team from the spread (+ = favored by that much)
+  function expectedMargin(team) {
+    const g = gameForTeam(team);
+    if (!g || !g.odds || g.odds.spread == null) return null;
+    return g.home === team ? g.odds.spread : -g.odds.spread;
+  }
+
+  // Birthday on (or within 3 days of) game day
+  function birthdayAngle(pl) {
+    const nx = DATA.nextGame[pl.team];
+    if (!pl.born || !nx || !nx.day) return null;
+    const [by, bm, bd] = pl.born.split("-").map(Number);
+    const game = new Date(nx.day + "T12:00:00");
+    const bday = new Date(game.getFullYear(), bm - 1, bd, 12);
+    const days = Math.round((game - bday) / 864e5);
+    if (Math.abs(days) > 3) return null;
+    const age = game.getFullYear() - by;
+    return { icon: "🎂", title: days === 0 ? `Turns ${age} on game day` : `Birthday week (turns ${age})`,
+      text: "Fun storyline. Players do love a birthday game, but it isn't a stat.", lean: 0, weight: 0, fun: true };
+  }
+
+  function revengeAngle(pl) {
+    const nx = DATA.nextGame[pl.team];
+    if (!nx || !(pl.oldTeams || []).includes(nx.opp)) return null;
+    const how = pl.drafted === nx.opp ? `the team that drafted him` : `his old team`;
+    return { icon: "😤", title: "Revenge game", text: `Facing ${teamName(nx.opp)}, ${how}. Extra motivation is real, but it's a storyline more than a stat.`,
+      lean: 1, weight: 0.3, fun: true, short: "it's a revenge game" };
+  }
+
+  // Usage climbing while the box score hasn't caught up yet
+  function breakoutAngle(pl) {
+    if (pl.pos === "QB" || isDef(pl.pos)) return null;
+    const stat = mainStat(pl);
+    const gs = pl.games;
+    if (gs.length < 5) return null;
+    const snaps = gs.map(g => g.snap).filter(v => v != null);
+    const snap3 = snaps.length >= 5 ? avgOf(snaps.slice(0, 3)) : null, snapBefore = snaps.length >= 5 ? avgOf(snaps.slice(3)) : null;
+    const t3 = avgOf(gs.slice(0, 3).map(g => g.Touches || 0)), tBefore = avgOf(gs.slice(3).map(g => g.Touches || 0));
+    const p3 = avgOf(gs.slice(0, 3).map(g => g[stat] || 0)), pAll = avgOf(gs.map(g => g[stat] || 0));
+    const snapsUp = snap3 != null && snap3 - snapBefore >= 10;
+    const touchesUp = tBefore >= 3 && t3 >= tBefore * 1.25;
+    if (!(snapsUp || touchesUp) || p3 > pAll * 1.1) return null;    // already producing = not "loading"
+    const what = snapsUp ? `snaps up to <b>${Math.round(snap3)}%</b> (from ${Math.round(snapBefore)}%)` : `touches + targets up to <b>${t3.toFixed(1)}</b> a game (from ${tBefore.toFixed(1)})`;
+    return { icon: "🚀", title: "Breakout watch", text: `Last 3 games: ${what}, but his ${stat} haven't caught up yet (${p3.toFixed(1)} vs ${pAll.toFixed(1)} avg). More work usually shows up in the box score eventually.`,
+      lean: 1, weight: 1, short: "his workload is climbing" };
+  }
+
+  // How his numbers change when his team wins vs loses (final score)
+  function scriptSplit(pl, stat = mainStat(pl)) {
+    const gs = pl.games.filter(g => g.margin != null && g.margin !== 0);
+    const lost = gs.filter(g => g.margin < 0), won = gs.filter(g => g.margin > 0);
+    if (lost.length < 2 || won.length < 2) return null;
+    const a = list => avgOf(list.map(g => g[stat] || 0));
+    const t = list => avgOf(list.map(g => g.Touches || 0));
+    return { stat, lost: lost.length, won: won.length, inLoss: a(lost), inWin: a(won), tLoss: t(lost), tWin: t(won) };
+  }
+
+  function scriptAngle(pl, stat = mainStat(pl)) {
+    const s = scriptSplit(pl, stat);
+    const exp = expectedMargin(pl.team);
+    if (!s || exp == null || Math.abs(exp) < 3 || isDef(pl.pos)) return null;
+    const hi = Math.max(s.inLoss, s.inWin), lo = Math.min(s.inLoss, s.inWin);
+    if (hi < 5 || hi < lo * 1.25) return null;                        // no real split
+    const trailing = exp < 0;                                         // Vegas expects his team to trail
+    const betterWhen = s.inLoss > s.inWin ? "trailing" : "leading";
+    const fits = (betterWhen === "trailing") === trailing;
+    const team = teamName(pl.team);
+    return { icon: fits ? "📈" : "📉", title: fits ? "Game script fits him" : "Game script works against him",
+      text: `${stat}: <b>${s.inLoss.toFixed(1)}</b> in ${team} losses vs <b>${s.inWin.toFixed(1)}</b> in wins. Vegas has them ${trailing ? `as ${Math.abs(exp)}-point underdogs` : `favored by ${exp}`}, so expect them ${trailing ? "playing from behind" : "playing with a lead"}.`,
+      lean: fits ? 1 : -1, weight: 1, short: fits ? "the expected game script fits him" : "the expected game script works against him" };
+  }
+
+  function playerAngles(pl, stat) {
+    return [revengeAngle(pl), birthdayAngle(pl), breakoutAngle(pl), scriptAngle(pl, stat)].filter(Boolean);
+  }
+
+  // How likely is a blowout? Spread first, season point differential as a check.
+  function blowoutRisk(g) {
+    const o = g.odds || {};
+    if (o.spread == null) return null;
+    const spread = Math.abs(o.spread);
+    const pd = t => { const r = teamInfo(t); const n = r ? r.w + r.l + r.t : 0; return n ? (r.pf - r.pa) / n : 0; };
+    const gap = Math.abs(pd(g.home) - pd(g.away));
+    let level = spread >= 10 ? 3 : spread >= 7 ? 2 : spread >= 3.5 ? 1 : 0;
+    if (gap >= 14 && level < 3) level++;
+    const fav = o.spread > 0 ? g.home : o.spread < 0 ? g.away : null;
+    const dog = fav === g.home ? g.away : fav === g.away ? g.home : null;
+    const names = ["Low", "Some", "Moderate", "High"];
+    const notes = [
+      "Expect a close game. Starters play all four quarters, and both offenses stay balanced.",
+      `${fav ? "The " + teamName(fav) : "One side"} should control it, but it's a one or two score game.`,
+      `Real chance ${fav ? "the " + teamName(fav) : "the favorite"} pull away. Their RBs get late carries to burn clock, while ${dog ? "the " + teamName(dog) : "the underdog"} throw more (garbage time yards count).`,
+      `Blowout alert. ${fav ? "The " + teamName(fav) : "The favorite"} could sit starters in the 4th, which hurts their overs. ${dog ? "The " + teamName(dog) : "The underdog"} pass catchers can rack up garbage time yards.`,
+    ];
+    return { level, name: names[level], note: notes[level], fav, dog, spread, gap };
+  }
+
+  const pctRec = a => { const n = a[0] + a[1]; return n ? a[0] / n : 0.5; };
+  const recTxt = a => `${a[0]}-${a[1]}${a[2] ? "-" + a[2] : ""}`;
+
+  // The short "bettor's take" for a game: 2-4 sentences
+  function bettorsTake(g) {
+    const out = [];
+    const o = g.odds || {};
+    const A = teamInfo(g.away), H = teamInfo(g.home);
+    if (o.spread != null) {
+      const fav = o.spread > 0 ? g.home : g.away;
+      const b = blowoutRisk(g);
+      out.push(o.spread === 0 ? `Vegas sees a coin flip${o.total != null ? ` with a total of ${o.total}` : ""}.`
+        : `Vegas likes <b>${teamName(fav)} by ${Math.abs(o.spread)}</b>${o.total != null ? `, total ${o.total}` : ""}. Blowout risk: <b>${b.name.toLowerCase()}</b>.`);
+    }
+    [[g.away, A], [g.home, H]].forEach(([t, r]) => {
+      if (!r || !r.ats) return;
+      const n = r.ats[0] + r.ats[1];
+      if (n >= 6 && pctRec(r.ats) >= 0.65) out.push(`${teamName(t)} keep beating the number (${recTxt(r.ats)} against the spread).`);
+      if (n >= 6 && pctRec(r.ats) <= 0.35) out.push(`${teamName(t)} keep burning bettors (${recTxt(r.ats)} against the spread).`);
+    });
+    if (A && H && A.ou && H.ou) {
+      const ov = A.ou[0] + H.ou[0], un = A.ou[1] + H.ou[1], n = ov + un;
+      if (n >= 12 && ov / n >= 0.62) out.push(`Overs are cashing in both teams' games (${ov}-${un} combined).`);
+      if (n >= 12 && un / n >= 0.62) out.push(`Unders are cashing in both teams' games (${un}-${ov} combined).`);
+    }
+    if (A && H) {
+      const live = s => ["division", "wildcard", "bubble", "chasing"].includes(s);
+      if (live(A.status) && H.status === "out") out.push(`Motivation edge to ${teamName(g.away)}: they're still alive, ${teamName(g.home)} aren't.`);
+      if (live(H.status) && A.status === "out") out.push(`Motivation edge to ${teamName(g.home)}: they're still alive, ${teamName(g.away)} aren't.`);
+      if (live(A.status) && live(H.status) && A.left <= 6) out.push(`Both teams are in the playoff mix, so expect playoff intensity.`);
+    }
+    const last = (g.h2h || [])[0];
+    if (last) {
+      const win = last.homeScore > last.awayScore ? last.home : last.away;
+      out.push(`Last meeting: ${teamName(win)} won ${Math.max(last.homeScore, last.awayScore)}-${Math.min(last.homeScore, last.awayScore)} (${last.season === DATA.season ? `Wk ${last.week}` : `${last.season}`}).`);
+    }
+    return out;
+  }
+
+  function matchupBreakdownHtml(g) {
+    const A = teamInfo(g.away), H = teamInfo(g.home);
+    const o = g.odds || {};
+    const implied = t => (o.total != null && o.spread != null) ? (o.total / 2 + (t === g.home ? o.spread / 2 : -o.spread / 2)).toFixed(1) : "–";
+    const perGame = (r, k) => { const n = r ? r.w + r.l + r.t : 0; return n ? (r[k] / n).toFixed(1) : "–"; };
+    const form = r => r && r.last5 ? r.last5.split("").map(x => `<span class="bk-${x}">${x}</span>`).join("") : "–";
+    const row = (label, a, h) => `<div class="tt-row"><b>${a}</b><span>${label}</span><b>${h}</b></div>`;
+
+    const tape = (A || H) ? `
+      <div class="tt">
+        <div class="tt-row tt-head"><b>${g.away}</b><span></span><b>${g.home}</b></div>
+        ${row("Record", recordOf(A) || "–", recordOf(H) || "–")}
+        ${row("Last 5", form(A), form(H))}
+        ${row("Points / game", perGame(A, "pf"), perGame(H, "pf"))}
+        ${row("Allowed / game", perGame(A, "pa"), perGame(H, "pa"))}
+        ${A && A.ats ? row("Against spread", recTxt(A.ats), recTxt(H.ats)) : ""}
+        ${A && A.ou ? row("Over / under", recTxt(A.ou), recTxt(H.ou)) : ""}
+        ${row("Vegas expects", implied(g.away), implied(g.home))}
+      </div>` : `<div class="muted small">Records show up after the next data update.</div>`;
+
+    const b = blowoutRisk(g);
+    const meter = b ? `
+      <div class="bo-meter">${[0, 1, 2, 3].map(i => `<span class="${i <= b.level ? "on lv" + b.level : ""}"></span>`).join("")}</div>
+      <div class="small"><b>${b.name}</b>${b.fav ? ` · ${g.away === b.fav ? g.away : g.home} -${b.spread}` : ""}. ${b.note}</div>` : `<div class="muted small">No spread posted yet.</div>`;
+
+    const env = o.total == null ? "" : o.total >= 48 ? `🔥 <b>Shootout setup</b> (total ${o.total}). Good for yardage and TD overs.`
+      : o.total <= 40 ? `🧱 <b>Grind-it-out setup</b> (total ${o.total}). Points and passing yards may be scarce.`
+      : `⚖️ <b>Normal scoring environment</b> (total ${o.total}).`;
+
+    const h2h = (g.h2h || []).map(m => {
+      const win = m.homeScore > m.awayScore ? m.home : m.away;
+      return `<div class="row"><span>${m.season === DATA.season ? `Week ${m.week}` : `${m.season}, Wk ${m.week}`}</span><span>${m.away} ${m.awayScore} @ ${m.home} ${m.homeScore} · <b>${win}</b></span></div>`;
+    }).join("") || `<div class="muted small">They haven't played recently.</div>`;
+
+    const outs = t => teamInjuryList(t).filter(i => /^(Out|IR|Doubtful)$/.test(i.status) && /^(QB|RB|WR|TE|T|G|C|CB|S|DE|DT|LB|EDGE)$/.test(i.pos)).slice(0, 4);
+    const absences = [g.away, g.home].map(t => {
+      const list = outs(t);
+      return `<div class="small"><b>${t}:</b> ${list.length ? list.map(i => `${i.name} (${i.pos}, ${i.status})`).join(", ") : "nobody key"}</div>`;
+    }).join("");
+
+    // Player angles for the key players in this game
+    const angles = [g.away, g.home].flatMap(t => DATA.featured[t] || [])
+      .map(playerById).filter(pl => pl && !isOut(pl))
+      .flatMap(pl => playerAngles(pl).map(a => ({ pl, a })))
+      .sort((x, y) => (y.a.weight - x.a.weight))
+      .slice(0, 8);
+    const anglesHtml = angles.length ? angles.map(({ pl, a }) => `
+      <div class="ang ${a.lean > 0 && !a.fun ? "up" : a.lean < 0 ? "down" : ""}">
+        <div><b>${a.icon} ${pl.name}</b> <span class="muted small">${pl.team} ${pl.pos} · ${a.title}</span></div>
+        <div class="small">${a.text}</div>
+      </div>`).join("") : `<div class="muted small">No revenge games, birthdays or breakout signs for the key players this week.</div>`;
+
+    const take = bettorsTake(g);
+    return `
+      <div class="gp-box mb" id="gpBreakdown">
+        <h4>🧠 Matchup breakdown</h4>
+        ${take.length ? `<div class="mb-take">${take.map(x => `<div>${x}</div>`).join("")}</div>` : ""}
+        <div class="mb-sec"><div class="mb-h">🏟️ What's at stake</div>
+          <div class="small">${[raceText(g.away), raceText(g.home)].filter(Boolean).join(" ") || "Standings show up after the next data update."}</div></div>
+        <div class="mb-sec"><div class="mb-h">📋 Tale of the tape</div>${tape}</div>
+        <div class="mb-sec"><div class="mb-h">💥 Blowout potential</div>${meter}${env ? `<div class="small" style="margin-top:6px">${env}</div>` : ""}</div>
+        <div class="mb-sec"><div class="mb-h">🎯 Player angles</div>${anglesHtml}</div>
+        <div class="mb-sec"><div class="mb-h">🩹 Key absences</div>${absences}</div>
+        <div class="mb-sec"><div class="mb-h">🤝 Last meetings</div>${h2h}</div>
+        <div class="muted small" style="margin-top:8px">Trends and storylines, not guarantees. Revenge and birthday games are fun angles; usage and game script carry more weight.</div>
+      </div>`;
+  }
+
+  // The short version at the top of the game screen
+  function takeCardHtml(g) {
+    const take = bettorsTake(g);
+    if (!take.length) return "";
+    return `<div class="gp-box mb mb-top">
+      <h4>🧠 The bettor's take</h4>
+      <div class="mb-take">${take.slice(0, 4).map(x => `<div>${x}</div>`).join("")}</div>
+      <button class="jump-btn" data-jumpbreakdown>Full matchup breakdown ↓</button>
+    </div>`;
+  }
+
+  // =========================================================
   // SLEEPERBOT ANALYST
   // For each leg: the numbers, the storyline, why it can hit,
   // why it might miss, and a bottom line. Encouraging, honest,
@@ -5328,6 +5575,10 @@
     if (us && /^L[3-9]/.test(us.streak)) f.push({ icon: "🥶", title: `${teamName(p.team)} are slumping`, text: `Lost ${us.streak.slice(1)} straight.`, lean: -1, weight: 0.5 });
     if (us && late && us.status === "out") f.push({ icon: "🪑", title: "Nothing left to play for", text: `${teamName(p.team)} are out of the race. Coaches sometimes give backups and rookies more snaps late in lost seasons.`, lean: -1, weight: 0.7 });
     if (us && ["division", "wildcard", "bubble"].includes(us.status) && us.left <= 6) f.push({ icon: "🏆", title: "Playoff football", text: `${teamName(p.team)} need this one. Expect the starters to carry a full load.`, lean: 1, weight: 0.5 });
+    const pl = playerById(p.playerId);
+    playerAngles(pl, p.stat).filter(a => !a.fun || a.lean).forEach(a => f.push({ ...a, weight: a.fun ? 0.3 : a.weight }));
+    const b = gameForTeam(p.team) && blowoutRisk(gameForTeam(p.team));
+    if (b && b.level === 3 && b.fav === p.team) f.push({ icon: "💥", title: "Blowout risk", text: `${teamName(p.team)} are big favorites. Starters could sit in the 4th quarter.`, lean: -1, weight: 0.6 });
     if (them && them.status === "out" && late) f.push({ icon: "🏳️", title: `${teamName(p.next.opp)} are out of it`, text: "Teams with nothing to play for can look flat late in the year.", lean: 1, weight: 0.5 });
     return f;
   }
@@ -5367,7 +5618,7 @@
       if (!f.lean) return;
       const text = f.icon === "📜" ? f.title : `<b>${f.title}.</b> ${stripTags(f.text).replace(/\s*\(1 = allows the least\)/, "")}`;
       const short = f.icon === "🛡️" && p.defRank && !isDef(p.pos)
-        ? `${p.next.opp} is ${f.lean > 0 ? "soft" : "tough"} against ${p.pos}s, #${p.defRank} of 32` : f.title;
+        ? `${p.next.opp} is ${f.lean > 0 ? "soft" : "tough"} against ${p.pos}s, #${p.defRank} of 32` : f.short || f.title;
       add(f.lean * sign, f.icon, text, f.weight ?? (Math.abs(f.lean) >= 2 ? 3 : 1), short);
     });
 
@@ -5405,6 +5656,8 @@
     // The numbers, all in one glance
     const nums = [`<b>${hits}/${n}</b> (${pct}%)`];
     if (!p.stat.includes("TD") && p.logs.length) nums.push(`L5 ${l5.toFixed(1)} · L10 ${l10.toFixed(1)}`);
+    const snaps = playerById(p.playerId).games.map(x => x.snap).filter(v => v != null);
+    if (snaps.length >= 3) nums.push(`snaps ${Math.round(avgOf(snaps.slice(0, 3)))}% L3`);
     if (p.defRank && opp) nums.push(`${opp} #${p.defRank} vs ${p.pos}s`);
     nums.push(p.injury ? `🩹 ${p.injury}` : "✅ healthy");
     if (p.weather) nums.push(wxShort(p.weather));
@@ -5413,6 +5666,8 @@
 
     // The storyline: what both teams are playing for
     const story = opp ? [raceText(p.team), raceText(opp)].filter(Boolean) : [];
+    const fun = playerAngles(playerById(p.playerId), p.stat).filter(x => x.fun);
+    fun.forEach(x => story.push(`${x.icon} <b>${x.title}.</b>`));
 
     const list = (items, empty) => items.length
       ? `<ul>${items.slice(0, 3).map(x => `<li>${x.icon} ${x.text}</li>`).join("")}</ul>`
