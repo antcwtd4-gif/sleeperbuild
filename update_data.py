@@ -272,6 +272,7 @@ def red_zone_work(season, tries=3):
     # overall / on 3rd-4th down / in the 4th quarter of a close game.
     vs_opp = defaultdict(lambda: defaultdict(int))   # (defense, week) -> that offense's target totals
     games = defaultdict(set)        # team -> games played
+    key_plays = defaultdict(int)    # team -> 3rd/4th-down plays (runs + passes)
     def_games = defaultdict(set)
 
     rows = csv.DictReader(io.TextIOWrapper(gzip.GzipFile(fileobj=io.BytesIO(raw)), encoding="utf-8"))
@@ -290,6 +291,10 @@ def red_zone_work(season, tries=3):
         pas = r.get("pass_attempt") == "1" and r.get("sack") != "1"
         rusher = r.get("rusher_player_id") if rush else ""
         target = r.get("receiver_player_id") if pas else ""
+        if (rush or pas) and (r.get("down") or "") in ("3", "4", "3.0", "4.0"):
+            key_plays[team] += 1
+            if rusher and rusher != "NA":
+                per[(rusher, week)]["k3r"] += 1
         if pas and target and target != "NA":
             down = r.get("down") or ""
             key_down = down in ("3", "4", "3.0", "4.0")
@@ -335,6 +340,7 @@ def red_zone_work(season, tries=3):
             "looks": round(looks[team] / n, 1),
             "allowTrips": round(a / dn, 1),
             "allowTdPct": round(100 * len(allowed_td[team]) / a) if a else 0,
+            "k3pg": round(key_plays[team] / n, 1),        # 3rd/4th-down plays a game
         }
     return per, per_team, vs_opp
 
@@ -543,12 +549,23 @@ def espn_injuries(players, team_injuries):
     for p in players.values():
         by_name[key(p["name"])].append(p)
     now = datetime.now(timezone.utc)
-    added = 0
+    added = notes = 0
     for team in data.get("injuries") or []:
         for i in team.get("injuries") or []:
             status = (i.get("status") or "").strip()
             a = i.get("athlete") or {}
-            if not status or status.lower() == "active" or not a.get("displayName"):
+            if not status or not a.get("displayName"):
+                continue
+            if status.lower() == "active":
+                # an Active note is news (back at practice, on track to play): keep fresh ones
+                try:
+                    fresh_note = (now - datetime.fromisoformat(str(i.get("date", "")).replace("Z", "+00:00"))).days <= 5
+                except Exception:
+                    fresh_note = False
+                m = by_name.get(key(a["displayName"]), [])
+                if fresh_note and len(m) == 1 and i.get("shortComment"):
+                    m[0]["note"] = {"t": i["shortComment"][:240], "d": str(i.get("date", ""))[:10], "s": "Active"}
+                    notes += 1
                 continue
             long_term = re.search(r"injured reserve|pup|suspen|reserve", status, re.I)
             try:
@@ -568,11 +585,13 @@ def espn_injuries(players, team_injuries):
             label = "Injured Reserve" if re.search(r"injured reserve", status, re.I) else status
             detail = d.get("type") or ""
             p["injury"] = f"{label} ({detail})" if detail else label
+            if i.get("shortComment") and fresh:
+                p["note"] = {"t": i["shortComment"][:240], "d": str(i.get("date", ""))[:10], "s": label}
             if not any(x["name"] == p["name"] for x in team_injuries[p["team"]]):
                 team_injuries[p["team"]].append({"name": p["name"], "pos": p["pos"], "status": "IR" if label == "Injured Reserve" else label,
                                                  "practice": "", "injury": detail})
             added += 1
-    print(f"  ESPN: {added} more injury tags (IR, out, suspensions)")
+    print(f"  ESPN: {added} more injury tags (IR, out, suspensions), {notes} fresh notes on active players")
 
 
 def download_json(url, tries=3):

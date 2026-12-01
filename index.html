@@ -1318,6 +1318,8 @@
     .share-modes button.on { background: var(--green); color: #0b0d12; border-color: var(--green); }
     .share-img.story { max-height: 62vh; width: auto; margin: 0 auto; display: block; }
     .scan-raw { white-space: pre-wrap; font-size: 11px; max-height: 240px; overflow: auto; background: rgba(0,0,0,.3); padding: 8px; border-radius: 8px; }
+    .st-back { color: var(--green); font-weight: 700; }
+    .st-note { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
     .clv { font-size: 12px; margin: 6px 0 2px; color: var(--muted); }
     .clv.good { color: var(--green); }
     .clv.bad { color: #ffb4b4; }
@@ -1963,7 +1965,9 @@
     const inj = injuryOf(pl), bits = [];
     if (inj) bits.push(`<span class="st-${shortStatus(inj)}">🩹 ${inj}</span>`);
     if (pl.practice) bits.push(`<span class="prac prac-${pl.practice.status}">${practiceText(pl.practice)}</span>`);
-    if (!inj && !pl.practice) bits.push(`<span class="muted">✅ Not on the injury report</span>`);
+    if (returning(pl)) bits.push(`<span class="st-back">🔙 Back after missing ${missedRecent(pl)} game${missedRecent(pl) > 1 ? "s" : ""}</span>`);
+    if (!inj && !pl.practice && !returning(pl)) bits.push(`<span class="muted">✅ Not on the injury report</span>`);
+    if (pl.note && pl.note.t) bits.push(`<span class="st-note">🗞️ ${esc(pl.note.t.length > 170 ? pl.note.t.slice(0, 170).replace(/\s\S*$/, "") + "…" : pl.note.t)}</span>`);
     return `<div class="status-line">${bits.join(" · ")}</div>`;
   }
   const isOutStatus = st => /^(out|injured reserve|ir\b|suspen|inactive|pup)/i.test(st || "");
@@ -1978,10 +1982,28 @@
     }
     return teamWeekCache[team] || 0;
   }
+  // Back from injury: he's missed recent games, but the latest note or news says
+  // he's practicing / on track to play.
+  const RETURN_RE = /practic\w*\s+fully|full(y)?\s+practic|full participant|did everything|full workout|on track to play|expected to play|will play|set to return|returning|returned to practice|back at practice|activated|cleared|limited participant/i;
+  const NOT_BACK_RE = /won't|will not|ruled out|not expected|doubtful|no timetable|setback/i;
+  const missedRecent = pl => (pl && pl.games.length) ? Math.max(0, teamLastWeek(pl.team) - pl.games[0].week) : 0;
+  function returnNote(pl) {
+    const n = pl.note;
+    if (n && RETURN_RE.test(n.t) && !NOT_BACK_RE.test(n.t)) return n.t.replace(/[.\s]+$/, "");
+    try {
+      const fresh = newsForPlayer(pl).find(x => Date.now() - new Date(x.t) < 4 * 864e5 && RETURN_RE.test(x.h + " " + (x.d || "")) && !NOT_BACK_RE.test(x.h));
+      if (fresh) return fresh.h;
+    } catch {}
+    return null;
+  }
+  function returning(pl) {
+    if (!pl || isOut(pl) || !missedRecent(pl)) return false;
+    return !!(returnNote(pl) || (pl.practice && pl.practice.status !== "DNP"));
+  }
   function weeksAway(pl) {
     if (!pl || !pl.games.length) return 0;
     const gap = teamLastWeek(pl.team) - pl.games[0].week;
-    return gap >= 2 && !(pl.practice && pl.practice.status !== "DNP") ? gap : 0;
+    return gap >= 2 && !returning(pl) ? gap : 0;
   }
   const unavailable = pl => !pl || isOut(pl) || weeksAway(pl) > 0;
   const awayText = pl => isOut(pl) ? injuryOf(pl) : `hasn't played since week ${pl.games[0].week}`;
@@ -2341,6 +2363,9 @@
     }
 
     const pl = playerById(p.playerId);
+    // a teammate coming back is usually THE reason: put it first
+    returnFacts(pl, p.stat).reverse().forEach(f => reasons.unshift(`${f.icon} ${f.text}`));
+    if (returning(pl)) reasons.unshift(`🔙 He's back after missing ${missedRecent(pl)} game${missedRecent(pl) > 1 ? "s" : ""}. Books often shade a returning player's line down.`);
     // His recent results against the lines he was given (books chase form)
     const hist = pastLines(p.id);
     const graded = pl.games.filter(g => hist[g.week]).slice(0, 3);
@@ -5746,6 +5771,10 @@
       playerNuggets(player, p.stat).filter(n => !/Sneak|runs it in|Goal-line/.test(n.title)).forEach(n =>
         f.push({ icon: n.icon, title: n.title, text: n.text, lean: n.lean, weight: n.weight, short: n.short }));
 
+    // 4b3. A teammate coming back takes work; the backfield split for RBs
+    returnFacts(player, p.stat).forEach(n => f.push({ icon: n.icon, title: n.title, text: n.text, lean: n.lean, weight: n.weight, short: n.short }));
+    if (player.pos === "RB" && !td) backfieldFacts(player).forEach(n => f.push({ icon: n.icon, title: n.title, text: n.text, lean: 0, weight: n.weight, short: n.short }));
+
     // 4c. Red zone / goal line work (TD props, and RB rushing as context)
     if (td || (ground && p.pos === "RB")) rzFactors(player, td, false).forEach(x => f.push(x));
 
@@ -7290,6 +7319,88 @@
     return out;
   }
 
+
+  // How a player's role changes with vs without a teammate in the lineup
+  function withWithout(pl, mate, stat) {
+    if (!pl || !mate || !mate.games.length) return null;
+    const cutoff = mate.games.length >= 10 ? Math.min(...mate.games.map(g => g.week)) : 0;   // before that we don't know if he played
+    const mw = new Set(mate.games.map(g => g.week));
+    const mine = pl.games.filter(g => g.week >= cutoff);
+    const w = mine.filter(g => mw.has(g.week)), wo = mine.filter(g => !mw.has(g.week));
+    if (w.length < 2 || wo.length < 2) return null;
+    const a = (list, k) => avgOf(list.map(g => g[k] || 0));
+    const snap = list => { const v = list.map(g => g.snap).filter(x => x != null); return v.length ? avgOf(v) : null; };
+    return { nWith: w.length, nWithout: wo.length, tWith: a(w, "Touches"), tWithout: a(wo, "Touches"),
+      snapWith: snap(w), snapWithout: snap(wo), sWith: a(w, stat), sWithout: a(wo, stat), stat };
+  }
+  const sameRole = (a, b) => a.pos === "RB" ? b.pos === "RB" : CATCHERS.includes(a.pos) && ["WR", "TE"].includes(b.pos);
+
+  // Teammates coming back from injury who'll take work from him
+  function returnFacts(pl, stat) {
+    if (!pl || isDef(pl.pos) || pl.pos === "QB") return [];
+    return DATA.players.filter(x => x.team === pl.team && x !== pl && sameRole(pl, x) && returning(x)).map(x => {
+      const ww = withWithout(pl, x, stat || mainStat(pl));
+      const note = returnNote(x);
+      const big = ww && ww.tWith < ww.tWithout * 0.7;
+      const f1 = v => v == null ? "–" : v.toFixed(1), p0 = v => v == null ? "–" : Math.round(v) + "%";
+      return { icon: "🔙", title: `${shortName(x.name)} is back`, weight: big ? 1.6 : 1, lean: big ? -1 : ww && ww.sWith < ww.sWithout * 0.85 ? -1 : 0,
+        short: `${shortName(x.name)} is back${ww ? ` (with him, ${shortName(pl.name)} averages ${f1(ww.sWith)} ${ww.stat})` : ""}`,
+        text: `${x.name} is back after missing ${missedRecent(x)} game${missedRecent(x) > 1 ? "s" : ""}${note ? `: "${esc(note.length > 140 ? note.slice(0, 140).replace(/\s\S*$/, "") + "…" : note)}"` : ""}.`
+          + (ww ? ` When he played, ${shortName(pl.name)} averaged <b>${f1(ww.tWith)}</b> touches, ${p0(ww.snapWith)} of snaps and <b>${f1(ww.sWith)}</b> ${ww.stat} (${ww.nWith} games). Without him: ${f1(ww.tWithout)} touches, ${p0(ww.snapWithout)}, ${f1(ww.sWithout)} (${ww.nWithout} games).${big ? " Expect his role to shrink back." : ""}` : " Expect him to take some work back.") };
+    });
+  }
+
+  // Who does what in a backfield: early downs, 3rd downs, goal line, and who's playing better
+  function backfield(team) {
+    const rbs = DATA.players.filter(x => x.team === team && x.pos === "RB" && !unavailable(x) && x.games.length >= 2)
+      .sort((a, b) => avgOf(b.games.slice(0, 6).map(g => g.Touches || 0)) - avgOf(a.games.slice(0, 6).map(g => g.Touches || 0)));
+    if (rbs.length < 2) return null;
+    // the weeks the top two both played say how they split it; otherwise their last 5
+    const [a, b] = rbs;
+    const both = a.games.map(g => g.week).filter(w => b.games.some(g => g.week === w));
+    const weeks = both.length >= 2 ? new Set(both) : null;
+    const pick = x => (weeks ? x.games.filter(g => weeks.has(g.week)) : x.games.slice(0, 5));
+    const rows = rbs.slice(0, 3).map(x => {
+      const gs = pick(x), sum = k => gs.reduce((t, g) => t + (g[k] || 0), 0);
+      const recent = x.games.slice(0, 3);
+      return { pl: x, n: gs.length, touches: sum("Touches"), third: sum("k3") + sum("k3r"), gl: sum("i5"), tgt: sum("tgt"),
+        snap: avgOf(gs.map(g => g.snap).filter(v => v != null)),
+        ypt: (() => { const t = recent.reduce((s, g) => s + (g.Touches || 0), 0); return t ? recent.reduce((s, g) => s + (g["Rush + Rec Yds"] || 0), 0) / t : null; })() };
+    });
+    const tot = k => rows.reduce((t, r) => t + r[k], 0);
+    rows.forEach(r => { r.touchShare = tot("touches") ? r.touches / tot("touches") : 0; r.thirdShare = tot("third") ? r.third / tot("third") : 0; r.glShare = tot("gl") ? r.gl / tot("gl") : 0; });
+    const lead = rows.slice().sort((x, y) => y.touchShare - x.touchShare)[0];
+    const third = tot("third") >= 4 ? rows.slice().sort((x, y) => y.thirdShare - x.thirdShare)[0] : null;
+    const goal = tot("gl") >= 2 ? rows.slice().sort((x, y) => y.glShare - x.glShare)[0] : null;
+    const tr = teamRz(team), rk = tr && tr.k3pg != null ? 1 + Object.values(DATA.teamRz).filter(o => (o.k3pg || 0) > tr.k3pg).length : null;
+    const committee = lead.touchShare < 0.6;
+    const edge = rows.filter(r => r.ypt != null && r.pl.games[0].week >= teamLastWeek(team) - 1).sort((x, y) => y.ypt - x.ypt)[0];
+    return { rows, lead, third, goal, committee, k3pg: tr ? tr.k3pg : null, k3rank: rk, sample: weeks ? "the games they both played" : "the last 5 games", edge };
+  }
+  function backfieldText(bf) {
+    const p0 = v => Math.round(v * 100) + "%";
+    const parts = [`${bf.committee ? "🔀 Committee" : "🐎 Lead back"}: <b>${shortName(bf.lead.pl.name)}</b> gets ${p0(bf.lead.touchShare)} of the backfield touches${bf.lead.snap ? ` (${Math.round(bf.lead.snap)}% of snaps)` : ""}`];
+    if (bf.third) parts.push(`🧢 3rd downs: <b>${shortName(bf.third.pl.name)}</b> (${p0(bf.third.thirdShare)} of the RB 3rd/4th-down work)`);
+    if (bf.goal) parts.push(`🥅 Goal line: <b>${shortName(bf.goal.pl.name)}</b> (${p0(bf.goal.glShare)} of carries inside the 5)`);
+    if (bf.k3pg) parts.push(`${bf.k3rank <= 8 ? "📈" : bf.k3rank > 24 ? "📉" : "↔️"} They face <b>${bf.k3pg}</b> 3rd/4th downs a game (#${bf.k3rank} of 32)${bf.k3rank <= 8 ? ", plenty of work for the 3rd-down back" : bf.k3rank > 24 ? ", so the 3rd-down back gets fewer chances" : ""}`);
+    if (bf.edge && bf.rows.length > 1) parts.push(`⚡ Playing best lately: <b>${shortName(bf.edge.pl.name)}</b> (${bf.edge.ypt.toFixed(1)} yards a touch, last 3 games)`);
+    return parts;
+  }
+  function backfieldFacts(pl) {
+    if (!pl || pl.pos !== "RB") return [];
+    const bf = backfield(pl.team);
+    if (!bf) return [];
+    const me = bf.rows.find(r => r.pl === pl);
+    const out = [];
+    if (me) {
+      const role = bf.lead.pl === pl && !bf.committee ? "the lead back" : bf.lead.pl === pl ? "the lead in a committee" : bf.third && bf.third.pl === pl ? "the 3rd-down back" : "the change-of-pace back";
+      out.push({ icon: "🐎", title: `Backfield: he's ${role}`, weight: 0.9, lean: 0,
+        short: `he's ${role}${bf.third && bf.third.pl === pl && bf.k3rank <= 8 ? ` on a team that sees lots of 3rd downs` : ""}`,
+        text: backfieldText(bf).join("<br>") + `<br><span class="muted small">Split from ${bf.sample}.</span>` });
+    }
+    return out;
+  }
+
   // Niche, bettor-friendly facts about a player, strongest first.
   // Each: { icon, title, text, lean (for catching stats), weight, short }
   function playerNuggets(pl, stat) {
@@ -7299,6 +7410,10 @@
       short: isOut(pl) ? `he's ${injuryOf(pl)}` : `he hasn't played since week ${pl.games[0].week}`,
       text: isOut(pl) ? `${injuryOf(pl)}. Don't play this one.` : `His team has played ${weeksAway(pl)} games since his last one (week ${pl.games[0].week}). He may be hurt, on IR or benched. Check his status before you play him.` }];
     if (pl.pos === "QB" && (!stat || /Pass/.test(stat))) out.push(...qbNuggets(pl));
+    if (returning(pl)) out.push({ icon: "🔙", title: "Back from injury", weight: 0.8, lean: 0, short: `he's back after missing ${missedRecent(pl)} game${missedRecent(pl) > 1 ? "s" : ""}`,
+      text: `Missed ${missedRecent(pl)} game${missedRecent(pl) > 1 ? "s" : ""}${returnNote(pl) ? `: "${esc(returnNote(pl))}"` : ""}. Watch his snap count early. Teams often ease players back.` });
+    out.push(...returnFacts(pl, stat));
+    if (!stat || /Rush|Rec|Receptions|TD/.test(stat)) out.push(...backfieldFacts(pl));
     const k = keyTargets(pl);
     const qb = teamQB(pl.team), qbN = qb ? shortName(qb.name) : "his QB";
     const qbs = /s$/.test(qbN) ? qbN + "'" : qbN + "'s";            // Mahomes' / Goff's
@@ -7551,6 +7666,11 @@
           <div class="small">${[raceText(g.away), raceText(g.home)].filter(Boolean).join(" ") || "Standings show up after the next data update."}</div></div>
         <div class="mb-sec"><div class="mb-h">📋 Tale of the tape</div>${tape}</div>
         <div class="mb-sec"><div class="mb-h">💥 Blowout potential</div>${meter}${env ? `<div class="small" style="margin-top:6px">${env}</div>` : ""}</div>
+        <div class="mb-sec"><div class="mb-h">🐎 Backfields</div>${[g.away, g.home].map(t => {
+          const bf = backfield(t);
+          const back = DATA.players.filter(x => x.team === t && ["RB", "WR", "TE"].includes(x.pos) && returning(x));
+          return `<div class="small" style="margin-bottom:8px"><b>${teamChip(t)}</b> ${bf ? backfieldText(bf).map(x => `<div style="margin-top:3px">${x}</div>`).join("") : `<div class="muted">One-back show or not enough games.</div>`}${back.map(x => `<div style="margin-top:3px">🔙 <b>${x.name}</b> is back after missing ${missedRecent(x)} game${missedRecent(x) > 1 ? "s" : ""}.</div>`).join("")}</div>`;
+        }).join("")}</div>
         <div class="mb-sec"><div class="mb-h">📉📈 Line moves</div>${lineMovesHtml}</div>
         <div class="mb-sec"><div class="mb-h">🏈 Likely scorers</div>${scorersHtml}</div>
         <div class="mb-sec"><div class="mb-h">🎯 Player angles</div>${anglesHtml}</div>
