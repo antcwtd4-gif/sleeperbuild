@@ -680,44 +680,50 @@ def main():
     injuries = {}
     inj_rows = download_csv([f"{BASE}/injuries/injuries_{season}.csv"]) or []
 
-    # Full injury report for each team playing this week (latest report only)
-    week_teams = {t for g in week_games for t in (g["home"], g["away"])}
-    team_latest = defaultdict(int)
-    for r in inj_rows:
-        team_latest[r.get("team")] = max(team_latest[r.get("team")], int(num(r.get("week"))))
+    # Only reports for each team's UPCOMING game count. A report from a game
+    # that's already been played is old news: a player who was Out last week
+    # isn't Out this week until this week's report says so.
+    upcoming_week = {t: int(num(n["week"])) for t, n in next_game.items()}
+    PRACTICE = {"full": "Full", "limited": "Limited", "did not": "DNP", "out": "DNP"}
+
+    def practice_short(text):
+        t = (text or "").lower()
+        return next((v for k, v in PRACTICE.items() if t.startswith(k)), "")
+
+    def clean(v):
+        return "" if v in (None, "", "NA") else v
+
     team_injuries = defaultdict(list)
+    practice = {}
     for r in inj_rows:
         team = r.get("team")
-        status = r.get("report_status") or ""
-        if (team in week_teams and int(num(r.get("week"))) == team_latest[team]
-                and status and status != "NA"):
-            injury = r.get("report_primary_injury") or ""
+        if team not in upcoming_week or int(num(r.get("week"))) != upcoming_week[team]:
+            continue
+        status = clean(r.get("report_status"))
+        prac = practice_short(r.get("practice_status"))
+        injury = clean(r.get("report_primary_injury")) or clean(r.get("practice_primary_injury"))
+        pid = r.get("gsis_id")
+        if prac and pid:
+            practice[pid] = {"status": prac, "when": clean(r.get("date_modified"))[:10]}
+        if status:
+            injuries[pid] = f"{status} ({injury})" if injury else status
+        if status or prac:
             team_injuries[team].append({
                 "name": r.get("full_name", ""),
                 "pos": r.get("position", ""),
-                "status": status,
-                "injury": "" if injury == "NA" else injury,
+                "status": status or "Practice",
+                "practice": prac,
+                "injury": injury,
             })
     order = {"Out": 0, "Doubtful": 1, "Questionable": 2}
     for team in team_injuries:
         team_injuries[team].sort(key=lambda i: order.get(i["status"], 3))
-
-    latest_week = defaultdict(int)
-    for r in inj_rows:
-        pid = r.get("gsis_id")
-        week = int(num(r.get("week")))
-        if pid and week >= latest_week[pid]:
-            latest_week[pid] = week
-            status = r.get("report_status") or ""
-            injury = r.get("report_primary_injury") or ""
-            if status and status != "NA":
-                injuries[pid] = f"{status} ({injury})" if injury and injury != "NA" else status
-            else:
-                injuries.pop(pid, None)
-    print(f"  {len(injuries)} players on the latest reports")
+    print(f"  {len(injuries)} players with a game status, {len(practice)} on practice reports (upcoming games only)")
 
     for pid, p in players.items():
         p["injury"] = injuries.get(pid, "")
+        if pid in practice:
+            p["practice"] = practice[pid]
 
     # ---------- 5. Featured players: who actually gets the ball ----------
     # QB1, top 2 RBs, top 3 WRs, top TE per team, by recent usage
@@ -730,8 +736,8 @@ def main():
     for p in players.values():
         if p["injury"].startswith("Out") or not p["games"]:
             continue
-        if p["games"][0]["week"] < last_played_week - 2:  # hasn't played in a while (IR, benched)
-            continue
+        if p["games"][0]["week"] < last_played_week - 2 and not p.get("practice"):
+            continue                                       # hasn't played in a while (IR, benched), unless he's back practicing
         recent = p["games"][:5]
         p["usage"] = round(sum(g["Touches"] for g in recent) / max(len(recent), 1), 1)
         by_team[(p["team"], "DEF" if p.get("defense") else p["pos"])].append(p)
