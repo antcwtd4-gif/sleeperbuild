@@ -1640,7 +1640,8 @@
     .hub-tab { flex-shrink: 0; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; font-weight: 700; cursor: pointer; }
     .hub-tab.on { background: var(--green); color: #0b0d12; border-color: var(--green); }
     .hub-list { display: grid; gap: 10px; }
-    #hubPanel .hub-head, #hubPanel .hub-list { touch-action: pan-y; }
+    #hubPanel { touch-action: pan-y; }
+    #hubPanel .hub-tabs { touch-action: pan-x pan-y; }
     #hubPanel .hub-item { -webkit-user-drag: none; -webkit-touch-callout: none; }
     .hub-item { display: flex; gap: 12px; align-items: flex-start; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel-2); color: var(--text); text-decoration: none; }
     .hub-item:hover { border-color: var(--green); }
@@ -4138,6 +4139,7 @@
         return;
       }
       const top = openStack[openStack.length - 1];
+      if (top.type === "hub") return;                     // the Hub has its own swipe (below)
       const el = document.getElementById(PANEL[top.type]);
       const t = e.target;
       if (!el || el.classList.contains("hidden") || !el.contains(t)) return;
@@ -4454,6 +4456,49 @@
     setTimeout(() => { hubSeenAt = Date.now(); save("hubSeen", hubSeenAt); renderStrip(); }, 1500);
     renderStrip();
   }
+
+  // Swipe LEFT on the Hub to close it. Uses pointer events (what Android
+  // Chrome reports most reliably), and reads the whole swipe from start to
+  // finish, so a quick flick counts as much as a slow drag.
+  (() => {
+    const box = document.getElementById("hubPanel");
+    let s = null;
+    const reset = () => { box.style.transition = "transform .2s ease-out, opacity .2s ease-out"; box.style.transform = ""; box.style.opacity = ""; setTimeout(() => { box.style.transition = ""; }, 220); };
+    box.addEventListener("pointerdown", e => {
+      s = null;
+      if (e.pointerType === "mouse" || box.classList.contains("hidden") || e.target.closest(".hub-tabs")) return;
+      s = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), dir: null, d: 0 };
+    });
+    box.addEventListener("pointermove", e => {
+      if (!s || e.pointerId !== s.id) return;
+      const dx = e.clientX - s.x, dy = e.clientY - s.y;
+      if (!s.dir) {
+        if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+        if (dx < 0 && -dx > Math.abs(dy) * 0.9) { s.dir = "left"; box.style.transition = "none"; try { box.setPointerCapture(e.pointerId); } catch {} }
+        else { s = null; return; }                       // up/down: that's a scroll
+      }
+      s.d = Math.max(0, -dx);
+      box.style.transform = `translateX(${-s.d}px)`;
+      box.style.opacity = String(Math.max(0.4, 1 - s.d / 600));
+    });
+    const finish = e => {
+      if (!s || (e && e.pointerId !== s.id)) return;
+      const { dir, d, t } = s;
+      s = null;
+      if (!dir) return;
+      const fast = d > 50 && d / Math.max(1, Date.now() - t) > 0.3;      // a quick flick
+      if (d > Math.min(100, window.innerWidth * 0.25) || fast) {
+        box.style.transition = "transform .18s ease-out, opacity .18s ease-out";
+        box.style.transform = "translateX(-100%)"; box.style.opacity = "0";
+        setTimeout(() => { goBack(); setTimeout(() => { box.style.transition = ""; box.style.transform = ""; box.style.opacity = ""; }, 60); }, 170);
+      } else reset();
+    };
+    box.addEventListener("pointerup", finish);
+    box.addEventListener("pointercancel", e => { if (s && e.pointerId === s.id) { s = null; reset(); } });
+    // after a swipe, don't let the finger lifting off a story open it
+    box.addEventListener("click", e => { if (box.style.transform) { e.preventDefault(); e.stopPropagation(); } }, true);
+  })();
+
   // The Hub tile that leads the games row: how many new stories since your last visit
   function hubTileHtml() {
     const all = ["nfl", "fantasy", "games"].flatMap(c => (DATA.hub && DATA.hub[c]) || []);
