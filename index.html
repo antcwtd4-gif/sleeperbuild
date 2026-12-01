@@ -1692,7 +1692,7 @@
       <div class="muted small">Payout</div>
       <div id="payouts" class="payouts"></div>
       <div class="result">
-        <div class="muted small">Chance the whole slip hits</div>
+        <div class="muted small">Estimated chance the whole slip hits</div>
         <div id="slipChance" class="big">–</div>
         <div id="verdict" class="verdict muted small">Add legs from the board</div>
       </div>
@@ -2570,7 +2570,7 @@
       lines[id] = Number(e.target.value);
       recordLine(id, lines[id]);
       save("lines", lines);
-      slip.filter(l => l.id === id).forEach(l => { l.chance = hitRate(byId(id), l.side, 10); l.manual = false; });
+      slip.filter(l => l.id === id).forEach(l => { l.chance = estimateChance(id, l.side); l.manual = false; });
       renderAll();
       renderSlip();
       if (selectedId === id) selectPlayer(id, false);
@@ -3869,6 +3869,31 @@
     dots.forEach((d, j) => d.classList.toggle("on", j === Math.min(i, dots.length - 1)));
   }, true);
 
+  // No pull-down-to-refresh: when you're already at the very top and pull down,
+  // there's nothing to scroll, so that one gesture is blocked. Normal scrolling is untouched.
+  (() => {
+    let y0 = 0, x0 = 0, scroller = null;
+    const scrollParent = el => {
+      for (; el && el !== document.body; el = el.parentElement) {
+        const st = getComputedStyle(el);
+        if (/(auto|scroll)/.test(st.overflowY) && el.scrollHeight > el.clientHeight + 1) return el;
+      }
+      return null;
+    };
+    document.addEventListener("touchstart", e => {
+      if (e.touches.length !== 1) return;
+      y0 = e.touches[0].clientY; x0 = e.touches[0].clientX;
+      scroller = scrollParent(e.target);
+    }, { passive: true });
+    document.addEventListener("touchmove", e => {
+      if (e.touches.length !== 1 || !e.cancelable) return;
+      const dy = e.touches[0].clientY - y0, dx = e.touches[0].clientX - x0;
+      if (dy <= 0 || Math.abs(dx) > dy) return;                    // not a downward pull
+      const atTop = scroller ? scroller.scrollTop <= 0 : (window.scrollY || document.documentElement.scrollTop) <= 0;
+      if (atTop) e.preventDefault();
+    }, { passive: false });
+  })();
+
   // SleeperBot fades while you scroll so it doesn't hide what you're reading
   (() => {
     let t;
@@ -4052,7 +4077,7 @@
       const t = tracked.find(x => x.id === ld.dataset.loadslip);
       slip = t.legs.filter(l => byId(l.id)).map(l => {
         lines[l.id] = l.line;
-        return { id: l.id, side: l.side, chance: hitRate(byId(l.id), l.side, 10), manual: false };
+        return { id: l.id, side: l.side, chance: estimateChance(l.id, l.side), manual: false };
       });
       save("lines", lines);
       payout = t.payout;
@@ -5104,7 +5129,7 @@
     lines[p.id] = p.line;
     recordLine(p.id, p.line);
     save("lines", lines);
-    slip.filter(l => l.id === p.id).forEach(l => { l.chance = hitRate(byId(p.id), l.side, 10); l.manual = false; });
+    slip.filter(l => l.id === p.id).forEach(l => { l.chance = estimateChance(p.id, l.side); l.manual = false; });
     renderGrid();
     renderSlip();
     selectPlayer(p.id, false);
@@ -5119,7 +5144,7 @@
 
   function addLeg(id, side, toggle = true) {
     const existing = slip.find(l => l.id === id);
-    const chance = hitRate(byId(id), side, 10);
+    const chance = estimateChance(id, side);
     if (existing && existing.side === side) {
       if (!toggle) return;                         // "+ Slip" buttons never remove
       slip = slip.filter(l => l !== existing);   // tapping the picked side again removes it
@@ -5162,6 +5187,7 @@
   function renderSlip() {
     // Drop legs for players who aren't in the data anymore, then save
     if (DATA) slip = slip.filter(l => byId(l.id));
+    const details = slip.map(l => { const d = DATA ? estimateDetail(l.id, l.side) : null; if (d && !l.manual) l.chance = d.pct; return d; });
     save("slip", slip);
     save("payout", payout);
     document.getElementById("legs").innerHTML = slip.map((leg, i) => {
@@ -5179,7 +5205,7 @@
             <button class="leg-remove" data-remove="${i}">✕</button>
           </div>
           <div class="track-wrap" data-track="${i}"></div>
-          <div class="leg-chance"><b style="color:${chanceColor(leg.chance)}">${leg.chance}%</b> chance <span class="muted">· ${leg.manual ? "your estimate" : legRecord(leg)}</span></div>
+          <div class="leg-chance"><b style="color:${chanceColor(leg.chance)}">≈${leg.chance}%</b> est. <span class="muted">· hit ${legRecord(leg)}${details[i] && details[i].adj ? ` · matchup ${details[i].adj > 0 ? "+" : "−"}${Math.abs(details[i].adj)}` : ""}</span></div>
         </div>
         </div>`;
     }).join("");
@@ -5272,7 +5298,7 @@
     let html = `
       ${legs}
       <div class="math">${slip.map(l => l.chance + "%").join(" × ")} = <b>${pct(total)}</b></div>
-      <div class="muted">Every leg has to hit, so the chances multiply.</div>`;
+      <div class="muted">Every leg has to hit, so the chances multiply. Each leg's % is an estimate: his last-10 hit rate pulled toward 50% (10 games is a small sample), then nudged a few points for matchup, injuries, practice, home/road and game script. Legs from the same game can move together, so treat the total as a rough guide.</div>`;
 
     if (slip.length >= 2) {
       const needed = 1 / payout;
@@ -5338,7 +5364,7 @@
     const perLeg = Math.pow(1 / payout, 1 / slip.length) * 100;
 
     if (total * 100 >= needed) {
-      verdictEl.innerHTML = `<span class="hit">✅ Above break-even</span> (slip needs ${needed.toFixed(1)}%)`;
+      verdictEl.innerHTML = `<span class="hit">✅ Above break-even on these estimates</span> (slip needs ${needed.toFixed(1)}%)`;
     } else {
       verdictEl.innerHTML = `<span class="miss">❌ Below break-even</span> · each leg needs ~${perLeg.toFixed(1)}%`;
     }
@@ -5916,7 +5942,7 @@
       recordLine(id, l.line);
       statChoice[l.player.id] = l.stat;   // his card shows this stat now
       if (!featuredIds.has(l.player.id) && !custom.includes(l.player.id)) custom.unshift(l.player.id);
-      const chance = hitRate(byId(id), l.side, 10);
+      const chance = estimateChance(id, l.side);
       const existing = slip.find(x => x.id === id);
       if (existing) Object.assign(existing, { side: l.side, chance, manual: false });
       else slip.push({ id, side: l.side, chance, manual: false });
@@ -6288,7 +6314,8 @@
     const l5 = avgOf(p.logs.slice(0, 5)), l10 = avgOf(p.logs.slice(0, 10));
     const pros = [], cons = [];
     // short = a few words the bottom line can quote
-    const add = (fit, icon, text, weight = 1, short = "") => (fit > 0 ? pros : cons).push({ icon, text, weight, short: short || stripTags(text).split(". ")[0] });
+    let base = true;                              // hit rate + average: already in the estimate's starting point
+    const add = (fit, icon, text, weight = 1, short = "") => (fit > 0 ? pros : cons).push({ icon, text, weight, base, short: short || stripTags(text).split(". ")[0] });
 
     // 1. The hit rate is the foundation
     if (n >= 3) {
@@ -6305,6 +6332,7 @@
       if (gap >= unit) add(1, "📊", `Averaging <b>${l5.toFixed(1)}</b> over his last 5. That's comfortably ${leg.side === "Over" ? "above" : "below"} ${p.line}.`, 1.2, `his last-5 average (${l5.toFixed(1)}) clears it`);
       else if (gap <= -unit) add(-1, "📊", `His last-5 average (<b>${l5.toFixed(1)}</b>) is on the wrong side of ${p.line}.`, 1.2, `his last-5 average (${l5.toFixed(1)}) is on the wrong side`);
     }
+    base = false;
     if (isTD) add(-1, "🎲", "Touchdowns are swingy. One goal-line carry to someone else and it's gone.", 0.8, "touchdowns are swingy");
 
     // 3. Matchup, injuries, game script, weather, form, team situation
@@ -6333,6 +6361,30 @@
     const score = pros.reduce((t, x) => t + x.weight, 0) - cons.reduce((t, x) => t + x.weight, 0);
     return { p, pct, hits, n, l5, l10, pros, cons, score };
   }
+
+  // =========================================================
+  // ESTIMATED CHANCE for one leg (used everywhere a leg's % shows)
+  // 1. Start from his last-10 hit rate, pulled toward 50% because 10 games
+  //    is a small sample (10 for 10 reads ~86%, not 100%).
+  // 2. Nudge it a few points with what the analyst sees: matchup, injuries,
+  //    practice, home/road, game script, weather (capped at ±12 points).
+  // =========================================================
+  function estimateDetail(id, side, line) {
+    const leg = { id, side, line };
+    const { hits, n } = legCounts(leg);
+    const raw = n ? hits / n * 100 : 50;
+    const smooth = (hits + 2) / (n + 4) * 100;
+    let adj = 0;
+    try {
+      const a = analyzeLeg(leg);
+      const sum = list => list.filter(x => !x.base).reduce((t, x) => t + x.weight, 0);
+      adj = Math.max(-12, Math.min(12, Math.round((sum(a.pros) - sum(a.cons)) * 3)));
+      if (a.p.out) adj = -smooth + 2;                 // ruled out: basically zero
+    } catch {}
+    const pct = Math.round(Math.max(3, Math.min(95, smooth + adj)));
+    return { pct, raw: Math.round(raw), hits, n, adj };
+  }
+  const estimateChance = (id, side, line) => estimateDetail(id, side, line).pct;
 
   // The verdict, written like a friend who watches a lot of film
   function bottomLine(a, leg) {
@@ -6394,7 +6446,7 @@
     const legs = opts.legs || slip;
     const pay = opts.payout || payout;
     const tracked = !!opts.legs;
-    const chanceOf = l => l.chance ?? l.pre ?? hitRate(byId(l.id), l.side, 10);
+    const chanceOf = l => l.chance ?? l.pre ?? estimateChance(l.id, l.side, l.line);
     if (!legs.length) return say(`Your slip is empty. Add some legs from the board, or send me a screenshot. 📸`, menuButtons().slice(0, 2));
 
     botAwake(true, "crunching…");
@@ -6405,8 +6457,8 @@
     const needed = 1 / pay;
     const pct = x => (x * 100).toFixed(1).replace(/\.0$/, "") + "%";
     const lines2 = [`<span class="an-h" style="color:var(--bot-cyan)">🧾 THE WHOLE SLIP</span>`];
-    lines2.push(`🎯 Chance all ${legs.length} hit: <b>${pct(total)}</b>${tracked ? " (pregame)" : ""}`);
-    lines2.push(`💵 ${pay}x payout needs <b>${pct(needed)}</b> → ${total >= needed ? "<b>above break-even ✅</b>" : "below break-even ❌"}`);
+    lines2.push(`🎯 Estimated chance all ${legs.length} hit: <b>${pct(total)}</b>${tracked ? " (pregame)" : ""}`);
+    lines2.push(`💵 ${pay}x payout needs <b>${pct(needed)}</b> → ${total >= needed ? "<b>above break-even on these estimates ✅</b>" : "below break-even ❌"}`);
 
     // Legs from the same game: say whether they help or hurt each other
     const byGame = {};
