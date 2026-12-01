@@ -296,6 +296,9 @@
     }
   
     /* ===== ADD-A-PROP FORM ===== */
+    body.searching #hero { display: none; }
+    .extra-list { display: grid; gap: 6px; margin-bottom: 14px; }
+    .extra-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: var(--panel-2); border: 1px dashed var(--line); }
     .add-prop {
       display: grid;
       grid-template-columns: 2fr 1.3fr 0.8fr auto;
@@ -1515,7 +1518,7 @@
 
       <span class="logo-text">Sleeper<span>Build</span></span>
     </div>
-    <input id="search" class="search" placeholder="Search your board">
+    <input id="search" class="search" placeholder="Search any player or team">
     <button id="helpBtn" class="help-btn" title="How SleeperBuild works">?</button>
     <button id="mySlipsBtn" class="myslips-btn">🎯 My Slips <span id="mySlipsCount" class="ms-count"></span></button>
     <div id="dataBadge" class="demo-badge">NO DATA</div>
@@ -1545,16 +1548,6 @@
           <button class="hero-bot" data-herobot>📸 Scan a slip</button>
         </div>
       </section>
-
-      <!-- Add a prop: player + stat + the line from PrizePicks -->
-      <form id="addForm" class="add-prop card">
-        <input id="playerInput" list="playerList" placeholder="Player (start typing)">
-        <datalist id="playerList"></datalist>
-        <select id="statInput"></select>
-        <input id="lineInput" type="number" step="0.5" placeholder="Line (optional)">
-        <button class="add-btn" type="submit">+ Add player</button>
-        <div id="formMsg" class="form-msg"></div>
-      </form>
 
       <!-- My Slips: every slip you're tracking, live -->
       <section id="mySlipsPanel" class="detail card hidden"></section>
@@ -2103,14 +2096,9 @@
   // 4. ADD-A-PLAYER FORM + DATA BADGE
   // =========================================================
   function setupForm() {
-    document.getElementById("statInput").innerHTML =
-      STATS.map(s => `<option>${s}</option>`).join("");
-
     const badge = document.getElementById("dataBadge");
     if (!DATA) {
       badge.textContent = "NO DATA: run update_data.py";
-      document.getElementById("formMsg").textContent =
-        "data.js is missing. Run update_data.py in this folder first.";
       return;
     }
     const ppCount = Object.keys(DATA.ppLines || {}).length;
@@ -2118,34 +2106,27 @@
     badge.textContent = `NFL ${DATA.season} · updated ${upd}${ppCount ? ` · 🟣 ${ppCount} PrizePicks lines` : ""}`;
     badge.title = DATA.ppNote ? "PrizePicks: " + DATA.ppNote + (DATA.ppUpdated ? " (pulled " + DATA.ppUpdated + ")" : "") : "";
     badge.classList.add("data-badge");
-    document.getElementById("playerList").innerHTML = DATA.players
-      .map(p => `<option value="${p.name}">${p.team} · ${p.pos}</option>`).join("");
   }
 
-  document.getElementById("addForm").addEventListener("submit", e => {
-    e.preventDefault();  // stops the page from reloading
-    const msg = document.getElementById("formMsg");
-    if (!DATA) return;
+  // Search finds players who aren't on the board yet; one tap adds them
+  function searchExtras() {
+    const q = document.getElementById("search").value.trim().toLowerCase();
+    if (q.length < 2 || !DATA) return [];
+    const onBoard = new Set([...custom, ...(DATA.weekGames || []).flatMap(g => [g.away, g.home]).flatMap(t => DATA.featured[t] || [])]);
+    return DATA.players
+      .filter(p => !onBoard.has(p.id) && p.games.length && (p.name + " " + p.team).toLowerCase().includes(q))
+      .sort((a, b) => b.games.length - a.games.length)
+      .slice(0, 6);
+  }
 
-    const name = document.getElementById("playerInput").value.trim().toLowerCase();
-    const stat = document.getElementById("statInput").value;
-    const lineText = document.getElementById("lineInput").value;
-    const player = DATA.players.find(p => p.name.toLowerCase() === name);
-    if (!player) { msg.textContent = "Pick a player from the list as you type."; return; }
-
-    msg.textContent = "";
-    if (!custom.includes(player.id)) custom.unshift(player.id);
-    statChoice[player.id] = stat;
-    if (lineText) {
-      lines[propId(player.id, stat)] = Number(lineText);
-      recordLine(propId(player.id, stat), Number(lineText));
-    }
-    save("custom", custom); save("statChoice", statChoice); save("lines", lines);
-
-    document.getElementById("playerInput").value = "";
-    document.getElementById("lineInput").value = "";
+  document.getElementById("grid").addEventListener("click", e => {
+    const b = e.target.closest("[data-addplayer]");
+    if (!b) return;
+    const pid = b.dataset.addplayer;
+    if (!custom.includes(pid)) custom.unshift(pid);
+    save("custom", custom);
     renderAll();
-    selectPlayer(propId(player.id, stat));
+    toast(`➕ ${playerById(pid).name} added to Your players.`, "info");
   });
 
   // =========================================================
@@ -2170,7 +2151,10 @@
     if (selectedGame) { const y = window.scrollY; openGameQuiet(selectedGame); window.scrollTo(0, y); }
   });
 
-  document.getElementById("search").addEventListener("input", renderGrid);
+  document.getElementById("search").addEventListener("input", () => {
+    document.body.classList.toggle("searching", !!document.getElementById("search").value.trim());
+    renderGrid();
+  });
 
   // =========================================================
   // 6. THE BOARD: games grouped by status, featured players in each
@@ -2254,6 +2238,13 @@
 
     let html = "";
 
+    const extras = searchExtras();
+    if (extras.length) {
+      html += `<div class="section-title">Not on your board yet</div><div class="extra-list">${extras.map(p => `
+        <div class="extra-row"><span><b>${p.name}</b> <span class="muted small">${p.team} · ${p.pos}${p.injury ? " · " + p.injury : ""}</span></span>
+        <button class="lean-add" data-addplayer="${p.id}">+ Add</button></div>`).join("")}</div>`;
+    }
+
     const mine = custom.map(propFor).filter(p => p && matches(p));
     if (mine.length) {
       html += `<div class="section-title">Your players</div><div class="grid">${mine.map(p => card(p, true)).join("")}</div>`;
@@ -2282,7 +2273,7 @@
         </div>`).join("");
     }
 
-    grid.innerHTML = html || `<div class="card empty muted">No players match. Clear the search or pick "All".</div>`;
+    grid.innerHTML = html || `<div class="card empty muted">No players match. Check the spelling, clear the search or pick "All".</div>`;
   }
 
   function renderAll() {
