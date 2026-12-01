@@ -5284,11 +5284,25 @@
         if (g.opp !== opp) return;
         const v = g[p.stat] ?? 0;
         if (!v && !(g.Touches > 0)) return;              // didn't really play
-        (byWeek[g.week] = byWeek[g.week] || { week: g.week, team: pl.team, list: [] }).list.push({ pl, v });
+        (byWeek[g.week] = byWeek[g.week] || { week: g.week, team: pl.team, list: [] }).list.push({ pl, v, t: g.Touches || 0 });
       });
     });
     return { opp, weeks: Object.values(byWeek).sort((a, b) => b.week - a.week).slice(0, 10)
-      .map(w => ({ ...w, list: w.list.sort((a, b) => b.v - a.v) })) };
+      .map(w => ({ ...w, list: w.list.sort((a, b) => b.v - a.v), byRole: [...w.list].sort((a, b) => b.t - a.t) })) };
+  }
+
+  // His usual spot on his own team (1 = WR1/RB1/TE1), by targets + carries.
+  // Used so a WR3's line gets compared with WR3s, not with each team's best receiver.
+  function playerRole(pl) {
+    if (!pl || pl.pos === "QB" || isDef(pl.pos)) return 1;
+    const mates = DATA.players.filter(x => x.team === pl.team && x.pos === pl.pos);
+    const ranks = pl.games.map(g => {
+      const others = mates.map(m => (m.games.find(x => x.week === g.week) || {}).Touches || 0);
+      return 1 + others.filter(t => t > (g.Touches || 0)).length;
+    }).sort((a, b) => a - b);
+    if (!ranks.length) return 1;
+    const median = ranks[Math.floor(ranks.length / 2)];
+    return Math.min(median, pl.pos === "WR" ? 3 : 2);
   }
 
   function vsPositionHtml(p) {
@@ -5296,23 +5310,31 @@
     const pos = isDef(p.pos) ? "pass rushers" : p.pos + "s";
     if (!d) return `<div class="muted small">No game this week, so there's no opponent to check.</div>`;
     if (!d.weeks.length) return `<div class="muted small">No ${pos} have faced ${teamName(d.opp)} yet this season.</div>`;
-    const tops = d.weeks.map(w => w.list[0].v);
+    // Compare like with like: the player in HIS role on each team that faced them
+    const role = playerRole(playerById(p.playerId));
+    const roleName = (p.pos === "QB" || isDef(p.pos)) ? "" : `${p.pos}${role}`;
+    const slotOf = w => roleName ? (w.byRole[role - 1] || w.byRole[w.byRole.length - 1]) : w.list[0];
+    const tops = d.weeks.map(w => slotOf(w).v);
     const hits = tops.filter(v => v > p.line).length;
     const avgTop = avgOf(tops);
+    const avgBest = avgOf(d.weeks.map(w => w.list[0].v));
     const rows = d.weeks.map(w => {
-      const [top, ...rest] = w.list;
+      const slot = slotOf(w), best = w.list[0];
+      const others = w.list.filter(x => x !== slot).slice(0, 2);
       return `<tr>
         <td>Wk ${w.week}</td>
-        <td><b>${shortName(top.pl.name)}</b> <span class="muted small">${w.team}</span>
-          ${rest.length ? `<div class="muted small">${rest.slice(0, 2).map(r => `${shortName(r.pl.name)} ${r.v}`).join(" · ")}</div>` : ""}</td>
-        <td class="logcell ${top.v > p.line ? "hit" : "miss"}" data-v="${top.v}">${top.v}</td>
+        <td><b>${shortName(slot.pl.name)}</b> <span class="muted small">${w.team}</span>
+          ${others.length ? `<div class="muted small">${others.map(r => `${r === best && roleName && role > 1 ? "top: " : ""}${shortName(r.pl.name)} ${r.v}`).join(" · ")}</div>` : ""}</td>
+        <td class="logcell ${slot.v > p.line ? "hit" : "miss"}" data-v="${slot.v}">${slot.v}</td>
       </tr>`;
     }).join("");
+    const what = isDef(p.pos) ? "Top pass rusher each week" : roleName ? `Each team's ${roleName} (by targets + carries), his usual role` : `Each team's ${p.pos}`;
     return `
-      <div class="vp-head"><b>${isDef(p.pos) ? "Pass rushers" : pos} vs ${teamName(d.opp)}</b>
-        <div class="muted small">His opponent this week. Top ${isDef(p.pos) ? "pass rusher" : p.pos} each week, ${p.stat}.</div></div>
+      <div class="vp-head"><b>${isDef(p.pos) ? "Pass rushers" : roleName ? roleName + "s" : pos} vs ${teamName(d.opp)}</b>
+        <div class="muted small">His opponent this week. ${what}, ${p.stat}.</div></div>
       <div class="vp-sum">
         <span>Avg <b>${avgTop.toFixed(1)}</b></span>
+        ${roleName && role > 1 ? `<span class="muted">Top ${p.pos} avg ${avgBest.toFixed(1)}</span>` : ""}
         <span>Over ${p.line} in <b class="${hits / tops.length >= 0.6 ? "hit" : hits / tops.length <= 0.4 ? "miss" : ""}">${hits} of ${tops.length}</b></span>
         ${p.defRank ? `<span>${d.opp} <b>#${p.defRank}</b> vs ${p.pos}s</span>` : ""}
       </div>
