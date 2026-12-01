@@ -4345,6 +4345,25 @@
     }));
     hubLive = got;
     if (!document.getElementById("hubPanel").classList.contains("hidden")) renderHub();
+    // ESPN stories without a photo: ask ESPN's news service for it (remembered on the phone)
+    const pics = load("hubPics", {});
+    const need = [...got.nfl, ...got.fantasy].filter(x => !x.i && /espn\.com\/.*\/id\/\d+/.test(x.u));
+    need.forEach(x => { const id = x.u.match(/\/id\/(\d+)/)[1]; if (pics[id]) x.i = pics[id]; });
+    const todo = need.filter(x => !x.i).slice(0, 25);
+    if (!todo.length) { renderHub(); return; }
+    await Promise.all(todo.map(async x => {
+      const id = x.u.match(/\/id\/(\d+)/)[1];
+      try {
+        const j = await (await fetch(`https://now.core.api.espn.com/v1/sports/news/${id}`)).json();
+        const a = (j.headlines || [])[0];
+        const img = a && a.images && a.images[0] && a.images[0].url;
+        if (img) { x.i = img; pics[id] = img; }
+      } catch {}
+    }));
+    const keys = Object.keys(pics);                  // keep the list small
+    keys.slice(0, Math.max(0, keys.length - 200)).forEach(k => delete pics[k]);
+    save("hubPics", pics);
+    if (!document.getElementById("hubPanel").classList.contains("hidden")) renderHub();
   }
   function hubItems(cat) {
     const base = (DATA.hub && DATA.hub[cat]) || [];
