@@ -3106,6 +3106,19 @@
       if (choice.outcome === "accepted") toast("📲 Installed! Find SleeperBuild on your home screen.", "info");
     });
   });
+  // Android: if Chrome hasn't offered its own install button after a bit, show the menu steps
+  const isAndroid = /android/i.test(navigator.userAgent);
+  if (isAndroid && !isInstalled()) setTimeout(() => {
+    if (installPrompt) return;                 // Chrome's real button already showed
+    const samsung = /samsungbrowser/i.test(navigator.userAgent);
+    showInstallBar(samsung
+      ? "📲 <b>Get the app:</b> tap <b>☰</b> then <b>Add page to → Home screen</b>"
+      : "📲 <b>Get the app:</b> tap <b>⋮</b> then <b>Install app</b>", () => {
+      toast(samsung
+        ? "Tap the ☰ menu at the bottom, then <b>Add page to</b> → <b>Home screen</b>."
+        : "Tap the ⋮ menu at the top right, then <b>Install app</b> (or <b>Add to Home screen</b> → <b>Install</b>).", "info");
+    });
+  }, 8000);
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
   if (isIOS && !isInstalled()) setTimeout(() => showInstallBar("📲 <b>Get the app:</b> tap <b>Share</b> ⬆️ then <b>Add to Home Screen</b>", () => {
     toast("In Safari: tap the Share button ⬆️ at the bottom, scroll down, tap <b>Add to Home Screen</b>.", "info");
