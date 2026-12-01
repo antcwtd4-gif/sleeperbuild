@@ -623,6 +623,14 @@
     }
     .has-num { font-variant-numeric: tabular-nums; letter-spacing: -.02em; text-shadow: 0 1px 2px rgba(0,0,0,.5); }
     .has-num .jn { font-size: .62em; opacity: .75; margin-right: 1px; vertical-align: .25em; }
+    /* Cards in the same row line up: every card has the same 6 rows, shared across the row */
+    .prop { display: flex; flex-direction: column; }
+    .prop .side-buttons { margin-top: auto; }
+    @supports (grid-template-rows: subgrid) {
+      .grid > .prop { display: grid; grid-row: span 6; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); row-gap: 0; align-content: start; }
+      .grid > .prop .side-buttons { margin-top: 0; align-self: end; }
+    }
+    .c-banner:empty, .c-tags:empty { display: block; min-height: 0; }
     .news-slot:empty { display: none; }
     .news-slot { margin: 14px 0; }
     .news-item { display: block; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; color: var(--text); text-decoration: none; border-left: 3px solid #4ff3ff; }
@@ -2436,9 +2444,8 @@
     return `
       <div class="card prop ${wxClass(p.weather)} ${p.id === selectedId ? "selected" : ""} ${p.out ? "is-out" : ""}" data-id="${p.id}">
         <div class="wx"></div>
-        ${p.out ? `<div class="out-banner">🚫 OUT · ${p.injury.replace(/^out\s*/i, "") || "won't play"}</div>` : ""}
-        ${!p.out && p.hurt ? `<div class="hurt-banner" title="${p.hurt.text.replace(/"/g, "&quot;")}">🚑 Hurt in the game · ${p.hurt.when}</div>` : ""}
         ${removable ? `<button class="prop-remove" data-delete="${p.playerId}" title="Remove">✕</button>` : ""}
+        <div class="c-banner">${p.out ? `<div class="out-banner">🚫 OUT · ${p.injury.replace(/^out\s*/i, "") || "won't play"}</div>` : ""}${!p.out && p.hurt ? `<div class="hurt-banner" title="${p.hurt.text.replace(/"/g, "&quot;")}">🚑 Hurt in the game · ${p.hurt.when}</div>` : ""}</div>
         <div class="name-row">
           ${teamBadge(p)}
           <div>
@@ -2452,14 +2459,13 @@
           </div>
           ${p.weather ? `<span class="wx-pill ${p.weather.wind >= 15 ? "windy" : ""}">${wxShort(p.weather)}</span>` : ""}
         </div>
-        ${(() => {
+        <div class="c-tags">${(() => {
           const m = lineMove(p);
           return m && m.big ? `<div class="move-tag">${m.dir === "down" ? "📉" : "📈"} ${m.diff > 0 ? "+" : ""}${m.diff.toFixed(1)} vs last week (${m.prev} → ${m.now})</div>` : "";
-        })()}
-        ${(() => {
+        })()}${(() => {
           const hot = trendsFor(p).filter(t => t.hot);
           return hot.length ? `<div class="hot-tag" title="${hot.map(t => t.text).join(" · ")}">${hot[0].icon} ${hot[0].text}</div>` : "";
-        })()}
+        })()}</div>
         <div class="line-row">
           <input class="line-edit" type="number" step="0.5" value="${p.line}" data-line="${p.id}" title="Type the real line">
           <select class="stat-pick" data-player="${p.playerId}">
