@@ -600,6 +600,27 @@
     .install-go b { color: var(--green); }
     .install-x { width: 44px; border-radius: 14px; border: 1px solid var(--line); background: #0b0f16; color: var(--muted); font-size: 16px; cursor: pointer; }
     @media (min-width: 901px) { .install-bar { left: auto; right: 22px; top: 80px; width: 380px; } }
+    /* Phones: two player cards per row on every board */
+    @media (max-width: 700px) {
+      .grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+      .prop { padding: 10px 9px; border-radius: 14px; }
+      .prop .name-row { gap: 7px; padding-right: 8px; align-items: flex-start; }
+      .prop .badge { width: 30px; height: 30px; border-radius: 8px; font-size: 12px; }
+      .prop .prop-name { font-size: 14px; line-height: 1.15; word-break: break-word; }
+      .prop .name-row .muted.small { font-size: 11px; line-height: 1.25; }
+      .prop .wx-pill { display: none; }
+      .prop .hot-tag, .prop .move-tag { font-size: 10.5px; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .prop .out-banner, .prop .hurt-banner { font-size: 10px; padding: 4px 7px; margin-bottom: 6px; }
+      .prop .line-row { flex-direction: column; align-items: stretch; gap: 4px; margin-top: 6px; }
+      .prop .line-edit { width: 100%; font-size: 24px; padding: 0 2px; }
+      .prop .stat-pick { font-size: 12px; padding: 6px 6px; min-width: 0; }
+      .prop .dots { flex-wrap: wrap; gap: 3px; margin: 8px 0; row-gap: 4px; }
+      .prop .dot { width: 8px; height: 8px; }
+      .prop .dots .muted.small { font-size: 10.5px; margin-left: 3px !important; }
+      .prop .dots .tag { font-size: 9.5px; padding: 1px 5px; }
+      .prop .side-buttons button { padding: 9px 4px; font-size: 13px; }
+      .prop-remove { top: 6px; right: 6px; }
+    }
     .news-slot:empty { display: none; }
     .news-slot { margin: 14px 0; }
     .news-item { display: block; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; color: var(--text); text-decoration: none; border-left: 3px solid #4ff3ff; }
@@ -2409,10 +2430,10 @@
           ${teamBadge(p)}
           <div>
             <div class="prop-name">${p.name}</div>
-            <div class="muted small">${p.team} · ${p.pos}${p.injury && !p.out ? ` · <span style="color:var(--yellow)">${p.injury}</span>` : ""}${(() => {
+            <div class="muted small">${p.team} · ${p.pos}${p.injury && !p.out ? ` · <span style="color:var(--yellow)" title="${p.injury}">${shortStatus(p.injury)}</span>` : ""}${(() => {
               const pl = playerById(p.playerId), pr = pl && pl.practice;
               const fresh = newsForPlayer(pl).find(n => isImportant(n) && Date.now() - new Date(n.t) < 864e5);
-              return (pr && !p.out ? ` · <span class="prac-${pr.status}">${{ Full: "Full practice", Limited: "Limited practice", DNP: "DNP" }[pr.status]}</span>` : "")
+              return (pr && !p.out ? ` · <span class="prac-${pr.status}" title="Practice this week">${{ Full: "✅ Full", Limited: "🟡 Limited", DNP: "❌ DNP" }[pr.status]}</span>` : "")
                 + (fresh ? ` · <span class="news-dot" title="${fresh.h.replace(/"/g, "&quot;")}">📰 ${ago(fresh.t)}</span>` : "");
             })()}</div>
           </div>
@@ -2717,7 +2738,7 @@
         ${teams.map(t => {
           const { offense, rushers } = gamePlayers(t);
           return `
-            <div class="gpb-team">${teamBadge({ team: t, name: teamName(t) })} ${teamName(t)}</div>
+            <div class="gpb-team">${teamChip(t)} ${teamName(t)}</div>
             ${offense.length ? `<div class="grid">${offense.map(p => card(p, false)).join("")}</div>` : ""}
             ${rushers.length ? `<div class="gpb-sub">💥 Pass rushers</div><div class="grid">${rushers.map(p => card(p, false)).join("")}</div>` : ""}
             ${!offense.length && !rushers.length ? `<div class="muted small">No ${activeStat} props for this team.</div>` : ""}`;
@@ -3407,7 +3428,7 @@
     return `
       <div class="game-leaders">
         <h4>Game leaders</h4>
-        <div class="gl-teams"><span>${teamBadge({ team: g.away, name: teamName(g.away) })} ${g.away}</span><span>${g.home} ${teamBadge({ team: g.home, name: teamName(g.home) })}</span></div>
+        <div class="gl-teams"><span>${teamChip(g.away)}</span><span>${teamChip(g.home)}</span></div>
         ${rows.filter(r => r.away || r.home).map(r => `
           <div class="gl-row">${cell(r.away, false)}<div class="gl-label">${r.label}</div>${cell(r.home, true)}</div>`).join("")}
       </div>`;
