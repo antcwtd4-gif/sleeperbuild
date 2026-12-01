@@ -1923,13 +1923,27 @@
       d.querySelector("#bfRetry").onclick = () => location.reload();
       d.querySelector("#bfFix").onclick = fixApp;
     }
+    // send the error to the alerts server so it can be fixed (a few per visit, never anything personal)
+    let reported = 0;
+    window.__report = (kind, msg, stack) => {
+      const url = "__PUSH_URL__";
+      if (!/^https:/.test(url) || reported++ >= 5) return;
+      try {
+        fetch(url + "/log", { method: "POST", keepalive: true, body: JSON.stringify({ kind, msg: String(msg || "").slice(0, 300),
+          stack: String(stack || "").slice(0, 900), ready: !!window.__appReady, build: "__BUILD__", ua: navigator.userAgent.slice(0, 120),
+          w: window.innerWidth, at: new Date().toISOString() }) }).catch(() => {});
+      } catch {}
+    };
+    window.addEventListener("unhandledrejection", e => window.__report("promise", e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
     window.addEventListener("error", e => {
+      if (e.message) window.__report("error", e.message, (e.error && e.error.stack) || `${e.filename}:${e.lineno}:${e.colno}`);
+      else if (e.target && e.target.src) window.__report("load", "couldn't load " + e.target.src);
       if (window.__appReady) return;
       if (e.target && e.target.tagName === "SCRIPT" && /data\.js/.test(e.target.src || "")) return show("Couldn't download this week's data. Check your connection and try again.");
       if (e.message) show("Something broke while starting up (" + String(e.message).slice(0, 120) + ").");
     }, true);
     // data still not here after 15 seconds: slow connection or a stuck saved copy
-    setTimeout(() => { if (!window.__appReady) show(window.NFL_DATA ? "It's taking too long to start." : "This week's data is taking too long to download. Slow connection?"); }, 15000);
+    setTimeout(() => { if (!window.__appReady) { window.__report("slow", window.NFL_DATA ? "not ready after 25s" : "no data after 25s"); show(window.NFL_DATA ? "It's taking too long to start." : "This week's data is taking too long to download. Slow connection?"); } }, 25000);
     if (/[?&]fresh=/.test(location.search)) history.replaceState(null, "", location.pathname);
   })();
 </script>

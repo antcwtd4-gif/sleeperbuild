@@ -270,6 +270,12 @@ def main():
         return
     base = open(url_file).read().strip()
     auth = {"Authorization": "Bearer " + hashlib.sha256(("sleeperbuild-alerts:" + token).encode()).hexdigest()}
+    # errors the app hit on people's phones (so they can be fixed)
+    try:
+        for entry in get_json(base + "/logs", auth).get("logs") or []:
+            print(f"  📱 app error: {entry.get('text', '')[:600]}")
+    except Exception:
+        pass
     keys = get_json(base + "/keys", auth)
     devices = get_json(base + "/devices", auth).get("devices") or []
     print(f"  {len(devices)} phone{'s' if len(devices) != 1 else ''} with alerts on")

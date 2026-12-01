@@ -45,6 +45,13 @@ export default {
         return json({ ok: true });
       }
 
+      // the app reports errors it hits on someone's phone (kept 3 days, read by the updater)
+      if (url.pathname === "/log" && req.method === "POST") {
+        const text = (await req.text()).slice(0, 2000);
+        await env.KV.put(`log:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`, text, { expirationTtl: 3 * 86400 });
+        return json({ ok: true });
+      }
+
       if (url.pathname === "/off" && req.method === "POST") {
         const b = await req.json();
         if (validId(b.id)) await env.KV.delete("dev:" + b.id);
@@ -68,6 +75,13 @@ export default {
           cursor = page.list_complete ? null : page.cursor;
         } while (cursor);
         return json({ devices: out });
+      }
+
+      if (url.pathname === "/logs") {
+        const page = await env.KV.list({ prefix: "log:", limit: 50 });
+        const out = [];
+        for (const k of page.keys) { out.push({ key: k.name, text: await env.KV.get(k.name) }); await env.KV.delete(k.name); }
+        return json({ logs: out });
       }
 
       if (url.pathname === "/drop" && req.method === "POST") {
