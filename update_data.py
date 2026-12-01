@@ -782,6 +782,26 @@ def _market_stat(market_name):
     return next((s for pat, s in PP_STATS if re.search(pat, mname)), None)
 
 
+def pick_standard(vals, player=None, stat=None):
+    """PrizePicks often posts 2-3 lines for one prop: an easier "goblin", the
+    standard, and a harder "demon". The standard sits closest to what he
+    usually does, so pick the line nearest his last-10 average. Without
+    enough games, take the middle one."""
+    vals = sorted(set(v for v in vals if v is not None))
+    if not vals:
+        return None
+    if len(vals) == 1:
+        return vals[0]
+    if stat and (stat.endswith("TDs") or stat in ("Anytime TD", "Sacks")):
+        return vals[0]                     # 0.5 is the standard; 1.5+ is the "demon"
+    games = (player or {}).get("games") or []
+    nums = [g.get(stat) for g in games[:10] if isinstance(g.get(stat), (int, float))]
+    if stat and len(nums) >= 3 and not stat.endswith("TDs") and stat not in ("Anytime TD", "Sacks"):
+        avg = sum(nums) / len(nums)
+        return min(vals, key=lambda v: (abs(v - avg), v))
+    return vals[len(vals) // 2]
+
+
 def _week_of(schedule, team, start_iso):
     """Which week a game kicking off at start_iso was, for this team."""
     try:
@@ -933,8 +953,8 @@ def prizepicks_lines(players, here, schedule=None):
                 starts[f"{p['id']}|{stat}"] = fx.get("start")
     out = {}
     for k, vals in found.items():
-        vals = sorted(set(vals))
-        out[k] = vals[len(vals) // 2]      # the middle one is the standard line
+        pid, stat = k.split("|", 1)
+        out[k] = pick_standard(vals, players.get(pid), stat)    # the standard line, not a goblin/demon
         if k.endswith("|Rush + Rec TDs") and out[k] == 0.5:
             out[k.replace("Rush + Rec TDs", "Anytime TD")] = 0.5
             starts[k.replace("Rush + Rec TDs", "Anytime TD")] = starts.get(k)
@@ -944,7 +964,9 @@ def prizepicks_lines(players, here, schedule=None):
         for r in rows:
             name = r.get("name") or cache["plnames"].get(r.get("pid", ""), "")
             for p in by_name.get(key_name(name), []) if name else []:
-                backfilled.append((p["id"], r["stat"], r["start"], r["open"], r["close"]))
+                op = pick_standard(r.get("opens") or [r["open"]], p, r["stat"])
+                cl = pick_standard(r.get("closes") or [r["close"]], p, r["stat"])
+                backfilled.append((p["id"], r["stat"], r["start"], op, cl))
     used_now = cache["usage"].get(month, 0)
     newest = max([v.get("at", 0) for v in cache["lines"].values()] or [0])
     updated = datetime.fromtimestamp(newest).strftime("%b %d, %I:%M %p") if newest else ""
@@ -977,6 +999,9 @@ def backfill_history(call, cache, schedule, used_now):
     now = datetime.now(timezone.utc)
     spare = lambda: _month_spare(used_now())
     bf = cache["backfill"]
+    if bf.get("v") != 2:                   # v2 keeps every posted line so the standard one can be picked
+        bf.update({"weeks": {}, "raw": {}, "done": False, "v": 2})
+        print("    redoing past weeks with better goblin/demon handling")
     # finished weeks: every game kicked off 6+ hours ago
     by_week = defaultdict(list)
     for wk, away, home, ko in schedule:
@@ -1065,6 +1090,7 @@ def _parse_history(hist, cache, start):
         opening = sorted(l for (t0, t1, a, l) in lines if t0[:13] <= first_t[:13]) or [lines[0][3]]
         closing = sorted(l for (t0, t1, a, l) in lines if a) or sorted(l for (*_, l) in lines)
         rows.append({"pid": pid, "name": names.get(pid, ""), "stat": stat, "start": start,
+                     "opens": opening, "closes": closing,
                      "open": opening[len(opening) // 2], "close": closing[len(closing) // 2]})
     return rows
 
@@ -1072,7 +1098,7 @@ def _parse_history(hist, cache, start):
 LINE_HISTORY_FILE = "line_history.json"
 
 
-def update_line_history(here, season, players, schedule, pp_lines, starts, backfilled):
+def update_line_history(here, season, players, schedule, pp_lines, starts, backfilled, backfill_before=None):
     """Every PrizePicks line by week: {"playerId|stat": {"13": [opening, latest]}}.
 
     Kept between runs in line_history.json (the workflow caches it). If that file
@@ -1096,6 +1122,12 @@ def update_line_history(here, season, players, schedule, pp_lines, starts, backf
         except Exception as err:
             print(f"  (starting a new line history: {err})")
     lines = hist["lines"]
+    if hist.get("bf_v") != 2 and backfill_before:
+        for v in lines.values():
+            for wk in [w for w in v if int(w) < backfill_before]:
+                del v[wk]
+        hist["bf_v"] = 2
+        print(f"  cleared backfilled weeks before {backfill_before} (refilling with the standard lines)")
     # backfilled past games (don't overwrite what we saw live)
     for pid, stat, start, op, cl in backfilled:
         if pid not in players:
@@ -1491,9 +1523,13 @@ def main():
     print("\n5) PrizePicks lines")
     schedule = season_schedule(season_games)
     pp_lines, pp_note, pp_updated, pp_starts, pp_backfilled = prizepicks_lines(players, here, schedule)
+    try:
+        pp_before = json.load(open(os.path.join(here, "prizepicks_cache.json"))).get("backfill", {}).get("before")
+    except Exception:
+        pp_before = None
     print(f"  {pp_note}")
     try:
-        pp_history = update_line_history(here, season, players, schedule, pp_lines, pp_starts, pp_backfilled)
+        pp_history = update_line_history(here, season, players, schedule, pp_lines, pp_starts, pp_backfilled, pp_before)
     except Exception as err:
         print(f"  line history didn't work ({err})")
         pp_history = {}
