@@ -1880,6 +1880,51 @@
   </section>
 
 <!-- The real NFL data, made by update_data.py -->
+<script>
+  // ===== Startup safety net =====
+  // If anything breaks while the app starts (or the data never arrives),
+  // show a message with "Try again" and "Fix the app" instead of a blank screen.
+  // "Fix the app" clears the saved copy of the app (service worker + cache),
+  // never your slips or settings.
+  (() => {
+    window.__appReady = false;
+    let shown = false;
+    async function fixApp() {
+      try { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); } catch {}
+      try { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))); } catch {}
+      location.href = location.pathname + "?fresh=" + Date.now();
+    }
+    function show(msg) {
+      if (shown || window.__appReady || document.querySelector("#grid .prop")) return;   // the board is up: not a real failure
+      shown = true;
+      const d = document.createElement("div");
+      d.id = "bootFail";
+      d.innerHTML = `<div class="bf-card"><div style="font-size:38px">😴</div><h3>SleeperBuild didn't load right</h3>
+        <p>${msg}</p>
+        <button id="bfRetry">🔄 Try again</button>
+        <button id="bfFix">🧹 Fix the app</button>
+        <p class="bf-small">"Fix the app" clears the saved copy of the app and reloads it. Your slips and settings stay.</p></div>`;
+      const css = document.createElement("style");
+      css.textContent = `#bootFail{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(11,13,18,.96);padding:20px;font-family:Inter,Segoe UI,Arial,sans-serif;color:#eef0f4}
+        #bootFail .bf-card{max-width:360px;text-align:center;background:#161920;border:1px solid #2a2f3a;border-radius:18px;padding:22px}
+        #bootFail h3{margin:8px 0}#bootFail p{color:#9aa1b0;font-size:14px}
+        #bootFail button{display:block;width:100%;margin:10px 0 0;padding:12px;border-radius:12px;border:1px solid #7cff4f;background:#7cff4f;color:#0b0d12;font-weight:800;font-size:15px}
+        #bootFail #bfFix{background:transparent;color:#eef0f4;border-color:#2a2f3a}#bootFail .bf-small{font-size:12px;margin-top:12px}`;
+      document.head.appendChild(css);
+      (document.body || document.documentElement).appendChild(d);
+      d.querySelector("#bfRetry").onclick = () => location.reload();
+      d.querySelector("#bfFix").onclick = fixApp;
+    }
+    window.addEventListener("error", e => {
+      if (window.__appReady) return;
+      if (e.target && e.target.tagName === "SCRIPT" && /data\.js/.test(e.target.src || "")) return show("Couldn't download this week's data. Check your connection and try again.");
+      if (e.message) show("Something broke while starting up (" + String(e.message).slice(0, 120) + ").");
+    }, true);
+    // data still not here after 15 seconds: slow connection or a stuck saved copy
+    setTimeout(() => { if (!window.__appReady) show(window.NFL_DATA ? "It's taking too long to start." : "This week's data is taking too long to download. Slow connection?"); }, 15000);
+    if (/[?&]fresh=/.test(location.search)) history.replaceState(null, "", location.pathname);
+  })();
+</script>
 <script src="data.js"></script>
 
 <script>
@@ -8142,6 +8187,7 @@
   backfillHistory();
   renderAll();
   renderSlip();
+  window.__appReady = true;          // started fine: the safety net stands down
   readSharedSlip();                  // opened from a friend's slip link?
   fillMissingWeather();              // backup forecast for any game the data file missed
 </script>
