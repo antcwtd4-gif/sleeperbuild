@@ -5442,7 +5442,8 @@
     const both = weeks.filter(w => A[w] && B[w]).length;
     const expected = pa * pb * n;
     const lift = both - expected;                                   // + = they hit together more than chance
-    return { n, both, expected, lift, kind: lift >= Math.max(1, n * 0.15) ? "together" : lift <= -Math.max(1, n * 0.15) ? "against" : "neutral" };
+    const bar = Math.max(0.8, n * 0.1);
+    return { n, both, expected, lift, kind: lift >= bar ? "together" : lift <= -bar ? "against" : "neutral" };
   }
   const legLabel = l => { const p = byId(l.id); return `${shortName(p.name)} ${l.side === "Over" ? "More" : "Less"} ${p.line} ${p.stat}`; };
 
@@ -5452,14 +5453,14 @@
     if (!p || isDef(p.pos)) return [];
     const wantPos = p.pos === "QB" ? ["WR", "TE"] : ["WR", "TE"].includes(p.pos) ? ["QB"] : [];
     if (!wantPos.length || !p.stat.match(/Pass|Rec/)) return [];
-    const mates = (DATA.featured[p.team] || []).map(playerById).filter(pl => pl && wantPos.includes(pl.pos) && pl.id !== p.playerId && !isOut(pl));
+    const mates = DATA.players.filter(pl => pl.team === p.team && wantPos.includes(pl.pos) && pl.id !== p.playerId && pl.games.length >= 5 && !isOut(pl));
     const ideas = [];
     mates.forEach(pl => {
       const stat = pl.pos === "QB" ? "Pass Yds" : "Rec Yds";
       const id = propId(pl.id, stat);
       if (slip.some(l => l.id === id)) return;
       const f = pairFit(leg, { id, side: leg.side });
-      if (f && f.kind === "together" && f.both >= 3) ideas.push({ id, side: leg.side, f, pl });
+      if (f && f.lift > 0.3 && f.both >= 3) ideas.push({ id, side: leg.side, f, pl });
     });
     return ideas.sort((x, y) => y.f.lift - x.f.lift).slice(0, 2);
   }
@@ -5482,7 +5483,7 @@
       else if (f.kind === "against") notes.push(`<div class="fit against">⚠️ <b>${legLabel(a)}</b> + <b>${legLabel(b)}</b> only hit together <b>${f.both} of ${f.n}</b> weeks (chance alone ≈${exp}). They tend to work against each other.</div>`);
     }
     const ideas = slip.flatMap(stackIdeas).filter((x, i, arr) => arr.findIndex(y => y.id === x.id) === i).slice(0, 2);
-    const ideaHtml = ideas.map(x => `<div class="fit idea">💡 Stack idea: <b>${shortName(x.pl.name)} ${x.side === "Over" ? "More" : "Less"} ${byId(x.id).line} ${byId(x.id).stat}</b>. Hit together ${x.f.both} of ${x.f.n} weeks.
+    const ideaHtml = ideas.map(x => `<div class="fit idea">💡 ${x.f.kind === "together" ? "Stack idea" : "Slight stack"}: <b>${shortName(x.pl.name)} ${x.side === "Over" ? "More" : "Less"} ${byId(x.id).line} ${byId(x.id).stat}</b>. Hit together ${x.f.both} of ${x.f.n} weeks (chance alone ≈${Math.round(x.f.expected)}).
       <button class="stack-add" data-stackadd="${x.id}" data-side="${x.side}">➕ Add</button></div>`).join("");
     if (!notes.length && !ideaHtml) return "";
     return `<div class="slip-fit"><div class="mb-h">🔗 How your legs fit together</div>${notes.join("")}${ideaHtml}</div>`;
