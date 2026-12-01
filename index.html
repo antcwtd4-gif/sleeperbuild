@@ -698,12 +698,13 @@
 
     /* ===== BACK BUTTON ===== */
     .back-btn {
-      margin-bottom: 14px;
-      padding: 8px 14px;
-      border-radius: 10px;
+      margin-bottom: 10px;
+      width: 38px; height: 38px; padding: 0 0 3px;
+      display: inline-grid; place-items: center;
+      border-radius: 999px;
       border: 1px solid var(--line);
       background: var(--panel-2);
-      font-weight: 700;
+      font-size: 26px; font-weight: 600; line-height: 1;
       cursor: pointer;
     }
     .back-btn:hover { border-color: var(--green); color: var(--green); }
@@ -2897,7 +2898,7 @@
     ].join("");
 
     panel.innerHTML = `
-      <button class="back-btn" data-back>← Back</button>
+      <button class="back-btn" data-back title="Back" aria-label="Back">‹</button>
       <div class="gp-head">
         <div>
           <h2>${teamName(g.away)} @ ${teamName(g.home)}</h2>
@@ -3780,7 +3781,7 @@
     if (!box || box.classList.contains("hidden")) return;
     const y = window.scrollY;
     box.innerHTML = `
-      <button class="back-btn" data-back>← Back</button>
+      <button class="back-btn" data-back title="Back" aria-label="Back">‹</button>
       <div class="gp-head">
         <div><h2>🎯 My Slips</h2>
           <div class="muted small">Live chance updates every 20 seconds while games are on.</div></div>
@@ -3893,6 +3894,71 @@
       const atTop = scroller ? scroller.scrollTop <= 0 : (window.scrollY || document.documentElement.scrollTop) <= 0;
       if (atTop) e.preventDefault();
     }, { passive: false });
+  })();
+
+  // =========================================================
+  // SWIPE TO GO BACK (works on iPhone home-screen apps too, which have no
+  // swipe-back of their own). Swipe right on the player page, a game or
+  // My Slips. On the player sheet you can also swipe down from the top.
+  // =========================================================
+  (() => {
+    const PANEL = { player: "detail", game: "gamePanel", myslips: "mySlipsPanel" };
+    let g = null;
+    const hScroller = el => {
+      for (; el && el !== document.body; el = el.parentElement) {
+        const st = getComputedStyle(el);
+        if (/(auto|scroll)/.test(st.overflowX) && el.scrollWidth > el.clientWidth + 1) return true;
+      }
+      return false;
+    };
+    document.addEventListener("touchstart", e => {
+      g = null;
+      if (e.touches.length !== 1 || !openStack.length) return;
+      const top = openStack[openStack.length - 1];
+      const el = document.getElementById(PANEL[top.type]);
+      const t = e.target;
+      if (!el || el.classList.contains("hidden") || !el.contains(t)) return;
+      // leave these alone: things that already slide sideways, the line handle, inputs
+      if (t.closest("#dragHandle, .bot-panel, aside.slip, input, select, textarea") || hScroller(t)) return;
+      const x = e.touches[0].clientX, y = e.touches[0].clientY;
+      // in the browser (not installed), the left edge belongs to the browser's own back swipe
+      if (x < 24 && !(window.matchMedia("(display-mode: standalone)").matches || navigator.standalone)) return;
+      const sheet = top.type === "player" && isPhone();
+      g = { el, x, y, dir: null, sheet, startScroll: sheet ? el.scrollTop : 0 };
+    }, { passive: true });
+    document.addEventListener("touchmove", e => {
+      if (!g || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - g.x, dy = e.touches[0].clientY - g.y;
+      if (!g.dir) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        if (dx > 0 && dx > Math.abs(dy) * 1.4) g.dir = "right";
+        else if (g.sheet && dy > 0 && dy > Math.abs(dx) * 1.4 && g.el.scrollTop <= 0) g.dir = "down";
+        else { g = null; return; }                                 // a normal scroll
+        g.el.style.transition = "none";
+      }
+      e.preventDefault();
+      const d = g.dir === "right" ? Math.max(0, dx) : Math.max(0, dy);
+      g.d = d;
+      g.el.style.transform = g.dir === "right" ? `translateX(${d}px)` : `translateY(${d}px)`;
+      g.el.style.opacity = String(Math.max(0.4, 1 - d / 600));
+    }, { passive: false });
+    const end = () => {
+      if (!g || !g.dir) { g = null; return; }
+      const { el, dir, d = 0 } = g;
+      const done = d > (dir === "right" ? Math.min(110, window.innerWidth * 0.28) : 120);
+      el.style.transition = "transform .2s ease-out, opacity .2s ease-out";
+      if (done) {
+        el.style.transform = dir === "right" ? "translateX(100%)" : "translateY(100%)";
+        el.style.opacity = "0";
+        setTimeout(() => { goBack(); setTimeout(() => { el.style.transition = ""; el.style.transform = ""; el.style.opacity = ""; }, 60); }, 190);
+      } else {
+        el.style.transform = ""; el.style.opacity = "";
+        setTimeout(() => { el.style.transition = ""; }, 220);
+      }
+      g = null;
+    };
+    document.addEventListener("touchend", end);
+    document.addEventListener("touchcancel", end);
   })();
 
   // SleeperBot fades while you scroll so it doesn't hide what you're reading
@@ -4742,7 +4808,7 @@
     }
 
     detail.innerHTML = `
-      <button class="back-btn" data-back>← Back</button>
+      <button class="back-btn" data-back title="Back" aria-label="Back">‹</button>
       <div class="detail-top">
         <div class="player">
           ${teamBadge(p, "jersey")}
