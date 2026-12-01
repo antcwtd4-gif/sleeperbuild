@@ -647,6 +647,13 @@
     .ha-split { display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: center; font-size: 13px; margin-top: 8px; }
     .ha-split .ha-now { width: 100%; text-align: center; color: var(--muted); }
     .hero-data { display: inline-block; margin: 0 0 12px; white-space: normal; }
+    /* Open slip on phones: page behind is dimmed and doesn't move */
+    #slipBackdrop { display: none; }
+    @media (max-width: 900px) {
+      body.slip-open #slipBackdrop { display: block; position: fixed; inset: 0; z-index: 49; background: rgba(5,7,10,.55); }
+      body.slip-open { overflow: hidden; }
+      aside.slip { overscroll-behavior: contain; }
+    }
     .news-slot:empty { display: none; }
     .news-slot { margin: 14px 0; }
     .news-item { display: block; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; color: var(--text); text-decoration: none; border-left: 3px solid #4ff3ff; }
@@ -6604,6 +6611,14 @@
     document.querySelector("aside.slip").classList.toggle("open", open);
     document.body.classList.toggle("slip-open", open);
   }
+  // Dimmed page behind the open slip: blocks scrolling the page, tap it to close
+  (() => {
+    const bd = document.createElement("div");
+    bd.id = "slipBackdrop";
+    document.body.appendChild(bd);
+    bd.addEventListener("click", () => setSlipOpen(false));
+    bd.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
+  })();
   document.getElementById("slipHandle").addEventListener("click", () => {
     if (slipDragged) { slipDragged = false; return; }       // that was a swipe, not a tap
     setSlipOpen(!document.querySelector("aside.slip").classList.contains("open"));
