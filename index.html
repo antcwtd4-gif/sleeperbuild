@@ -269,6 +269,9 @@
     @media (hover: none) and (pointer: coarse) { .leg-remove { display: none; } }
     .leg-swipe.armed .leg-bg { background: var(--red); color: #fff; }
     .leg-top { display: flex; justify-content: space-between; gap: 8px; }
+    .leg-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .leg-who .badge { width: 34px; height: 34px; min-width: 34px; font-size: 12px; }
+    .game-box .t-logo { width: 18px; height: 18px; margin-top: -2px; }
     .leg-remove {
       border: none;
       background: none;
@@ -422,6 +425,16 @@
       font-size: 14px;
       border: 2px solid;
     }
+    .badge { position: relative; }
+    .badge .b-logo { position: absolute; right: -7px; bottom: -7px; width: 52%; height: 52%; padding: 1px; border-radius: 50%;
+      background: rgba(11, 13, 18, .85); box-shadow: 0 0 0 1px rgba(255,255,255,.15); object-fit: contain; }
+    .badge .b-flag { position: absolute; top: -9px; right: -8px; font-size: 13px; filter: drop-shadow(0 0 4px rgba(255,122,26,.9)); }
+    .badge.hot { box-shadow: 0 0 0 2px #ff7a1a, 0 0 12px rgba(255, 122, 26, .75); animation: hotRing 1.6s ease-in-out infinite; }
+    @keyframes hotRing { 50% { box-shadow: 0 0 0 2px #ffb15a, 0 0 18px rgba(255, 122, 26, .95); } }
+    .badge.out { filter: grayscale(1) brightness(.55); }
+    .badge .b-out { position: absolute; inset: 0; display: grid; place-items: center; font-size: 1.25em; filter: none; }
+    .badge.back { box-shadow: 0 0 0 2px var(--green), 0 0 10px rgba(124, 255, 79, .6); }
+    .t-logo { width: 22px; height: 22px; object-fit: contain; vertical-align: middle; }
     .name-row { display: flex; align-items: center; gap: 10px; padding-right: 18px; }
     .jersey { border-width: 3px; }
 
@@ -1508,12 +1521,12 @@
     /* Every player card breathes with the same green glow as the SleeperBot button.
        The glow lives on its own layer and only its opacity animates, so 200 cards
        pulsing stays smooth on phones. */
-    .prop { border-color: rgba(124, 255, 79, .35); }
+    .prop { border-color: rgba(124, 255, 79, .4); box-shadow: 0 0 14px rgba(124, 255, 79, .22), 0 8px 24px rgba(0,0,0,.25); }
     .prop::after {
-      content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; z-index: 0;
-      border: 1.5px solid rgba(124, 255, 79, .75);
-      box-shadow: 0 0 22px rgba(124, 255, 79, .55), inset 0 0 12px rgba(124, 255, 79, .18);
-      opacity: .35; animation: cardGlow 3s ease-in-out infinite; will-change: opacity;
+      content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0;
+      border: 1.5px solid rgba(124, 255, 79, .85);
+      box-shadow: inset 0 0 16px rgba(124, 255, 79, .32), inset 0 0 3px rgba(124, 255, 79, .5);
+      opacity: .3; animation: cardGlow 3s ease-in-out infinite; will-change: opacity;
     }
     @keyframes cardGlow { 50% { opacity: 1; } }
     @media (prefers-reduced-motion: reduce) { .prop::after { animation: none; opacity: .6; } }
@@ -2206,10 +2219,25 @@
     if (!jerseyIndex) { jerseyIndex = {}; DATA.players.forEach(x => { if (x.jersey) jerseyIndex[x.name + "|" + x.team] = x.jersey; }); }
     return jerseyIndex[p.name + "|" + p.team] || null;
   }
+  // Team logos from ESPN (small versions); ESPN spells two teams differently
+  const ESPN_ABBR = { LA: "lar", WAS: "wsh" };
+  const teamLogo = (t, size = 64) => t ? `https://a.espncdn.com/combiner/i?img=/i/teamlogos/nfl/500/${(ESPN_ABBR[t] || t).toLowerCase()}.png&w=${size}&h=${size}` : "";
+  const logoImg = (t, cls = "t-logo") => t ? `<img class="${cls}" src="${teamLogo(t)}" alt="" loading="lazy" onerror="this.remove()">` : "";
+
+  // The player badge: jersey number in his team's colors, team logo in the corner,
+  // a 🔥 ring when he's on a streak, grayed out with 🚫 when he's out, green ring when he's back
   function teamBadge(p, cls = "badge") {
     const [main, accent] = TEAM_COLORS[p.team] || ["#1f232c", "#7cff4f"];
     const num = jerseyOf(p);
-    return `<div class="${cls}${num ? " has-num" : ""}" style="background:${main};border-color:${accent};color:#fff" title="${p.name}">${num ? `<span class="jnum"><span class="jn">#</span>${num}</span>` : initials(p.name)}</div>`;
+    let state = "", tip = p.name;
+    try {
+      const pl = p.playerId ? playerById(p.playerId) : p.id && p.id.includes("|") ? playerById(p.id.split("|")[0])
+        : DATA.players.find(x => x.name === p.name && x.team === p.team);
+      if (pl && unavailable(pl)) { state = " out"; tip += " · " + (isOut(pl) ? injuryOf(pl) : "not playing lately"); }
+      else if (pl && returning(pl)) { state = " back"; tip += " · back from injury"; }
+      else if (p.logs && p.stat && trendsFor(p).some(t => t.hot && t.icon === "🔥")) { state = " hot"; tip += " · on a streak"; }
+    } catch {}
+    return `<div class="${cls}${num ? " has-num" : ""}${state}" style="background:${main};border-color:${accent};color:#fff" title="${esc(tip)}">${num ? `<span class="jnum"><span class="jn">#</span>${num}</span>` : initials(p.name)}${logoImg(p.team, "b-logo")}${state === " hot" ? `<span class="b-flag">🔥</span>` : state === " out" ? `<span class="b-out">🚫</span>` : ""}</div>`;
   }
 
   // Weather for a player's game this week (made by update_data.py)
@@ -3006,7 +3034,7 @@
       <button class="game-box ${wxClass(g.weather)} ${g.id === selectedGame ? "active" : ""} ${gameStatus(g).key === "live" ? "is-live" : ""}" data-game="${g.id}"
         style="--c1:${(TEAM_COLORS[g.away] || ["#444"])[0]};--c2:${(TEAM_COLORS[g.home] || ["#444"])[0]}">
         <div class="wx"></div><span class="gb-stripe"></span>
-        <div class="teams">${teamName(g.away)} @ ${teamName(g.home)}</div>
+        <div class="teams">${logoImg(g.away)} ${teamName(g.away)} <span class="muted">@</span> ${logoImg(g.home)} ${teamName(g.home)}</div>
         <div class="meta">${(() => {
           const L = liveFor(g);
           if (L && L.state === "in") return `<span class="live">🔴 ${L.detail}</span> · <b style="color:var(--text)">${g.away} ${L.awayScore}–${L.homeScore} ${g.home}</b>`;
@@ -5367,6 +5395,13 @@
       const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
       await new Promise(res => { const im = new Image(); im.onload = () => { x.drawImage(im, 18, 16, 60, 60); res(); }; im.onerror = res; im.src = src; });
     }
+    // team logos (loaded so they can go into the picture; skipped if they don't load)
+    const logos = {};
+    await Promise.all([...new Set(legs.map(l => l.team))].map(t => new Promise(res => {
+      const im = new Image(); im.crossOrigin = "anonymous";
+      im.onload = () => { logos[t] = im; res(); }; im.onerror = res; im.src = teamLogo(t, 64);
+      setTimeout(res, 4000);
+    })));
     // header text
     const lv = legs.map(liveLeg);
     const states = lv.map(l => l.state);
@@ -5392,8 +5427,14 @@
       const [main, accent] = TEAM_COLORS[leg.team] || ["#1f232c", "#7cff4f"];
       x.beginPath(); x.arc(42, y + 32, 19, 0, Math.PI * 2); x.fillStyle = main; x.fill();
       x.lineWidth = 2; x.strokeStyle = accent; x.stroke(); x.lineWidth = 1;
-      x.fillStyle = "#fff"; x.font = F(900, 13); x.textAlign = "center";
-      x.fillText(initials(leg.name), 42, y + 37); x.textAlign = "left";
+      const num = jerseyOf(leg);
+      x.fillStyle = "#fff"; x.font = F(900, num ? 14 : 13); x.textAlign = "center";
+      x.fillText(num ? "#" + num : initials(leg.name), 42, y + 37); x.textAlign = "left";
+      const logo = logos[leg.team];
+      if (logo) {
+        x.beginPath(); x.arc(56, y + 46, 10, 0, Math.PI * 2); x.fillStyle = "rgba(11,13,18,.9)"; x.fill();
+        x.drawImage(logo, 47, y + 37, 18, 18);
+      }
       // name + game
       x.fillStyle = "#eef0f4"; x.font = F(800, 15);
       x.fillText(leg.name, 72, y + 28);
@@ -6277,10 +6318,10 @@
         <div class="leg ${wxClass(p.weather)}">
           <div class="wx"></div>
           <div class="leg-top">
-            <div>
+            <div class="leg-who">${teamBadge(p)}<div>
               <b class="leg-link" data-openleg="${p.id}" data-line="${p.line}">${p.name}</b>
               <div class="muted small">${leg.side} ${p.line} ${p.stat}</div>
-            </div>
+            </div></div>
             <button class="leg-remove" data-remove="${i}">✕</button>
           </div>
           <div class="track-wrap" data-track="${i}"></div>
