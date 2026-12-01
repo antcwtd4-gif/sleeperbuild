@@ -3610,6 +3610,30 @@
     const anchor = tue.getTime() - (Number(g.week) - 1) * 7 * 864e5;
     return Math.floor((ms - anchor) / (7 * 864e5)) + 1;
   }
+  // Which week a tracked leg was for: the first game his team plays after you
+  // tracked it (a game already underway counts, up to ~4 hours after kickoff).
+  function weekForLeg(leg, created) {
+    const sch = DATA && DATA.schedule;
+    if (!sch) return null;
+    const g = sch.find(([w, a, h, k]) => (a === leg.team || h === leg.team) && new Date(k).getTime() + 4 * 3600e3 > created);
+    return g ? g[0] : null;
+  }
+  // One-time cleanup: slips tracked before legs remembered their week were
+  // matched by date, which mixed up Monday-built slips for Thursday games.
+  // Clear those results and match each leg to its real game instead.
+  const LEG_FIX_CUTOFF = Date.parse("2026-12-01T18:00:00Z");
+  function fixTrackedWeeks() {
+    if (!DATA) return;
+    const migrated = load("legWeekFix", 0) >= 1;
+    let changed = false;
+    tracked.forEach(t => t.legs.forEach(l => {
+      if (!migrated && t.created < LEG_FIX_CUTOFF) { delete l.result; l.week = null; changed = true; }
+      if (l.week == null && DATA.schedule) { const w = weekForLeg(l, t.created); if (w) { l.week = w; changed = true; } }
+    }));
+    if (!migrated) save("legWeekFix", 1);
+    if (changed) save("tracked", tracked);
+  }
+
   function currentWeek() {
     const open = (DATA.weekGames || []).filter(g => g.homeScore == null).map(g => Number(g.week));
     return open.length ? Math.min(...open) : Math.max(0, ...(DATA.weekGames || []).map(g => Number(g.week)));
@@ -4888,6 +4912,7 @@
       if (window.NFL_DATA && (!DATA || window.NFL_DATA.updated !== DATA.updated)) {
         DATA = window.NFL_DATA;
         jerseyIndex = null;
+        fixTrackedWeeks();
         setupForm();
         renderAll();
         renderSlip();
@@ -6858,7 +6883,7 @@
   // 9. START THE PAGE
   // =========================================================
   setupForm();
-  if (DATA) tracked.forEach(t => t.legs.forEach(l => { if (l.week == null) l.week = weekOfDate(t.created); }));
+  fixTrackedWeeks();
   backfillHistory();
   renderAll();
   renderSlip();

@@ -181,6 +181,29 @@ def last_meetings(games, a, b, how_many=3, skip_id=None):
              "awayScore": int(num(g.get("away_score")))} for g in met[:how_many]]
 
 
+def season_schedule(season_games):
+    """Every game this season with its kickoff in UTC: [week, away, home, "2026-12-04T01:15Z"].
+
+    The site uses this to tell which week a tracked slip was for
+    (the first game the player's team plays after you tracked it).
+    nflverse game times are US Eastern.
+    """
+    from datetime import datetime as _dt
+    from zoneinfo import ZoneInfo
+    eastern, out = ZoneInfo("America/New_York"), []
+    for g in season_games:
+        day, tm = g.get("gameday") or "", g.get("gametime") or "13:00"
+        if not day:
+            continue
+        try:
+            k = _dt.strptime(f"{day} {tm[:5]}", "%Y-%m-%d %H:%M").replace(tzinfo=eastern).astimezone(timezone.utc)
+        except ValueError:
+            continue
+        out.append([int(num(g.get("week"))), g.get("away_team"), g.get("home_team"), k.strftime("%Y-%m-%dT%H:%MZ")])
+    out.sort(key=lambda r: r[3])
+    return out
+
+
 def current_season():
     today = date.today()
     # NFL seasons run Sept -> Feb, so January/February belong to last year's season
@@ -875,6 +898,7 @@ def main():
         "defRanks": def_ranks,
         "nextGame": next_game,
         "weekGames": week_games,
+        "schedule": season_schedule(season_games),
         "teams": teams,   # record, last 5, streak, division + playoff race
         "featured": featured,
         "teamInjuries": team_injuries,
