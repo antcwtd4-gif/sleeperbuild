@@ -6046,7 +6046,7 @@
       if (!q || (stat === "Rec Yds" && q.line < 20) || (stat === "Receptions" && q.line < 2)) return;   // deep backups aren't real stack pieces
       const f = pairFit(leg, { id, side: "Over" });
       if (f && f.kind === "against") return;
-      ideas.push({ id, side: "Over", f, pl, why, score: share * 4 + (f ? f.lift : 0) });
+      ideas.push({ id, side: "Over", f, pl, why, score: share * 10 + (f ? Math.min(f.lift, 1) : 0) });   // who he throws to matters most
     };
     const qbN = n => poss(shortName(n));
     if (p.pos === "QB" && /Pass/.test(p.stat)) {
