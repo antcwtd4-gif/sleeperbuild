@@ -663,6 +663,27 @@
     .fit { font-size: 13px; line-height: 1.4; padding-left: 8px; border-left: 3px solid var(--line); }
     .fit.together { border-left-color: var(--green); } .fit.against { border-left-color: var(--red); } .fit.idea { border-left-color: #4ff3ff; }
     .stack-add { margin-left: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid #4ff3ff; background: none; color: #4ff3ff; font-weight: 800; font-size: 12px; cursor: pointer; }
+    #bdBackdrop { display: none; }
+    #bdSheet { display: none; }
+    body.bd-open #bdBackdrop { display: block; position: fixed; inset: 0; z-index: 74; background: rgba(5,7,10,.6); }
+    body.bd-open { overflow: hidden; }
+    body.bd-open #bdSheet {
+      display: flex; flex-direction: column; position: fixed; left: 0; right: 0; bottom: 0; z-index: 75;
+      max-height: 90vh; background: var(--panel); border-radius: 20px 20px 0 0; border: 1px solid rgba(79,243,255,.35); border-bottom: none;
+      box-shadow: 0 -12px 40px rgba(0,0,0,.6); animation: sheetUp .25s ease-out; transition: transform .2s ease-out;
+    }
+    @media (min-width: 901px) { body.bd-open #bdSheet { left: 50%; right: auto; width: 620px; transform: translateX(-50%); bottom: 20px; border-radius: 20px; border-bottom: 1px solid rgba(79,243,255,.35); max-height: 85vh; } }
+    .bd-grab { width: 44px; height: 5px; border-radius: 9px; background: var(--line); margin: 8px auto 2px; flex: none; }
+    .bd-head { display: flex; align-items: center; gap: 10px; padding: 6px 14px 12px; border-bottom: 1px solid var(--line); flex: none; }
+    .bd-head > div:nth-child(2) { flex: 1; min-width: 0; }
+    .bd-face svg { width: 40px; height: 40px; display: block; }
+    .bd-x { width: 34px; height: 34px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font-size: 15px; cursor: pointer; flex: none; }
+    .bd-body { overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 28px; display: grid; gap: 10px; }
+    .bd-body .leg-card { background: var(--panel-2); border-radius: 14px; padding: 12px; font-size: 14px; line-height: 1.4; margin: 0; }
+    .bd-body .leg-card ul { margin: 4px 0 0; padding-left: 18px; }
+    .bd-summary { border: 1px solid rgba(124,255,79,.3); }
+    .bd-actions { display: grid; gap: 8px; }
+    .bd-chat { padding: 11px; border-radius: 12px; border: 1px solid #4ff3ff; background: rgba(79,243,255,.08); color: #4ff3ff; font-weight: 800; font-size: 14px; cursor: pointer; }
     .news-slot:empty { display: none; }
     .news-slot { margin: 14px 0; }
     .news-item { display: block; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; color: var(--text); text-decoration: none; border-left: 3px solid #4ff3ff; }
@@ -2623,6 +2644,7 @@
   }
 
   function closePanel(type) {
+    if (type === "breakdown") { closeBreakdown(); return; }
     if (type === "player") {
       selectedId = null;
       document.getElementById("detail").classList.add("hidden");
@@ -5715,7 +5737,10 @@
       return `<button class="bot-btn ${b.style || ""}" data-act="${id}">${b.label}</button>`;
     }).join("");
     m.innerHTML = html + (btns ? `<div class="bot-btns">${btns}</div>` : "");
-    $("botLog").scrollTop = $("botLog").scrollHeight;
+    // Short message: show the bottom. Long one: show where it starts, so you read it top-down.
+    const log = $("botLog");
+    if (m.offsetHeight > log.clientHeight * 0.7) log.scrollTop += m.getBoundingClientRect().top - log.getBoundingClientRect().top - 8;
+    else log.scrollTop = log.scrollHeight;
     return m;
   }
 
@@ -6739,9 +6764,30 @@
     if (!legs.length) return say(`Your slip is empty. Add some legs from the board, or send me a screenshot. 📸`, menuButtons().slice(0, 2));
 
     botAwake(true, "crunching…");
-    await say(opts.intro || `Built your slip. 🧾 Here's the homework the app doesn't show you:`, [], 500);
+    const introMsg = await say(opts.intro || `Built your slip. 🧾 Here's the homework the app doesn't show you:`, [], 500);
     for (const leg of legs) await say(legReport(leg), [], 350);
 
+    const lines2 = slipSummaryLines(legs, pay, tracked);
+    if (!tracked) lines2.push(`<br>📌 <b>Want me to track it live?</b> I'll follow every leg, show the live chance as the games go, and hit you with a <b>BANG!!!</b> when legs cash.`);
+
+    botAwake(false, "zzz… on standby");
+    await say(lines2.join("<br>"), tracked ? [
+      { label: "🎯 Back to My Slips", do: () => { closeBot(); openMySlips(); } },
+      { label: "📸 Check another", style: "pink", do: () => $("botFile").click() },
+    ] : [
+      { label: "📌 Track this slip", do: trackFromBot },
+      { label: "🧾 Show my slip", do: showSlip },
+      { label: "📸 Check another", style: "pink", do: () => $("botFile").click() },
+      { label: "⌨️ Type picks", style: "cyan", do: typeHelp },
+    ], 400);
+    // Back to where the breakdown started, so you read it top to bottom
+    const log = $("botLog");
+    log.scrollTo({ top: log.scrollTop + introMsg.getBoundingClientRect().top - log.getBoundingClientRect().top - 8, behavior: "smooth" });
+  }
+
+  // The "whole slip" part of a breakdown
+  function slipSummaryLines(legs, pay, tracked) {
+    const chanceOf = l => l.chance ?? l.pre ?? estimateChance(l.id, l.side, l.line);
     const total = legs.reduce((t, l) => t * chanceOf(l) / 100, 1);
     const needed = 1 / pay;
     const pct = x => (x * 100).toFixed(1).replace(/\.0$/, "") + "%";
@@ -6779,28 +6825,74 @@
     }
     lines2.push(`<span class="muted">Based on each player's last 10 games, a small sample. No slip is a lock. ${tracked ? "" : bot.copiedEntry
       ? `Payout ${pay}x copied from your slip.`
-      : `I set the payout to ${pay}x. Change it on the slip if yours is different.`}</span>`);
-    if (!tracked) lines2.push(`<br>📌 <b>Want me to track it live?</b> I'll follow every leg, show the live chance as the games go, and hit you with a <b>BANG!!!</b> when legs cash.`);
-
-    botAwake(false, "zzz… on standby");
-    await say(lines2.join("<br>"), tracked ? [
-      { label: "🎯 Back to My Slips", do: () => { closeBot(); openMySlips(); } },
-      { label: "📸 Check another", style: "pink", do: () => $("botFile").click() },
-    ] : [
-      { label: "📌 Track this slip", do: trackFromBot },
-      { label: "🧾 Show my slip", do: showSlip },
-      { label: "📸 Check another", style: "pink", do: () => $("botFile").click() },
-      { label: "⌨️ Type picks", style: "cyan", do: typeHelp },
-    ], 400);
+      : `Payout ${pay}x from your slip.`}</span>`);
+    return lines2;
   }
 
-  // The 🔍 Break it down buttons: open SleeperBot and analyze a slip
-  async function breakItDown(t) {
-    openBot();
-    if (t) return report({ legs: t.legs.filter(l => byId(l.id)), payout: t.payout, intro: `🔍 Breaking down <b>${t.name}</b>. Here's why each leg can hit, and what could go wrong:` });
-    closeSlipDrawer();
-    return report({ intro: `🔍 Breaking down your slip. Here's why each leg can hit, and what could go wrong:` });
+  // The 🔍 Break it down buttons: SleeperBot's breakdown pops up right where you are
+  function breakItDown(t) {
+    const legs = t ? t.legs.filter(l => byId(l.id)) : slip;
+    if (!legs.length) return toast("Add some legs first, then I'll break them down.", "info");
+    const pay = t ? t.payout : payout;
+    const sheet = document.getElementById("bdSheet");
+    const face = (document.querySelector("#botFab svg") || {}).outerHTML || "🤖";
+    sheet.innerHTML = `
+      <div class="bd-grab"></div>
+      <div class="bd-head">
+        <div class="bd-face">${face}</div>
+        <div><b>SleeperBot's breakdown</b><div class="muted small">${t ? t.name + " · " : ""}${legs.length} leg${legs.length > 1 ? "s" : ""} · ${pay}x · why each can hit, and what could go wrong</div></div>
+        <button class="bd-x" data-bdclose title="Close">✕</button>
+      </div>
+      <div class="bd-body">
+        ${legs.map(legReport).join("")}
+        <div class="leg-card bd-summary">${slipSummaryLines(legs, pay, !!t).join("<br>")}</div>
+        <div class="bd-actions">
+          ${t ? "" : `<button class="track-btn" data-bdtrack>📌 Track this slip</button>`}
+          <button class="bd-chat" data-bdchat>💬 Ask SleeperBot</button>
+        </div>
+      </div>`;
+    sheet.querySelector(".bd-body").scrollTop = 0;
+    document.body.classList.add("bd-open");
+    pushPanel("breakdown");
   }
+  function closeBreakdown() {
+    document.body.classList.remove("bd-open");
+  }
+  (() => {
+    const sheet = document.createElement("section");
+    sheet.id = "bdSheet";
+    const bd = document.createElement("div");
+    bd.id = "bdBackdrop";
+    document.body.append(bd, sheet);
+    bd.addEventListener("click", () => goBack());
+    bd.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
+    sheet.addEventListener("click", e => {
+      if (e.target.closest("[data-bdclose]")) return goBack();
+      if (e.target.closest("[data-bdtrack]")) { goBack(); setTimeout(trackSlip, 250); return; }
+      if (e.target.closest("[data-bdchat]")) { goBack(); setTimeout(() => { openBot(); }, 250); return; }
+    });
+    // swipe down from the top of the breakdown to close it
+    let g = null;
+    sheet.addEventListener("touchstart", e => {
+      const body = sheet.querySelector(".bd-body");
+      g = (e.touches.length === 1 && (!body || body.scrollTop <= 0 || e.target.closest(".bd-head, .bd-grab"))) ? { y: e.touches[0].clientY, x: e.touches[0].clientX } : null;
+    }, { passive: true });
+    sheet.addEventListener("touchmove", e => {
+      if (!g) return;
+      const dy = e.touches[0].clientY - g.y, dx = e.touches[0].clientX - g.x;
+      if (!g.on) { if (dy < 10 || Math.abs(dx) > dy) { if (dy < -5 || Math.abs(dx) > 10) g = null; return; } g.on = true; sheet.style.transition = "none"; }
+      e.preventDefault();
+      g.dy = dy; sheet.style.transform = `translateY(${Math.max(0, dy)}px)`;
+    }, { passive: false });
+    const end = () => {
+      if (!g || !g.on) { g = null; return; }
+      sheet.style.transition = ""; sheet.style.transform = "";
+      if (g.dy > 110) goBack();
+      g = null;
+    };
+    sheet.addEventListener("touchend", end);
+    sheet.addEventListener("touchcancel", end);
+  })();
 
   // Save the slip to My Slips and open the live tracker
   function trackFromBot() {
