@@ -654,6 +654,11 @@
       body.slip-open { overflow: hidden; }
       aside.slip { overscroll-behavior: contain; }
     }
+    .rec-card { padding: 14px; border-radius: 14px; background: var(--panel-2); border: 1px solid rgba(124,255,79,.3); margin-bottom: 14px; }
+    .rec-top { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; margin-bottom: 10px; }
+    .rec-top > div { display: flex; flex-direction: column; gap: 2px; padding: 8px 4px; border-radius: 10px; background: rgba(255,255,255,.03); }
+    .rec-top b { font-size: 22px; }
+    .rec-rows { display: grid; gap: 5px; line-height: 1.4; }
     .news-slot:empty { display: none; }
     .news-slot { margin: 14px 0; }
     .news-item { display: block; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; color: var(--text); text-decoration: none; border-left: 3px solid #4ff3ff; }
@@ -3591,10 +3596,53 @@
   }
 
   // The live picture for one leg: current stat, live chance, and status
+  // ---- Settling legs, so results (and your record) stick around after the week ends ----
+  // NFL weeks run Tuesday to Monday. Week 1 starts the Tuesday before its first game.
+  function weekOfDate(ms) {
+    const g = DATA && (DATA.weekGames || []).find(x => x.day && x.week);
+    if (!g) return null;
+    const d = new Date(g.day + "T12:00:00");
+    const tue = new Date(d); tue.setDate(d.getDate() - ((d.getDay() - 2 + 7) % 7));
+    const anchor = tue.getTime() - (Number(g.week) - 1) * 7 * 864e5;
+    return Math.floor((ms - anchor) / (7 * 864e5)) + 1;
+  }
+  function currentWeek() {
+    const open = (DATA.weekGames || []).filter(g => g.homeScore == null).map(g => Number(g.week));
+    return open.length ? Math.min(...open) : Math.max(0, ...(DATA.weekGames || []).map(g => Number(g.week)));
+  }
+  let trackedDirty = null;
+  function settleLeg(leg, state, cur) {
+    if (leg.result && leg.result.state === state && leg.result.cur === cur) return;
+    leg.result = { state, cur };
+    clearTimeout(trackedDirty);
+    trackedDirty = setTimeout(() => save("tracked", tracked), 500);
+  }
+  // A past week's leg: read his box score from the stats data
+  function resultFromLogs(leg) {
+    if (!DATA || !leg.week || leg.week >= currentWeek()) return null;
+    const pl = playerById(leg.id.split("|")[0]);
+    if (!pl) return null;
+    const game = pl.games.find(g => g.week === leg.week);
+    if (!game) return { state: "void", cur: null };            // didn't play that week
+    const cur = game[leg.stat] ?? 0;
+    const over = cur > leg.line;
+    return { state: leg.side === "Over" ? (over ? "hit" : "missed") : (over ? "busted" : "hit"), cur };
+  }
+
   function liveLeg(leg) {
-    const g = gameForTeam(leg.team);
+    const out = { g: null, L: null, cur: null, chance: leg.pre, state: "pre" };
+    if (leg.result) {                                           // already settled
+      return { ...out, state: leg.result.state, cur: leg.result.cur, chance: ["hit", "void"].includes(leg.result.state) ? 100 : 0, settled: true };
+    }
+    let g = gameForTeam(leg.team);
+    if (g && leg.week && Number(g.week) !== leg.week) g = null;  // that's a different week's game
     const L = liveFor(g);
-    const out = { g, L, cur: null, chance: leg.pre, state: "pre" };
+    out.g = g; out.L = L;
+    if (!g) {
+      const r = resultFromLogs(leg);
+      if (r) { settleLeg(leg, r.state, r.cur); return liveLeg(leg); }
+      return out;
+    }
     const pl = playerById(leg.id.split("|")[0]);
     if (pl && isOut(pl)) { out.state = "void"; out.chance = 100; return out; }   // didn't play: apps usually drop the leg
     if (!L || L.state === "pre") return out;
@@ -3603,8 +3651,8 @@
     out.cur = cur;
     const isOver = leg.side === "Over";
     const crossed = cur > leg.line;
-    if (crossed) { out.state = isOver ? "hit" : "busted"; out.chance = isOver ? 100 : 0; return out; }
-    if (L.state === "post") { out.state = isOver ? "missed" : "hit"; out.chance = isOver ? 0 : 100; return out; }
+    if (crossed) { out.state = isOver ? "hit" : "busted"; out.chance = isOver ? 100 : 0; settleLeg(leg, out.state, cur); return out; }
+    if (L.state === "post") { out.state = isOver ? "missed" : "hit"; out.chance = isOver ? 0 : 100; settleLeg(leg, out.state, cur); return out; }
 
     // Still live: what's he likely to add in the time left?
     out.state = "live";
@@ -3776,6 +3824,62 @@
     return { lvs, chance, lost, won, anyLive, pre, need };
   }
 
+  // =========================================================
+  // YOUR RECORD: built from every tracked slip that has finished
+  // =========================================================
+  function recordStats() {
+    const r = { won: 0, lost: 0, open: 0, money: 0, staked: 0, legs: [0, 0], side: { Over: [0, 0], Under: [0, 0] }, stat: {}, player: {} };
+    tracked.forEach(t => {
+      const sl = slipLive(t);
+      const entry = Number(t.entry) || 0;
+      if (sl.won) { r.won++; r.money += entry * ((t.payout || 0) - 1); r.staked += entry; }
+      else if (sl.lost) { r.lost++; r.money -= entry; r.staked += entry; }
+      else r.open++;
+      t.legs.forEach((leg, i) => {
+        const st = sl.lvs[i].state;
+        if (!["hit", "missed", "busted"].includes(st)) return;          // still open, or void
+        const hit = st === "hit" ? 1 : 0;
+        r.legs[0] += hit; r.legs[1]++;
+        r.side[leg.side][0] += hit; r.side[leg.side][1]++;
+        (r.stat[leg.stat] = r.stat[leg.stat] || [0, 0]); r.stat[leg.stat][0] += hit; r.stat[leg.stat][1]++;
+        (r.player[leg.name] = r.player[leg.name] || [0, 0]); r.player[leg.name][0] += hit; r.player[leg.name][1]++;
+      });
+    });
+    return r;
+  }
+
+  function recordHtml() {
+    const r = recordStats();
+    const done = r.won + r.lost;
+    if (!done && !r.legs[1]) return "";
+    const pct = (a) => a[1] ? Math.round(a[0] / a[1] * 100) : 0;
+    const fmt = a => `${a[0]}/${a[1]} <span class="muted">(${pct(a)}%)</span>`;
+    const money = r.money >= 0 ? `<b class="hit">+$${r.money.toFixed(0)}</b>` : `<b class="miss">−$${Math.abs(r.money).toFixed(0)}</b>`;
+    // bet types and players with at least 2 settled legs
+    const ranked = obj => Object.entries(obj).filter(([, a]) => a[1] >= 2).sort((x, y) => pct(y[1]) - pct(x[1]) || y[1][1] - x[1][1]);
+    const stats = ranked(r.stat), players = ranked(r.player);
+    const best = stats[0], worst = stats.length > 1 ? stats[stats.length - 1] : null;
+    const hot = players.filter(([, a]) => pct(a) >= 60).slice(0, 3);
+    const cold = players.filter(([, a]) => pct(a) <= 40).slice(-2);
+    return `
+      <div class="rec-card">
+        <div class="mb-h">📊 Your record</div>
+        <div class="rec-top">
+          <div><span class="muted small">Slips</span><b>${r.won}-${r.lost}</b>${done ? `<span class="muted small">${Math.round(r.won / done * 100)}% cashed</span>` : ""}</div>
+          <div><span class="muted small">Money</span>${money}<span class="muted small">on $${r.staked.toFixed(0)} played</span></div>
+          <div><span class="muted small">Legs hit</span><b>${pct(r.legs)}%</b><span class="muted small">${r.legs[0]} of ${r.legs[1]}</span></div>
+        </div>
+        <div class="rec-rows small">
+          <div>⬆️ Overs ${fmt(r.side.Over)} &nbsp;·&nbsp; ⬇️ Unders ${fmt(r.side.Under)}</div>
+          ${best ? `<div>💪 Best bet type: <b>${best[0]}</b> ${fmt(best[1])}</div>` : ""}
+          ${worst && pct(worst[1]) < pct(best[1]) ? `<div>🪫 Toughest: <b>${worst[0]}</b> ${fmt(worst[1])}</div>` : ""}
+          ${hot.length ? `<div>🔥 Hitting for you: ${hot.map(([n, a]) => `<b>${shortName(n)}</b> ${a[0]}/${a[1]}`).join(" · ")}</div>` : ""}
+          ${cold.length ? `<div>🥶 Burning you: ${cold.map(([n, a]) => `<b>${shortName(n)}</b> ${a[0]}/${a[1]}`).join(" · ")}</div>` : ""}
+          ${r.open ? `<div class="muted">${r.open} slip${r.open > 1 ? "s" : ""} still open. Counted once they finish.</div>` : ""}
+        </div>
+      </div>`;
+  }
+
   function renderMySlips() {
     renderMiniSlips();
     const count = document.getElementById("mySlipsCount");
@@ -3794,6 +3898,7 @@
           <div class="muted small">Live chance updates every 20 seconds while games are on.</div></div>
         <button class="new-slip-btn" data-newslip>➕ New slip</button>
       </div>
+      ${recordHtml()}
       ${tracked.length ? "" : `<div class="ms-empty">No slips tracked yet. Build one on the right, then tap <b>📌 Track this slip</b>. You can track as many as you want.</div>`}
       <div class="ms-list">
         ${tracked.map(t => {
@@ -4109,7 +4214,7 @@
       payout, entry, created: Date.now(),
       legs: slip.map(l => {
         const p = byId(l.id);
-        return { id: l.id, name: p.name, team: p.team, pos: p.pos, stat: p.stat, line: p.line, side: l.side, pre: l.chance };
+        return { id: l.id, name: p.name, team: p.team, pos: p.pos, stat: p.stat, line: p.line, side: l.side, pre: l.chance, week: p.next ? Number(p.next.week) : null };
       }),
     });
     save("tracked", tracked);
@@ -6668,6 +6773,7 @@
   // 9. START THE PAGE
   // =========================================================
   setupForm();
+  if (DATA) tracked.forEach(t => t.legs.forEach(l => { if (l.week == null) l.week = weekOfDate(t.created); }));
   backfillHistory();
   renderAll();
   renderSlip();
