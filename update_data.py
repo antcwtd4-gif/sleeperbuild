@@ -61,7 +61,8 @@ def team_standings(season_games):
     4 division leaders + the 3 best other records). Real tiebreakers are
     much more complicated, so the site words it as "if the season ended today".
     """
-    t = {team: {"w": 0, "l": 0, "t": 0, "pf": 0, "pa": 0, "results": []}
+    t = {team: {"w": 0, "l": 0, "t": 0, "pf": 0, "pa": 0, "results": [],
+                "home": [0, 0, 0], "road": [0, 0, 0]}
          for teams in DIVISIONS.values() for team in teams}
     finals = [g for g in season_games
               if (g.get("game_type") or "REG") == "REG" and g.get("home_score") not in ("", "NA", None)]
@@ -71,13 +72,16 @@ def team_standings(season_games):
         if home not in t or away not in t:
             continue
         hs, as_ = int(num(g.get("home_score"))), int(num(g.get("away_score")))
-        for team, us, them in ((home, hs, as_), (away, as_, hs)):
+        neutral = (g.get("location") or "").lower() == "neutral"
+        for team, us, them, where in ((home, hs, as_, "home"), (away, as_, hs, "road")):
             r = t[team]
             r["pf"] += us
             r["pa"] += them
             res = "W" if us > them else "L" if us < them else "T"
             r[{"W": "w", "L": "l", "T": "t"}[res]] += 1
             r["results"].append(res)
+            if not neutral:
+                r[where]["WLT".index(res)] += 1
 
     def pct(r):
         played = r["w"] + r["l"] + r["t"]
@@ -127,6 +131,7 @@ def team_standings(season_games):
                     "last5": "".join(res[-5:]), "streak": f"{res[-1]}{streak}" if res else "",
                     "div": d, "divRank": rank, "divGB": div_gb,
                     "seed": seed, "playoffGB": gb, "left": left, "status": status,
+                    "homeRec": r["home"], "roadRec": r["road"],
                 }
     return out
 
@@ -663,10 +668,15 @@ def main():
     # Final margin of every game, so the site can split a player's games
     # into "his team was losing" vs "his team was winning" (game script)
     margin = {}
+    at_home = {}                       # (team, week) -> True home / False road (neutral sites left out)
     for g in final_games(season_games):
         hs, as_ = int(num(g.get("home_score"))), int(num(g.get("away_score")))
-        margin[(g.get("home_team"), int(num(g.get("week"))))] = hs - as_
-        margin[(g.get("away_team"), int(num(g.get("week"))))] = as_ - hs
+        wk = int(num(g.get("week")))
+        margin[(g.get("home_team"), wk)] = hs - as_
+        margin[(g.get("away_team"), wk)] = as_ - hs
+        if (g.get("location") or "").lower() != "neutral":
+            at_home[(g.get("home_team"), wk)] = True
+            at_home[(g.get("away_team"), wk)] = False
     for p in players.values():
         for g in p["games"]:
             m = margin.get((p["team"], g["week"]))
@@ -674,6 +684,12 @@ def main():
                 m = next((-v for (t, w), v in margin.items() if t == g["opp"] and w == g["week"]), None)
             if m is not None:
                 g["margin"] = m
+            h = at_home.get((p["team"], g["week"]))
+            if h is None:                       # traded: his opponent was the other side
+                h = at_home.get((g["opp"], g["week"]))
+                h = None if h is None else not h
+            if h is not None:
+                g["home"] = 1 if h else 0
 
     for g in week_games:
         g["h2h"] = last_meetings(games, g["away"], g["home"], skip_id=g["id"])

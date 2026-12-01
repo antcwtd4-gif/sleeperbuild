@@ -642,6 +642,8 @@
     .gp-board { overflow: visible; background: transparent !important; border: none !important; padding-bottom: 0; }
     .gp-board .grid { margin-inline: -36px; }                 /* board padding 14 + panel padding 22 */
     @media (max-width: 700px) { .gp-board .grid { margin-inline: -30px; } }   /* 14 + 16 on phones */
+    .ha-split { display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: center; font-size: 13px; margin-top: 8px; }
+    .ha-split .ha-now { width: 100%; text-align: center; color: var(--muted); }
     .news-slot:empty { display: none; }
     .news-slot { margin: 14px 0; }
     .news-item { display: block; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; color: var(--text); text-decoration: none; border-left: 3px solid #4ff3ff; }
@@ -4746,6 +4748,12 @@
             <div class="avg"><span class="muted small">Avg L10</span><b>${average(p.logs)}</b></div>
             <div class="avg"><span class="muted small">Over L10</span><b id="overL10">${hitRate(p, "Over", 10)}%</b></div>
           </div>
+          <div class="ha-split">${(() => {
+            const sp = homeAwaySplit(playerById(p.playerId), p.stat);
+            const where = p.next ? (p.next.home ? `🏠 <b>Home</b> this week vs ${p.next.opp}` : `✈️ <b>Road</b> this week @ ${p.next.opp}`) : "";
+            return (sp ? `<span>🏠 Home avg <b>${sp.home.toFixed(1)}</b> <span class="muted">(${sp.nHome})</span></span><span>✈️ Road avg <b>${sp.road.toFixed(1)}</b> <span class="muted">(${sp.nRoad})</span></span>` : "") + (where ? `<span class="ha-now">${where}</span>` : "");
+          })()}
+          </div>
         </div>
         <div>${vsPos}</div>
       </div>
@@ -6004,8 +6012,29 @@
       lean: fits ? 1 : -1, weight: 1, mag: hi / Math.max(lo, 1), short: fits ? "the expected game script fits him" : "the expected game script works against him" };
   }
 
+  // Home vs road: his averages in each, and where he plays this week
+  function homeAwaySplit(pl, stat = mainStat(pl)) {
+    const h = pl.games.filter(g => g.home === 1), a = pl.games.filter(g => g.home === 0);
+    if (h.length < 2 || a.length < 2) return null;
+    const avg = list => avgOf(list.map(g => g[stat] || 0));
+    return { stat, home: avg(h), road: avg(a), nHome: h.length, nRoad: a.length };
+  }
+  function homeAwayAngle(pl, stat = mainStat(pl)) {
+    const nx = DATA.nextGame[pl.team], s = homeAwaySplit(pl, stat);
+    if (!nx || !s || isDef(pl.pos)) return null;
+    const hi = Math.max(s.home, s.road), lo = Math.min(s.home, s.road);
+    if (hi < 5 || hi < lo * 1.25) return null;                        // no real split
+    const betterHome = s.home > s.road;
+    const fits = betterHome === !!nx.home;
+    return { icon: nx.home ? "🏠" : "✈️",
+      title: fits ? (nx.home ? "Better at home, and he's home" : "Better on the road, and he's away") : (nx.home ? "Better on the road, but he's home" : "Better at home, but he's on the road"),
+      text: `${stat}: <b>${s.home.toFixed(1)}</b> at home vs <b>${s.road.toFixed(1)}</b> on the road. This week he's ${nx.home ? `home vs ${nx.opp}` : `on the road @ ${nx.opp}`}.`,
+      lean: fits ? 1 : -1, weight: 0.8, mag: hi / Math.max(lo, 1),
+      short: fits ? (nx.home ? "he plays better at home" : "he plays better on the road") : (nx.home ? "he's been worse at home" : "he's been worse on the road") };
+  }
+
   function playerAngles(pl, stat) {
-    return [revengeAngle(pl), birthdayAngle(pl), breakoutAngle(pl), scriptAngle(pl, stat)].filter(Boolean);
+    return [revengeAngle(pl), birthdayAngle(pl), breakoutAngle(pl), scriptAngle(pl, stat), homeAwayAngle(pl, stat)].filter(Boolean);
   }
 
   // How likely is a blowout? Spread first, season point differential as a check.
@@ -6049,6 +6078,14 @@
       if (n >= 6 && pctRec(r.ats) >= 0.65) out.push(`${teamName(t)} keep beating the number (${recTxt(r.ats)} against the spread).`);
       if (n >= 6 && pctRec(r.ats) <= 0.35) out.push(`${teamName(t)} keep burning bettors (${recTxt(r.ats)} against the spread).`);
     });
+    if (A && H && A.roadRec && H.homeRec) {
+      const pct = r => { const n = r[0] + r[1]; return n >= 4 ? r[0] / n : null; };
+      const hp = pct(H.homeRec), ap = pct(A.roadRec);
+      if (hp != null && hp >= 0.75) out.push(`${teamName(g.home)} are tough at home (${recTxt(H.homeRec)}).`);
+      if (hp != null && hp <= 0.25) out.push(`${teamName(g.home)} struggle at home (${recTxt(H.homeRec)}).`);
+      if (ap != null && ap >= 0.75) out.push(`${teamName(g.away)} travel well (${recTxt(A.roadRec)} on the road).`);
+      if (ap != null && ap <= 0.25) out.push(`${teamName(g.away)} struggle on the road (${recTxt(A.roadRec)}).`);
+    }
     if (A && H && A.ou && H.ou) {
       const ov = A.ou[0] + H.ou[0], un = A.ou[1] + H.ou[1], n = ov + un;
       if (n >= 12 && ov / n >= 0.62) out.push(`Overs are cashing in both teams' games (${ov}-${un} combined).`);
@@ -6087,6 +6124,7 @@
       <div class="tt">
         <div class="tt-row tt-head"><b>${teamChip(g.away)}</b><span></span><b>${teamChip(g.home)}</b></div>
         ${row("Record", recordOf(A) || "–", recordOf(H) || "–")}
+        ${A && A.roadRec ? row("Away on road · Home at home", recTxt(A.roadRec), recTxt(H.homeRec)) : ""}
         ${row("Last 5", form(A), form(H))}
         ${row("Points / game", perGame(A, "pf"), perGame(H, "pf"))}
         ${row("Allowed / game", perGame(A, "pa"), perGame(H, "pa"))}
@@ -6318,6 +6356,7 @@
     // The numbers, all in one glance
     const nums = [`<b>${hits}/${n}</b> (${pct}%)`];
     if (!p.stat.includes("TD") && p.logs.length) nums.push(`L5 ${l5.toFixed(1)} · L10 ${l10.toFixed(1)}`);
+    if (p.next) nums.push(p.next.home ? "🏠 home" : "✈️ road");
     const snaps = playerById(p.playerId).games.map(x => x.snap).filter(v => v != null);
     if (snaps.length >= 3) nums.push(`snaps ${Math.round(avgOf(snaps.slice(0, 3)))}% L3`);
     if (p.defRank && opp) nums.push(`${opp} #${p.defRank} vs ${p.pos}s`);
