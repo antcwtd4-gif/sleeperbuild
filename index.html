@@ -580,7 +580,9 @@
     .news-item { display: block; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; color: var(--text); text-decoration: none; border-left: 3px solid #4ff3ff; }
     .news-item:hover { filter: brightness(1.15); }
     .news-h { font-weight: 800; font-size: 14px; line-height: 1.3; }
-    .news-d { font-size: 13px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
+    .news-d { font-size: 13px; color: var(--muted); margin-top: 3px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .news-more.hidden { display: none; }
+    .news-more-btn { background: none; border: none; color: #4ff3ff; font-weight: 800; font-size: 13px; padding: 4px 2px; cursor: pointer; }
     .news-meta { font-size: 11px; color: var(--muted); margin-top: 4px; }
     .news-tag { font-size: 10px; font-weight: 900; padding: 1px 6px; border-radius: 999px; background: rgba(255,77,94,.18); color: var(--red); vertical-align: middle; }
     .news-dot { color: #4ff3ff; }
@@ -2378,7 +2380,7 @@
             <div class="prop-name">${p.name}</div>
             <div class="muted small">${p.team} · ${p.pos}${p.injury && !p.out ? ` · <span style="color:var(--yellow)">${p.injury}</span>` : ""}${(() => {
               const pl = playerById(p.playerId), pr = pl && pl.practice;
-              const fresh = newsForPlayer(pl).find(n => Date.now() - new Date(n.t) < 864e5);
+              const fresh = newsForPlayer(pl).find(n => isImportant(n) && Date.now() - new Date(n.t) < 864e5);
               return (pr && !p.out ? ` · <span class="prac-${pr.status}">${{ Full: "Full practice", Limited: "Limited practice", DNP: "DNP" }[pr.status]}</span>` : "")
                 + (fresh ? ` · <span class="news-dot" title="${fresh.h.replace(/"/g, "&quot;")}">📰 ${ago(fresh.t)}</span>` : "");
             })()}</div>
@@ -2962,13 +2964,34 @@
       <div class="news-meta">ESPN · ${ago(n.t)}</div>
     </a>`;
   }
+  // Only news that can change a bet: injuries, practice, lineup/role changes,
+  // roster moves, insider scoops. Recaps, previews and opinion pieces are skipped.
+  const NEWS_KEEP = /injur|practice|participant|limited|questionable|doubtful|ruled out|\bout\b|inactive|\bIR\b|injured reserve|return|activated|concussion|illness|hamstring|ankle|knee|groin|shoulder|bench|start(s|ing|er)?\b|demot|promot|snap|workload|role|sign(s|ed|ing)?\b|releas|waiv|trade|traded|acquir|suspend|arrest|elevat|kicker|qb change|out for|game-time|status|expected to play|will play|won't play|miss(es|ing)?\b|surgery|mri|week-to-week|day-to-day|noncommittal|named (the )?starter|starting (qb|quarterback)/i;
+  const NEWS_SKIP = /\b(beat|beats|edge|edges|rout|routs|lift|lifts|top|tops|stun|stuns|rally|rallies|holds off|outlast)\b.*\b(to|past|over|in)\b|recap|preview|picks|predictions|odds for|power rankings|draft order|mock draft|rules|takeaways|grades|winners and losers|trolls|arrivals|what we learned|best bets|early bets|fantasy football|\?\s*$/i;
+  const isImportant = n => n.insider || (!NEWS_SKIP.test(n.h) && NEWS_KEEP.test(n.h + " " + n.d));
+
   // Slots: <div data-newsfor="player:ID"> or <div data-newsfor="game:KC,LA">
+  // Shows the 2 most recent important stories; "More news" opens up to 4 more.
   function newsSlotHtml(spec) {
     const [kind, key] = spec.split(":");
-    const list = kind === "player" ? newsForPlayer(playerById(key)) : newsForTeams(key.split(","));
-    if (!list.length) return kind === "player" ? "" : `<div class="muted small">No team news in the last week yet.</div>`;
-    return `${kind === "player" ? `<div class="mb-h">📰 Latest news</div>` : ""}${list.slice(0, kind === "player" ? 3 : 6).map(newsItemHtml).join("")}`;
+    const maxAge = (kind === "player" ? 7 : 4) * 864e5;
+    const list = (kind === "player" ? newsForPlayer(playerById(key)) : newsForTeams(key.split(",")))
+      .filter(n => isImportant(n) && Date.now() - new Date(n.t) < maxAge);
+    if (!list.length) return kind === "player" ? "" : `<div class="muted small">No injury, practice or roster news this week.</div>`;
+    const top = list.slice(0, 2), more = list.slice(2, 6);
+    return `${kind === "player" ? `<div class="mb-h">📰 Latest news</div>` : ""}
+      ${top.map(newsItemHtml).join("")}
+      ${more.length ? `<div class="news-more hidden">${more.map(newsItemHtml).join("")}</div>
+        <button class="news-more-btn" data-newsmore>More news (${more.length}) ↓</button>` : ""}`;
   }
+  document.addEventListener("click", e => {
+    const b = e.target.closest("[data-newsmore]");
+    if (!b) return;
+    const box = b.parentElement.querySelector(".news-more");
+    const opening = box.classList.contains("hidden");
+    box.classList.toggle("hidden", !opening);
+    b.textContent = opening ? "Less news ↑" : `More news (${box.children.length}) ↓`;
+  });
   function updateNewsSlots() {
     document.querySelectorAll("[data-newsfor]").forEach(el => { el.innerHTML = newsSlotHtml(el.dataset.newsfor); });
   }
@@ -2981,7 +3004,7 @@
       if (newsSeen.has(n.id)) return;
       newsSeen.add(n.id);
       if (newsFirstRun || Date.now() - new Date(n.t) > 6 * 3600e3) return;   // no flood of old stories
-      const who = n.players.find(k => mine.has(k));
+      const who = isImportant(n) && n.players.find(k => mine.has(k));
       if (who) toast(`📰 <b>${n.insider ? "Insider news" : "News"}:</b> ${n.h}`, "info");
     });
     newsFirstRun = false;
@@ -6053,7 +6076,7 @@
 
     // The storyline: what both teams are playing for
     const story = opp ? [raceText(p.team), raceText(opp)].filter(Boolean) : [];
-    const latest = newsForPlayer(playerById(p.playerId)).find(n => Date.now() - new Date(n.t) < 3 * 864e5);
+    const latest = newsForPlayer(playerById(p.playerId)).find(n => isImportant(n) && Date.now() - new Date(n.t) < 3 * 864e5);
     if (latest) story.push(`📰 <b>Latest (${ago(latest.t)}):</b> ${latest.h}`);
     const fun = playerAngles(playerById(p.playerId), p.stat).filter(x => x.fun);
     fun.forEach(x => story.push(`${x.icon} <b>${x.title}.</b>`));
