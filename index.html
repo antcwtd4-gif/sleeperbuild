@@ -574,6 +574,8 @@
     }
     .mb { margin-top: 14px; border: 1px solid rgba(79, 243, 255, .35); }
     .mb-top { margin: 0 0 14px; }
+    .mb-more.hidden { display: none; }
+    .mb-toggle { margin-top: 12px; }
     .mb-take { display: grid; gap: 6px; font-size: 14px; line-height: 1.4; padding: 10px 12px; border-radius: 10px; background: rgba(79, 243, 255, .07); }
     .mb-sec { margin-top: 14px; }
     .mb-h { font-weight: 800; font-size: 13px; letter-spacing: .03em; margin-bottom: 6px; color: #4ff3ff; }
@@ -2770,14 +2772,14 @@
         <button class="close-btn" data-close-game title="Close">✕</button>
       </div>
       <div id="gpMini" class="mini-slips gp-mini"></div>
-      ${preGame ? takeCardHtml(g) : ""}
+      ${preGame ? matchupBreakdownHtml(g) : ""}
       ${preGame
         ? `${gameBoardHtml(g)}
            <button class="jump-btn" data-jumpinfo>📊 Odds, weather, injuries and leans ↓</button>
            <div id="gamecast" class="hidden"></div>`
         : `<div id="gamecast"></div>
            <button class="jump-btn" data-jumpboard>📋 Jump to the full player board ↓</button>`}
-      ${matchupBreakdownHtml(g)}
+      ${preGame ? "" : matchupBreakdownHtml(g)}
       <div class="gp-grid" id="gpInfo">
         <div class="gp-box"><h4>Odds</h4>${oddsHtml}</div>
         <div class="gp-box ${wxClass(w)}"><div class="wx"></div><h4>Weather</h4>${wxHtml}</div>
@@ -2827,10 +2829,8 @@
       window.scrollTo(0, y);
       return;
     }
-    if (e.target.closest("[data-jumpbreakdown]")) {
-      document.getElementById("gpBreakdown").scrollIntoView({ behavior: "smooth", block: "start" });
-      return;
-    }
+    const tb = e.target.closest("[data-togglebreakdown]");
+    if (tb) { toggleBreakdown(tb); return; }
     if (e.target.closest("[data-jumpinfo]")) {
       document.getElementById("gpInfo").scrollIntoView({ behavior: "smooth", block: "start" });
       return;
@@ -5667,10 +5667,13 @@
       </div>`).join("") : `<div class="muted small">No revenge games, birthdays or breakout signs for the key players this week.</div>`;
 
     const take = bettorsTake(g);
+    const open = openBreakdowns().has(g.id);
     return `
-      <div class="gp-box mb" id="gpBreakdown">
-        <h4>🧠 Matchup breakdown</h4>
-        ${take.length ? `<div class="mb-take">${take.map(x => `<div>${x}</div>`).join("")}</div>` : ""}
+      <div class="gp-box mb mb-top" id="gpBreakdown">
+        <h4>🧠 The bettor's take</h4>
+        ${take.length ? `<div class="mb-take">${take.map(x => `<div>${x}</div>`).join("")}</div>` : `<div class="muted small">Lines and records show up after the next data update.</div>`}
+        <button class="jump-btn mb-toggle" data-togglebreakdown>${open ? "Hide breakdown ↑" : "Full matchup breakdown ↓"}</button>
+        <div class="mb-more ${open ? "" : "hidden"}">
         <div class="mb-sec"><div class="mb-h">🏟️ What's at stake</div>
           <div class="small">${[raceText(g.away), raceText(g.home)].filter(Boolean).join(" ") || "Standings show up after the next data update."}</div></div>
         <div class="mb-sec"><div class="mb-h">📋 Tale of the tape</div>${tape}</div>
@@ -5679,18 +5682,24 @@
         <div class="mb-sec"><div class="mb-h">🩹 Key absences</div>${absences}</div>
         <div class="mb-sec"><div class="mb-h">🤝 Last meetings</div>${h2h}</div>
         <div class="muted small" style="margin-top:8px">Trends and storylines, not guarantees. Revenge and birthday games are fun angles; usage and game script carry more weight.</div>
+        <button class="jump-btn mb-toggle" data-togglebreakdown data-bottom>Hide breakdown ↑</button>
+        </div>
       </div>`;
   }
+  // games whose full breakdown is open (a function so it works before this line runs)
+  function openBreakdowns() { return window.__sbOpen || (window.__sbOpen = new Set()); }
 
-  // The short version at the top of the game screen
-  function takeCardHtml(g) {
-    const take = bettorsTake(g);
-    if (!take.length) return "";
-    return `<div class="gp-box mb mb-top">
-      <h4>🧠 The bettor's take</h4>
-      <div class="mb-take">${take.slice(0, 4).map(x => `<div>${x}</div>`).join("")}</div>
-      <button class="jump-btn" data-jumpbreakdown>Full matchup breakdown ↓</button>
-    </div>`;
+  // Opens/closes the breakdown in place, no jumping around the page
+  function toggleBreakdown(btn) {
+    const card = document.getElementById("gpBreakdown");
+    const more = card.querySelector(".mb-more");
+    const opening = more.classList.contains("hidden");
+    more.classList.toggle("hidden", !opening);
+    if (opening) openBreakdowns().add(selectedGame); else openBreakdowns().delete(selectedGame);
+    card.querySelector("[data-togglebreakdown]:not([data-bottom])").textContent = opening ? "Hide breakdown ↑" : "Full matchup breakdown ↓";
+    // closing from the bottom button: bring the card's top back into view
+    if (!opening && btn.dataset.bottom !== undefined && card.getBoundingClientRect().top < 0)
+      card.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   // =========================================================
