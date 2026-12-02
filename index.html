@@ -6799,7 +6799,7 @@
         <span>Over ${p.line} in <b class="${hits / tops.length >= 0.6 ? "hit" : hits / tops.length <= 0.4 ? "miss" : ""}">${hits} of ${tops.length}</b></span>
 
       </div>
-      <button class="vp-toggle" data-vptoggle>${vpOpen ? "Hide the list ↑" : `See all ${d.weeks.length} week${d.weeks.length === 1 ? "" : "s"} ↓`}</button>
+      <button class="vp-toggle" data-vptoggle>${vpOpen ? "Hide the list ↑" : `See all ${d.weeks.length} ${NBA ? "game" : "week"}${d.weeks.length === 1 ? "" : "s"} ↓`}</button>
       <table class="vp-table ${vpOpen ? "" : "hidden"}">
         <tr><th>${NBA ? "Date" : "Week"}</th><th>Who faced them</th><th>${p.stat}</th></tr>
         ${rows}
@@ -6814,7 +6814,7 @@
     save("vpOpen", vpOpen);
     const table = b.parentElement.querySelector(".vp-table");
     table.classList.toggle("hidden", !vpOpen);
-    b.textContent = vpOpen ? "Hide the list ↑" : `See all ${table.rows.length - 1} week${table.rows.length === 2 ? "" : "s"} ↓`;
+    b.textContent = vpOpen ? "Hide the list ↑" : `See all ${table.rows.length - 1} ${NBA ? "game" : "week"}${table.rows.length === 2 ? "" : "s"} ↓`;
   });
 
   // Moves the line while you drag: chart, colors and hit rate update live
