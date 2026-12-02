@@ -1,7 +1,7 @@
 {
-  "name": "SleeperBuild",
-  "short_name": "SleeperBuild",
-  "description": "NFL player prop research, slip builder and live slip tracker.",
+  "name": "CrazyBuild",
+  "short_name": "CrazyBuild",
+  "description": "NFL + NBA player prop research, slip builder and live slip tracker.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

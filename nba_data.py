@@ -1,6 +1,6 @@
 """
 nba_data.py
-Builds nba.js (window.NBA_DATA) for SleeperBuild's NBA side, from ESPN's free
+Builds nba.js (window.NBA_DATA) for CrazyBuild's NBA side, from ESPN's free
 NBA data: the daily schedule, every game's box score, and the injury list.
 
 It uses the same shape as data.js (the NFL side), so the site's board, charts,
@@ -45,7 +45,7 @@ def season_start(today):
 def get_json(url, tries=3):
     for attempt in range(tries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (SleeperBuild)"})
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (CrazyBuild)"})
             with urllib.request.urlopen(req, timeout=30) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except Exception:

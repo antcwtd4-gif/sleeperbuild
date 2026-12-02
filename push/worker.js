@@ -1,4 +1,4 @@
-// SleeperBuild alerts server (a Cloudflare Worker).
+// CrazyBuild alerts server (a Cloudflare Worker).
 //
 // It only remembers two things for each phone that turned alerts on:
 //   - the phone's push address (so a notification can reach it)

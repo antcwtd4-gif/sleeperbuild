@@ -407,7 +407,7 @@ def _plain(html, limit=160):
 
 
 def read_feed(source, url):
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (SleeperBuild news hub)"})
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (CrazyBuild news hub)"})
     with urllib.request.urlopen(req, timeout=20) as resp:
         root = ET.fromstring(resp.read())
     local = lambda el: el.tag.rsplit("}", 1)[-1]
@@ -464,7 +464,7 @@ def _previous_hub_images():
 def _page_image(url):
     """The story's share picture (og:image), read from the top of its page."""
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; SleeperBuild news hub)"})
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; CrazyBuild news hub)"})
         with urllib.request.urlopen(req, timeout=8) as resp:
             head = resp.read(300_000).decode("utf-8", "ignore")
         for pat in (r'<meta[^>]+(?:property|name)=["\'](?:og:image|twitter:image)(?::src)?["\'][^>]*content=["\']([^"\']+)',
@@ -664,7 +664,7 @@ def game_weather(g):
 def nws_weather(lat, lon, g):
     """Backup forecast from the US National Weather Service (free, no key)."""
     def get(url):
-        req = urllib.request.Request(url, headers={"User-Agent": "SleeperBuild (sports research site)", "Accept": "application/geo+json"})
+        req = urllib.request.Request(url, headers={"User-Agent": "CrazyBuild (sports research site)", "Accept": "application/geo+json"})
         with urllib.request.urlopen(req, timeout=30) as resp:
             return json.loads(resp.read().decode("utf-8"))
     hourly_url = get(f"https://api.weather.gov/points/{lat:.4f},{lon:.4f}")["properties"]["forecastHourly"]

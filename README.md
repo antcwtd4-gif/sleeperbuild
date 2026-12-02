@@ -1,5 +1,5 @@
 # sleeperbuild
-SleeperBuild: NFL player prop research, slip builder and live slip tracker
+CrazyBuild: NFL player prop research, slip builder and live slip tracker
 
 ## Phone alerts (optional)
 

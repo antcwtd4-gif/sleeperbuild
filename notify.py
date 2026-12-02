@@ -1,4 +1,4 @@
-"""SleeperBuild phone alerts.
+"""CrazyBuild phone alerts.
 
 Runs in the GitHub workflow after update_data.py. For every phone that turned
 alerts on, it checks the slips that phone is tracking and sends a notification:
@@ -241,7 +241,7 @@ def alerts_for(device, ctx):
     want = lambda k: prefs.get(k, True)
     out = []
     if prefs.get("testAt"):                              # the "Send me a test" button
-        out.append((f"test|{prefs['testAt']}", {"title": "🧪 SleeperBuild test alert",
+        out.append((f"test|{prefs['testAt']}", {"title": "🧪 CrazyBuild test alert",
             "body": "If you can read this, alerts work. You'll hear from us when your legs hit. 💰", "tag": "test"}))
     for slip in device.get("slips") or []:
         legs = slip.get("legs") or []
@@ -462,7 +462,7 @@ def main():
         if len(todo) > MAX_PER_PHONE:                 # don't blow up the phone: roll the rest into one
             extra = len(todo) - (MAX_PER_PHONE - 1)
             send_list = todo[:MAX_PER_PHONE - 1] + [("summary", {"title": f"🔔 {extra} more updates on your slips",
-                                                                   "body": "Open SleeperBuild to see them all.", "tag": "summary"})]
+                                                                   "body": "Open CrazyBuild to see them all.", "tag": "summary"})]
         for key, msg in send_list:
             msg = {**msg, "url": "./#myslips"}
             res = send_push(dev["sub"], msg, keys)

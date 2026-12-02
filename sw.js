@@ -1,4 +1,4 @@
-// SleeperBuild service worker: lets the app install on phones and open
+// CrazyBuild service worker: lets the app install on phones and open
 // even with a bad connection. Always tries the network first, so you get
 // fresh lines and data whenever you're online; the saved copy is only a backup.
 const CACHE = "sleeperbuild-v1";   // saved copies (the app falls back to these offline or on a slow connection)
@@ -41,7 +41,7 @@ self.addEventListener("fetch", e => {
 self.addEventListener("push", e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : "" }; }
-  e.waitUntil(self.registration.showNotification(d.title || "SleeperBuild", {
+  e.waitUntil(self.registration.showNotification(d.title || "CrazyBuild", {
     body: d.body || "",
     icon: "icons/icon-192.png",
     badge: "icons/icon-192.png",
