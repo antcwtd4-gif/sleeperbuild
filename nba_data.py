@@ -269,6 +269,39 @@ def nba_news():
     return out
 
 
+NBA_FANTASY_FEEDS = [("RotoWire", "https://www.rotowire.com/rss/news.php?sport=NBA"),
+                     ("FantasyPros", "https://www.fantasypros.com/nba/rss/news.xml"),
+                     ("Razzball", "https://basketball.razzball.com/feed"),
+                     ("ESPN Fantasy", "https://www.espn.com/espn/rss/fantasy/news")]
+
+
+def nba_fantasy_news():
+    """Fantasy basketball headlines (the same feed reader the NFL side uses)."""
+    try:
+        from update_data import read_feed
+    except Exception as err:
+        print(f"  fantasy feeds unavailable ({err})")
+        return []
+    seen, items, per = set(), [], defaultdict(int)
+    for source, url in NBA_FANTASY_FEEDS:
+        try:
+            got = read_feed(source, url)
+        except Exception as err:
+            print(f"  fantasy: {source} didn't work ({err})")
+            continue
+        for it in got:
+            if source == "ESPN Fantasy" and re.search(r"\b(nfl|football|quarterback|wide receiver|running back|tight end|qb|wr|rb|te)\b", it["t"] + " " + it.get("x", ""), re.I):
+                continue                                   # ESPN's feed mixes in football
+            key = re.sub(r"\W+", "", it["t"].lower())[:60]
+            if key in seen or per[source] >= 12:
+                continue
+            seen.add(key); per[source] += 1
+            items.append(it)
+    items.sort(key=lambda x: x["d"], reverse=True)
+    print(f"  {len(items)} fantasy basketball stories")
+    return items[:30]
+
+
 # ---------------------------------------------------------------------------
 # 5. PrizePicks lines (OddsPapi). Shares the monthly request count with the
 #    NFL side (prizepicks_cache.json), so both stay under the plan together.
@@ -677,14 +710,17 @@ def main():
     print("NBA 4) News")
     news = nba_news()
 
-    # The Hub's gaming tab is the same for both sports: borrow it from data.js
+    # The Hub's gaming and movies/TV tabs are the same for both sports: borrow them from data.js
     hub = {"nba": news}
     try:
         with open(os.path.join(HERE, "data.js"), encoding="utf-8") as f:
             txt = f.read()
-        hub["games"] = json.loads(txt[txt.index("=") + 1:].rstrip().rstrip(";")).get("hub", {}).get("games", [])
+        nfl_hub = json.loads(txt[txt.index("=") + 1:].rstrip().rstrip(";")).get("hub", {})
+        hub["games"] = nfl_hub.get("games", [])
+        hub["tv"] = nfl_hub.get("tv", [])
     except Exception:
         pass
+    hub["fantasy"] = nba_fantasy_news()
 
     print("NBA 5) PrizePicks lines")
     try:

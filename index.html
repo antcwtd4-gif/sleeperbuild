@@ -1765,6 +1765,28 @@
     .hub-tab { flex-shrink: 0; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; font-weight: 700; cursor: pointer; }
     .hub-tab.on { background: var(--green); color: #0b0d12; border-color: var(--green); }
     .hub-list { display: grid; gap: 10px; }
+    .hub-mine { display: inline-block; color: #ffd24f; font-size: 11px; font-weight: 900; letter-spacing: .3px; margin-bottom: 3px; }
+    .hub-item:has(.hub-mine) { border-color: rgba(255,210,79,.55); box-shadow: 0 0 12px rgba(255,210,79,.12); }
+    .hub-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+    .hub-chip { font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(124,255,79,.1); color: var(--green); border: 1px solid rgba(124,255,79,.3); cursor: pointer; }
+    .hub-chip:hover { background: rgba(124,255,79,.2); }
+    .hub-card { padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel-2); line-height: 1.55; }
+    .hub-card-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+    .hub-jim { border-color: rgba(124,255,79,.45); background: linear-gradient(135deg, rgba(124,255,79,.08), var(--panel-2) 60%); }
+    .hub-jim .hub-card-h { justify-content: flex-start; }
+    .hub-jim-face .bot-svg { width: 38px; height: 38px; }
+    .hub-rows { font-size: 14px; }
+    .hub-link, .hub-row { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+    .hub-link { color: var(--green); font-weight: 700; text-decoration: underline; text-decoration-color: rgba(124,255,79,.35); text-underline-offset: 3px; }
+    .hub-row { display: block; width: 100%; padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,.05); font-size: 13.5px; }
+    .hub-rows .hub-row { display: inline; width: auto; border: 0; padding: 0; }
+    .hub-row:hover b { color: var(--green); }
+    .hub-moves { margin-bottom: 6px; }
+    .mv-down { color: #ff7a7a; font-weight: 800; } .mv-up { color: var(--green); font-weight: 800; }
+    .hub-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
+    @media (max-width: 560px) { .hub-two { grid-template-columns: 1fr; } }
+    .hub-mine-row { margin-top: 4px; color: #ffd24f; font-weight: 700; font-size: 13px; }
+    .hub-card-btns { margin-top: 10px; }
     #hubPanel { touch-action: pan-y; }
     #hubPanel .hub-tabs { touch-action: pan-x pan-y; }
     #hubPanel .hub-item { -webkit-user-drag: none; -webkit-touch-callout: none; }
@@ -4903,7 +4925,7 @@
   // Tapping a story opens it on the original site.
   // =========================================================
   const HUB_MAIN = NBA ? "nba" : "nfl";        // the sport's own news tab
-  const HUB_TABS = [["top", "🔥 Top"], [HUB_MAIN, NBA ? "🏀 NBA" : "🏈 NFL"], ["fantasy", "📊 Fantasy"], ["games", "🎮 Gaming"]];
+  const HUB_TABS = [["top", "🔥 Top"], [HUB_MAIN, NBA ? "🏀 NBA" : "🏈 NFL"], ["inj", "🚑 Injuries"], ["fantasy", "📊 Fantasy"], ["games", "🎮 Gaming"], ["tv", "🎬 Movies & TV"]];
   const HUB_LIVE = NBA ? [
     ["nba", "ESPN", "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/news?limit=40", "json"],
     ["nba", "CBS Sports", "https://www.cbssports.com/rss/headlines/nba/"],
@@ -4916,7 +4938,7 @@
     ["fantasy", "RotoWire", "https://www.rotowire.com/rss/news.php?sport=NFL"],
   ];
   let hubTab = load("hubTab", "top");
-  let hubLive = { [HUB_MAIN]: [], fantasy: [], games: [] }, hubLiveAt = 0;
+  let hubLive = { [HUB_MAIN]: [], fantasy: [], games: [], tv: [] }, hubLiveAt = 0;
   const hubKey = t => String(t).toLowerCase().replace(/\W+/g, "").slice(0, 60);
   const hubPlain = (h, n = 160) => { const d = document.createElement("div"); d.innerHTML = h || ""; const t = (d.textContent || "").replace(/\s+/g, " ").trim(); return t.length <= n ? t : t.slice(0, n).replace(/\s\S*$/, "") + "…"; };
   function hubParse(xml, source) {
@@ -4977,11 +4999,152 @@
     });
     return out.sort((a, b) => (b.d || "").localeCompare(a.d || ""));
   }
+  // =========================================================
+  // HUB EXTRAS: your players first, injuries, Jim's nightly card,
+  // line moves and the last slate's recap
+  // =========================================================
+  const HUB_INJ_RE = /\b(injur\w*|ruled out|will not play|won'?t play|questionable|doubtful|day-to-day|sidelined|scratch\w*|hamstring|ankle|knee|concussion|groin|calf|achilles|acl|mcl|sprain\w*|strain\w*|surgery|mri|torn|fracture\w*|injured reserve|activated|load management|illness|game-time decision|out (for|indefinitely|tonight|vs|against)|(is|be|listed) out|return\w* (from|to the lineup))\b/i;
+  const newest = (a, b) => (b.d || "").localeCompare(a.d || "");
+  const escRe = t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Players on the slip you're building and on slips you're tracking (still going)
+  function myPlayers() {
+    const ids = new Set();
+    slip.forEach(l => ids.add(l.id.split("|")[0]));
+    tracked.forEach(t => { let s = null; try { s = slipLive(t); } catch {} if (s && (s.won || s.lost)) return; t.legs.forEach(l => ids.add(l.id.split("|")[0])); });
+    return [...ids].filter(id => !isForeign(id)).map(playerById).filter(Boolean).map(p => {
+      const parts = p.name.replace(/\s+(Jr\.?|Sr\.?|II|III|IV)$/i, "").split(" ");
+      const last = parts[parts.length - 1];
+      return { p, re: new RegExp(`\\b(${escRe(p.name)}${last.length >= 5 ? "|" + escRe(last) : ""})\\b`) };
+    });
+  }
+  // Players a story is about (full names only), for the tap-to-open chips
+  let hubPeople = null;
+  function storyPlayers(x) {
+    if (x._pl) return x._pl;
+    if (!hubPeople) hubPeople = DATA.players.filter(p => (p.games || []).length >= 3 && p.name && p.name.includes(" ") && !isDef(p.pos)).map(p => ({ p, k: p.name.toLowerCase() }));
+    const text = (x.t + " " + (x.x || "")).toLowerCase();
+    x._pl = hubPeople.filter(e => text.includes(e.k)).slice(0, 3).map(e => e.p);
+    return x._pl;
+  }
+  // Biggest PrizePicks line moves since lines opened
+  function lineMoves(limit = 6) {
+    const out = [];
+    Object.keys(DATA.ppHistory || {}).forEach(id => {
+      const p = byId(id);
+      if (!p || p.out) return;
+      const w = weekMove(p);
+      if (w && w.big) out.push({ p, w, rel: Math.abs(w.diff) / Math.max(1, w.open) });
+    });
+    return out.sort((a, b) => b.rel - a.rel).slice(0, limit);
+  }
+  // The last finished slate: how PrizePicks lines did, and your slips
+  function lastSlateRecap() {
+    const H = DATA.ppHistory || {};
+    const weeks = new Set();
+    Object.values(H).forEach(h => Object.keys(h).forEach(w => weeks.add(Number(w))));
+    for (const w of [...weeks].sort((a, b) => b - a)) {
+      const rows = [];
+      Object.entries(H).forEach(([id, h]) => {
+        if (!h[w]) return;
+        const [pid, stat] = id.split("|");
+        const pl = playerById(pid);
+        const g = pl && (pl.games || []).find(x => Number(x.week) === w);
+        if (!g || typeof g[stat] !== "number") return;
+        const line = h[w][1] ?? h[w][0];
+        if (line == null || g[stat] === line) return;
+        rows.push({ pl, id, stat, line, v: g[stat], over: g[stat] > line, by: (g[stat] - line) / Math.max(1, line) });
+      });
+      if (rows.length < 8) continue;
+      const mine = tracked.filter(t => t.legs.some(l => !isForeign(l.id) && Number(l.week) === w)).map(t => { let s = null; try { s = slipLive(t); } catch {} return { t, s }; }).filter(x => x.s && (x.s.won || x.s.lost));
+      return { w, n: rows.length, overs: rows.filter(r => r.over).length,
+        smash: rows.filter(r => r.over).sort((a, b) => b.by - a.by).slice(0, 4),
+        flop: rows.filter(r => !r.over).sort((a, b) => a.by - b.by).slice(0, 3), mine };
+    }
+    return null;
+  }
+  // Notable players out on the slate (by how much they usually produce)
+  function slateOuts(limit = 4) {
+    const teams = new Set(slateGames(DATA, CUR).flatMap(g => [g.away, g.home]));
+    const big = pl => { const st = mainStatFor(pl); const v = (pl.games || []).slice(0, 10).map(g => g[st]).filter(x => typeof x === "number"); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; };
+    return DATA.players.filter(pl => teams.has(pl.team) && (pl.games || []).length >= 5 && !isDef(pl.pos) && injuryOf(pl) && !/probable/i.test(injuryOf(pl)))
+      .map(pl => ({ pl, v: big(pl), out: isOut(pl) })).sort((a, b) => (b.out - a.out) || (b.v - a.v)).slice(0, limit);
+  }
+  const statShort = st => ({ "Pts+Rebs+Asts": "PRA", "Pts+Rebs": "P+R", "Pts+Asts": "P+A", "Rebs+Asts": "R+A", "3-PT Made": "3PM", "Blocked Shots": "Blocks", "Rush + Rec Yds": "Rush+Rec" })[st] || st;
+  const moveRow = m => `<button class="hub-row" data-hubplayer="${m.p.id}"><b>${shortName(m.p.name)}</b> ${statShort(m.p.stat)} <span class="${m.w.dir === "down" ? "mv-down" : "mv-up"}">${m.w.open} → ${m.w.now}</span></button>`;
+
+  // Jim's card: the slate in 30 seconds (cached ~10 minutes; the props part is the slow bit)
+  let tonightCache = null;
+  function tonightHtml() {
+    if (tonightCache && Date.now() - tonightCache.at < 10 * 60e3) return tonightCache.html;
+    let html = "";
+    try {
+      const games = slateGames(DATA, CUR);
+      if (games.length) {
+        const looks = rankGames(DATA, CUR, games), best = looks[0];
+        const teams = [...new Set(games.flatMap(g => [g.away, g.home]))];
+        const outs = slateOuts(3).filter(o => o.out);
+        const mv = lineMoves(1)[0];
+        const fav = topProps(DATA, teams, null, 1)[0];
+        const today = new Date(games[0].day + "T12:00:00").toDateString() === new Date().toDateString();
+        const rows = [];
+        rows.push(`🏟️ <b>Best game:</b> <button class="hub-link" data-hubgame="${best.g.id}">${teamName(best.g.away)} @ ${teamName(best.g.home)}</button>${best.total != null ? ` · O/U ${best.total}` : ""}`);
+        if (outs.length) rows.push(`🚑 <b>Out:</b> ${outs.map(o => `${shortName(o.pl.name)} <span class="muted">${o.pl.team}</span>`).join(", ")}`);
+        if (mv) rows.push(`${mv.w.dir === "down" ? "📉" : "📈"} <b>Biggest move:</b> ${moveRow(mv)}`);
+        if (fav) { const p = byId(fav.id); rows.push(`🎯 <b>My favorite:</b> <button class="hub-link" data-hubplayer="${fav.id}">${shortName(p.name)} ${sideWord(fav.side)} ${fav.line ?? p.line} ${statShort(p.stat)}</button> <span class="muted">(${fav.pct}%)</span>`); }
+        html = `<div class="hub-card hub-jim">
+          <div class="hub-card-h"><span class="hub-jim-face">${(document.querySelector("#botFab .bot-svg") || {}).outerHTML || "🤖"}</span>
+            <div><b>${NBA ? (today ? "Tonight" : "Next slate") : "This week"} in 30 seconds</b><div class="muted small">Jim Bot · ${games.length} game${games.length > 1 ? "s" : ""}${today ? "" : " · " + niceTime(games[0].day, games[0].time).split(" ")[0]}</div></div></div>
+          <div class="hub-rows">${rows.join("<br>")}</div>
+          <div class="hub-card-btns"><button class="track-btn" data-hubask="games">💬 Ask Jim for more</button></div>
+        </div>`;
+      }
+    } catch (e) { console.error(e); }
+    tonightCache = { at: Date.now(), html };
+    return html;
+  }
+  function movesCardHtml() {
+    const mv = lineMoves(6);
+    if (!mv.length) return "";
+    return `<div class="hub-card"><div class="hub-card-h"><b>📈 Line moves</b><span class="muted small">PrizePicks, since lines opened${DATA.ppUpdated ? " · " + ago(DATA.ppUpdated) : ""}</span></div>
+      <div class="hub-moves">${mv.map(moveRow).join("")}</div>
+      <div class="muted small">Lines move when money or news comes in. A drop on an over means the book thinks it got harder to stay under, or news hit.</div></div>`;
+  }
+  function recapCardHtml() {
+    const r = lastSlateRecap();
+    if (!r) return "";
+    const pct = Math.round(r.overs / r.n * 100);
+    const row = x => `<button class="hub-row" data-hubplayer="${x.id}"><b>${shortName(x.pl.name)}</b> ${x.v} ${statShort(x.stat)} <span class="muted">(line ${x.line})</span></button>`;
+    const label = NBA ? (() => { const d = new Date(new Date(DATA.dayOne + "T12:00:00").getTime() + (r.w - 1) * 864e5); const y = new Date(Date.now() - 864e5); return d.toDateString() === y.toDateString() ? "Last night" : d.toDateString() === new Date().toDateString() ? "Today's early games" : wkLabelS(CUR, r.w); })() : `Week ${r.w}`;
+    return `<div class="hub-card"><div class="hub-card-h"><b>🧾 ${label}: how the lines did</b><span class="muted small">${r.n} PrizePicks lines</span></div>
+      <div><b>${pct}%</b> went over, ${100 - pct}% under.</div>
+      ${r.mine.length ? `<div class="hub-mine-row">Your slips: ${r.mine.map(x => `${x.s.won ? "💰" : "❌"} ${esc(x.t.name)}`).join(" · ")}</div>` : ""}
+      <div class="hub-two"><div><span class="an-h">🔥 SMASHED</span>${r.smash.map(row).join("")}</div><div><span class="an-h">🥶 FELL SHORT</span>${r.flop.map(row).join("")}</div></div></div>`;
+  }
+  function injuriesCardHtml() {
+    const outs = slateOuts(12);
+    if (!outs.length) return "";
+    return `<div class="hub-card"><div class="hub-card-h"><b>🚑 On the injury report</b><span class="muted small">${NBA ? "next slate" : "this week"} · biggest names first</span></div>
+      ${outs.map(o => `<button class="hub-row" data-hubplayer="${propId(o.pl.id, mainStatFor(o.pl))}">${o.out ? "🚫" : "🩹"} <b>${o.pl.name}</b> <span class="muted">${o.pl.team} ${o.pl.pos}</span> · ${esc(injuryOf(o.pl))}</button>`).join("")}
+      <div class="muted small">${NBA ? "Lineups lock about 30 minutes before tip-off." : "Inactives drop about 90 minutes before kickoff."}</div></div>`;
+  }
   function hubList() {
-    if (hubTab !== "top") return hubItems(hubTab).slice(0, 40);
-    // Top: newest first, but a mix of all three
-    const lists = [HUB_MAIN, "fantasy", "games"].map(c => hubItems(c).slice(0, 12));
-    return lists.flat().sort((a, b) => (b.d || "").localeCompare(a.d || "")).slice(0, 36);
+    let list;
+    const sportNews = () => { const seen = new Set(); return [HUB_MAIN, "fantasy"].flatMap(c => hubItems(c)).filter(x => { const k = hubKey(x.t); if (seen.has(k)) return false; seen.add(k); return true; }); };
+    if (hubTab === "inj") list = sportNews().filter(x => HUB_INJ_RE.test(x.t + " " + (x.x || ""))).sort(newest).slice(0, 40);
+    else if (hubTab !== "top") list = hubItems(hubTab).slice(0, 40);
+    else list = [HUB_MAIN, "fantasy", "games", "tv"].map(c => hubItems(c).slice(0, 10)).flat().sort(newest).slice(0, 36);
+    // Stories about players on your slips go first, with a gold tag
+    if (!["games", "tv"].includes(hubTab)) {
+      const mine = myPlayers();
+      if (mine.length) {
+        const pool = hubTab === "top" || hubTab === "inj" ? sportNews() : list;
+        const pinned = [];
+        pool.forEach(x => { if (pinned.length >= 5) return; const m = mine.find(e => e.re.test(x.t + " " + (x.x || ""))); if (m) pinned.push({ ...x, mine: m.p.name }); });
+        const keys = new Set(pinned.map(x => hubKey(x.t)));
+        list = [...pinned.sort(newest), ...list.filter(x => !keys.has(hubKey(x.t)))];
+      }
+    }
+    return list;
   }
   // No photo? Use the logo of the team (or the player's team) the story is about
   const ESPN_LOGO = { LA: "lar", WAS: "wsh" };
@@ -5001,7 +5164,7 @@
   function renderNewsHub() {
     const box = document.getElementById("hubPanel");
     const list = hubList();
-    const catChip = { nfl: "🏈 NFL", nba: "🏀 NBA", fantasy: "📊 Fantasy", games: "🎮 Gaming" };
+    const catChip = { nfl: "🏈 NFL", nba: "🏀 NBA", fantasy: "📊 Fantasy", games: "🎮 Gaming", tv: "🎬 TV" };
     const item = x => `
       <a class="hub-item" href="${esc(x.u)}" target="_blank" rel="noopener" draggable="false">
         ${(() => {
@@ -5011,9 +5174,11 @@
           return logo ? `<img class="hub-img hub-logo" src="${logo}" alt="" loading="lazy" onerror="this.outerHTML='${ph}'">` : ph.replace(/&quot;/g, '"');
         })()}
         <div class="hub-body">
+          ${x.mine ? `<div class="hub-mine">⭐ On your slip: ${esc(x.mine)}</div>` : ""}
           <div class="hub-h">${x.d && new Date(x.d).getTime() > hubSeenAt && hubSeenAt ? `<span class="hub-new">NEW</span> ` : ""}${esc(x.t)}</div>
           ${x.x && x.x !== x.t ? `<div class="hub-x">${esc(x.x)}</div>` : ""}
-          <div class="hub-meta">${hubTab === "top" ? `${catChip[x.cat]} · ` : ""}${esc(x.s)}${x.d ? ` · ${ago(x.d)}` : ""}</div>
+          <div class="hub-meta">${hubTab === "top" || hubTab === "inj" ? `${catChip[x.cat]} · ` : ""}${esc(x.s)}${x.d ? ` · ${ago(x.d)}` : ""}</div>
+          ${["games", "tv"].includes(x.cat) ? "" : (() => { const pl = storyPlayers(x); return pl.length ? `<div class="hub-chips">${pl.map(p => `<span class="hub-chip" role="button" data-hubplayer="${propId(p.id, mainStatFor(p))}">👤 ${esc(shortName(p.name))}</span>`).join("")}</div>` : ""; })()}
         </div>
       </a>`;
     box.innerHTML = `
@@ -5023,7 +5188,25 @@
         <div class="muted small">${NBA ? "NBA" : "NFL"}, fantasy and gaming news, all in one spot. Tap a story to read it. Swipe right to close.</div>
       </div>
       <div class="hub-tabs">${HUB_TABS.map(([k, label]) => `<button class="hub-tab ${k === hubTab ? "on" : ""}" data-hubtab="${k}">${label}</button>`).join("")}</div>
-      <div class="hub-list">${list.length ? list.map(item).join("") : `<div class="muted small" style="padding:16px 4px">No stories yet. They fill in with the next data update.</div>`}</div>`;
+      <div class="hub-list">${(() => {
+        const cards = [];
+        if (hubTab === "top") cards.push(`<div id="hubTonight">${tonightCache && Date.now() - tonightCache.at < 10 * 60e3 ? tonightCache.html : `<div class="hub-card hub-jim muted small">🤖 Jim's putting together the slate…</div>`}</div>`);
+        if (hubTab === "inj") cards.push(injuriesCardHtml());
+        const rows = list.map(item);
+        if (hubTab === "top" || hubTab === HUB_MAIN) {
+          const mv = movesCardHtml(), rc = recapCardHtml();
+          if (mv) rows.splice(Math.min(3, rows.length), 0, mv);
+          if (rc) rows.splice(Math.min(hubTab === "top" ? 9 : 6, rows.length), 0, rc);
+        }
+        const body = cards.join("") + rows.join("");
+        return body || `<div class="muted small" style="padding:16px 4px">${hubTab === "inj" ? "No injury news right now. 🙌" : "No stories yet. They fill in with the next data update."}</div>`;
+      })()}</div>`;
+    // Jim's card is the slow part: fill it in right after the page shows
+    if (hubTab === "top" && !(tonightCache && Date.now() - tonightCache.at < 10 * 60e3)) setTimeout(() => {
+      const el = document.getElementById("hubTonight");
+      const html = tonightHtml();
+      if (el) el.innerHTML = html;
+    }, 60);
   }
   function openNewsHub(swiped) {
     const box = document.getElementById("hubPanel");
@@ -5084,7 +5267,7 @@
 
   // The Hub tile that leads the games row: how many new stories since your last visit
   function hubTileHtml() {
-    const all = [HUB_MAIN, "fantasy", "games"].flatMap(c => (DATA.hub && DATA.hub[c]) || []);
+    const all = [HUB_MAIN, "fantasy", "games", "tv"].flatMap(c => (DATA.hub && DATA.hub[c]) || []);
     const fresh = hubSeenAt ? all.filter(x => x.d && new Date(x.d).getTime() > hubSeenAt).length : 0;
     const open = !document.getElementById("hubPanel").classList.contains("hidden");
     return `<button class="game-box hub-tile ${open ? "active" : ""} ${fresh && !open ? "hub-fresh" : ""}" data-hubtile title="The Hub: ${NBA ? "NBA" : "NFL"}, fantasy and gaming news${fresh ? ` (${fresh} new)` : ""}">
@@ -5095,7 +5278,12 @@
   document.getElementById("hubPanel").addEventListener("click", e => {
     if (e.target.closest("[data-back]")) return goBack();
     const t = e.target.closest("[data-hubtab]");
-    if (t) { hubTab = t.dataset.hubtab; save("hubTab", hubTab); renderNewsHub(); }
+    if (t) { hubTab = t.dataset.hubtab; save("hubTab", hubTab); renderNewsHub(); return; }
+    const pl = e.target.closest("[data-hubplayer]");
+    if (pl) { e.preventDefault(); e.stopPropagation(); const id = pl.dataset.hubplayer; goBack(); setTimeout(() => openLeg(id), 150); return; }
+    const gm = e.target.closest("[data-hubgame]");
+    if (gm) { e.preventDefault(); const id = gm.dataset.hubgame; goBack(); setTimeout(() => openGame(id), 150); return; }
+    if (e.target.closest("[data-hubask]")) { e.preventDefault(); openBot(); addMsg("user", "Best games tonight?"); gamesAnswer(CUR); }
   });
 
 
@@ -7248,13 +7436,8 @@
     return top;
   }
 
-  // ---------- "Best games tonight?" ----------
-  async function gamesAnswer(sp) {
-    botAwake(true, "scouting the slate…");
-    const D = await ensureSport(sp);
-    if (!D) { botAwake(false, "standing by"); return say(`I couldn't load the ${sp.toUpperCase()} data. Refresh and ask again.`); }
-    const games = slateGames(D, sp);
-    if (!games.length) { botAwake(false, "standing by"); return say(`No ${sp.toUpperCase()} games left on the slate right now. Check back when the next one's posted. 📅`); }
+  // Rank a slate's games for props (used by Jim Bot and the Hub's nightly card)
+  function rankGames(D, sp, games) {
     const looks = games.map(g => gameLook(g, D, sp));
     const totals = looks.map(x => x.total).filter(v => v != null);
     const avgT = totals.length ? totals.reduce((a, b) => a + b, 0) / totals.length : 0;
@@ -7293,6 +7476,21 @@
       x.score = s; x.why = why;
     });
     looks.sort((a, b) => b.score - a.score);
+    return looks;
+  }
+
+  // ---------- "Best games tonight?" ----------
+  async function gamesAnswer(sp) {
+    botAwake(true, "scouting the slate…");
+    const D = await ensureSport(sp);
+    if (!D) { botAwake(false, "standing by"); return say(`I couldn't load the ${sp.toUpperCase()} data. Refresh and ask again.`); }
+    const games = slateGames(D, sp);
+    if (!games.length) { botAwake(false, "standing by"); return say(`No ${sp.toUpperCase()} games left on the slate right now. Check back when the next one's posted. 📅`); }
+    const looks = rankGames(D, sp, games);
+    const totals = looks.map(x => x.total).filter(v => v != null);
+    const avgT = totals.length ? totals.reduce((a, b) => a + b, 0) / totals.length : 0;
+    const maxT = Math.max(...totals);
+    const close = sp === "nba" ? 4.5 : 3.5, wide = sp === "nba" ? 10 : 9;
     const top = looks.slice(0, 3);
     const when = top[0].g.day ? new Date(top[0].g.day + "T12:00:00").toDateString() === new Date().toDateString() ? "tonight" : "on the next slate" : "this week";
     const blocks = top.map((x, i) => {

@@ -365,7 +365,24 @@ HUB_FEEDS = {
               ("Polygon", "https://www.polygon.com/rss/index.xml"),
               ("Kotaku", "https://kotaku.com/rss"),
               ("Eurogamer", "https://www.eurogamer.net/feed")],
+    "tv": [("Deadline", "https://deadline.com/feed/"),
+           ("Collider", "https://collider.com/feed/"),
+           ("/Film", "https://www.slashfilm.com/feed/"),
+           ("IGN", "https://feeds.ign.com/ign/movies-articles"),
+           ("IGN", "https://feeds.ign.com/ign/tv-articles")],
 }
+# Gaming sites also run movie and TV stories: those move to the Movies & TV tab
+_GAME_WORDS = re.compile(r"\b(game|games|gaming|gamer|ps5|ps4|playstation|xbox|nintendo|switch 2|switch|steam|pc port|dlc|patch|update|gameplay|"
+                         r"console|rpg|mmo|esports?|fortnite|minecraft|roblox|gta|call of duty|zelda|mario|pokemon|pokémon|elden ring|"
+                         r"early access|trophy|achievement|speedrun|indie|studio|developer|remaster|remake|demo|beta|season pass|battle pass)\b", re.I)
+_TV_WORDS = re.compile(r"\b(movie|movies|film|films|tv|series|season \d+|episode|episodes|finale|premiere|trailer|netflix|hbo|max|disney\+|"
+                       r"hulu|prime video|apple tv|peacock|paramount\+|box office|theaters?|cast|casting|showrunner|sequel|"
+                       r"ending explained|streaming|anime|documentary|sitcom|director)\b", re.I)
+
+
+def _is_tv(it):
+    text = it["t"] + " " + it.get("x", "")
+    return bool(_TV_WORDS.search(text)) and not _GAME_WORDS.search(it["t"])
 HUB_KEEP = 30
 
 
@@ -532,6 +549,15 @@ def hub_news():
                 per[it["s"]] += 1
                 kept.append(it)
         hub[cat] = kept[:HUB_KEEP]
+    # sort the gaming sites' movie/TV stories into their own tab
+    games = hub.get("games", [])
+    moved = [it for it in games if _is_tv(it)]
+    if moved:
+        hub["games"] = [it for it in games if not _is_tv(it)]
+        have = {re.sub(r"\W+", "", it["t"].lower())[:60] for it in hub.get("tv", [])}
+        hub["tv"] = sorted(hub.get("tv", []) + [it for it in moved if re.sub(r"\W+", "", it["t"].lower())[:60] not in have],
+                           key=lambda x: x["d"], reverse=True)[:HUB_KEEP]
+        print(f"  moved {len(moved)} movie/TV stories from gaming")
     try:
         add_hub_pictures(hub)
     except Exception as err:
