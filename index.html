@@ -7222,18 +7222,33 @@
   }
 
   // ---------- Chat messages ----------
+  // Scrolling: when you ask something, your question moves to the top and Jim's answer
+  // fills in below it. Nothing yanks you to the bottom, so you read top to bottom.
   function addMsg(cls, html) {
     const d = document.createElement("div");
     d.className = "msg " + cls;
     d.innerHTML = html;
     $("botLog").appendChild(d);
-    $("botLog").scrollTop = $("botLog").scrollHeight;
+    if (cls !== "bot") {
+      $("botLog").scrollTop = $("botLog").scrollHeight;
+      if (cls === "user") { bot.anchor = d; bot.anchored = false; }
+    }
     return d;
+  }
+  // The first message of an answer: put the question (or the answer's start) at the top of the chat
+  function anchorAnswer(m) {
+    if (bot.anchored) return;
+    bot.anchored = true;
+    const log = $("botLog"), target = bot.anchor && bot.anchor.isConnected ? bot.anchor : m;
+    const off = target.getBoundingClientRect().top - log.getBoundingClientRect().top - 8;
+    if (off > 0) log.scrollTop += off;
   }
 
   // Bot "types" for a moment, then shows the message (+ optional buttons)
   async function say(html, buttons = [], delay = 450) {
     const m = addMsg("bot", `<span class="typing"><span></span><span></span><span></span></span>`);
+    const first = !bot.anchored;
+    if (first) { const log = $("botLog"); if (log.scrollHeight - log.scrollTop - log.clientHeight < 120 || !bot.anchor) log.scrollTop = log.scrollHeight; }
     await sleep(delay);
     const btns = buttons.map(b => {
       const id = ++bot.actionId;
@@ -7241,10 +7256,12 @@
       return `<button class="bot-btn ${b.style || ""}" data-act="${id}">${b.label}</button>`;
     }).join("");
     m.innerHTML = html + (btns ? `<div class="bot-btns">${btns}</div>` : "");
-    // Short message: show the bottom. Long one: show where it starts, so you read it top-down.
-    const log = $("botLog");
-    if (m.offsetHeight > log.clientHeight * 0.7) log.scrollTop += m.getBoundingClientRect().top - log.getBoundingClientRect().top - 8;
-    else log.scrollTop = log.scrollHeight;
+    // Only the start of an answer moves the chat; the rest fills in below while you read
+    if (first) {
+      const log = $("botLog");
+      if (bot.anchor && bot.anchor.isConnected) anchorAnswer(m);
+      else { bot.anchored = true; if (m.offsetHeight > log.clientHeight * 0.7) log.scrollTop += m.getBoundingClientRect().top - log.getBoundingClientRect().top - 8; else log.scrollTop = log.scrollHeight; }
+    }
     return m;
   }
 
@@ -7253,6 +7270,7 @@
     const b = e.target.closest("[data-act]");
     if (!b || b.disabled) return;
     const fn = bot.actions[b.dataset.act];
+    bot.anchor = b.closest(".msg"); bot.anchored = false;          // the answer to a tap starts under the message you tapped
     b.parentElement.querySelectorAll("button").forEach(x => { x.disabled = true; });
     b.style.opacity = 1;
     b.style.boxShadow = "0 0 10px currentColor";
@@ -9251,9 +9269,7 @@
       { label: "📸 Check another", style: "pink", do: () => $("botFile").click() },
       { label: "⌨️ Type picks", style: "cyan", do: typeHelp },
     ], 400);
-    // Back to where the breakdown started, so you read it top to bottom
-    const log = $("botLog");
-    log.scrollTo({ top: log.scrollTop + introMsg.getBoundingClientRect().top - log.getBoundingClientRect().top - 8, behavior: "smooth" });
+
   }
 
   // The "whole slip" part of a breakdown
