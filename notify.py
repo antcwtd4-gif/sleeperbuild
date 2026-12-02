@@ -234,12 +234,12 @@ def big_move(stat, frm, diff, nba=False):
 
 
 # ---------------------------------------------------------------- the alerts
-def alerts_for(device, data, games, players_by_id, nba=False):
-    """Every alert this phone should get right now: [(key, message)]."""
+def alerts_for(device, ctx):
+    """Every alert this phone should get right now: [(key, message)].
+    ctx = {"nfl": (data, games, players_by_id), "nba": (...)}: each leg uses its own sport's."""
     prefs = device.get("prefs") or {}
     want = lambda k: prefs.get(k, True)
     out = []
-    pp = data.get("ppLines") or {}
     if prefs.get("testAt"):                              # the "Send me a test" button
         out.append((f"test|{prefs['testAt']}", {"title": "🧪 SleeperBuild test alert",
             "body": "If you can read this, alerts work. You'll hear from us when your legs hit. 💰", "tag": "test"}))
@@ -249,9 +249,12 @@ def alerts_for(device, data, games, players_by_id, nba=False):
         for leg in legs:
             lid, name, stat, team = leg.get("id", ""), leg.get("name", ""), leg.get("stat", ""), leg.get("team", "")
             line, side, week = leg.get("line"), leg.get("side"), leg.get("week")
-            if line is None or not lid:
+            nba = str(lid).startswith("nba")
+            if line is None or not lid or (("nba" if nba else "nfl") not in ctx):
                 states.append("open")
                 continue
+            data, games, players_by_id = ctx["nba" if nba else "nfl"]
+            pp = data.get("ppLines") or {}
             g = games.get(team)
             this_week = g and (week is None or g["week"] is None or int(week) == int(g["week"]))
             short = name.split(" ")[-1] if name else "Your leg"
@@ -344,25 +347,30 @@ def player_status(pl, data, nba=False):
     return 0, ""
 
 
-def pregame_alerts(device, data, players_by_id, nba=False):
+def pregame_alerts(device, ctx):
     """One check-in per slip, per kickoff, about an hour before."""
     now = time.time()
-    kick = {}                                            # (week, team) -> kickoff timestamp
-    for wk, away, home, ko in data.get("schedule") or []:
-        try:
-            t = calendar.timegm(time.strptime(ko, "%Y-%m-%dT%H:%MZ"))
-        except Exception:
-            continue
-        kick[(int(wk), away)] = kick[(int(wk), home)] = t
+    kick = {}                                            # (sport, week, team) -> kickoff timestamp
+    for sp, (data, _, _) in ctx.items():
+        for wk, away, home, ko in data.get("schedule") or []:
+            try:
+                t = calendar.timegm(time.strptime(ko, "%Y-%m-%dT%H:%MZ"))
+            except Exception:
+                continue
+            kick[(sp, int(wk), away)] = kick[(sp, int(wk), home)] = t
     out = []
     for slip in device.get("slips") or []:
         groups = {}
         for leg in slip.get("legs") or []:
+            sp = "nba" if str(leg.get("id", "")).startswith("nba") else "nfl"
+            if sp not in ctx:
+                continue
+            data = ctx[sp][0]
             wk = leg.get("week")
-            t = kick.get((int(wk), leg.get("team"))) if wk is not None else None
+            t = kick.get((sp, int(wk), leg.get("team"))) if wk is not None else None
             if t is None:
                 nxt = (data.get("nextGame") or {}).get(leg.get("team")) or {}
-                t = kick.get((int(nxt["week"]), leg.get("team"))) if nxt.get("week") is not None else None
+                t = kick.get((sp, int(nxt["week"]), leg.get("team"))) if nxt.get("week") is not None else None
             if t is None:
                 continue
             mins = (t - now) / 60
@@ -370,8 +378,11 @@ def pregame_alerts(device, data, players_by_id, nba=False):
                 groups.setdefault(int(t), []).append(leg)
         for t, legs in groups.items():
             issues = []
+            nba = all(str(l.get("id", "")).startswith("nba") for l in legs)
             for leg in legs:
-                level, text = player_status(players_by_id.get(str(leg.get("id", "")).split("|")[0]), data, nba)
+                lsp = "nba" if str(leg.get("id", "")).startswith("nba") else "nfl"
+                ldata, _, lplayers = ctx[lsp]
+                level, text = player_status(lplayers.get(str(leg.get("id", "")).split("|")[0]), ldata, lsp == "nba")
                 if level:
                     issues.append((level, leg, text))
             name = slip.get("name", "Your slip")
@@ -411,9 +422,9 @@ def main():
         return
     data = load_site_data()
     players_by_id = {p["id"]: p for p in data.get("players") or []}
-    is_nba = lambda slip: bool(slip.get("legs")) and all(str(l.get("id", "")).startswith("nba") for l in slip["legs"])
-    any_nfl = any(not is_nba(s) for d in devices for s in d.get("slips") or [])
-    any_nba = any(is_nba(s) for d in devices for s in d.get("slips") or [])
+    legs_all = [l for d in devices for s in d.get("slips") or [] for l in s.get("legs") or []]
+    any_nfl = any(not str(l.get("id", "")).startswith("nba") for l in legs_all)
+    any_nba = any(str(l.get("id", "")).startswith("nba") for l in legs_all)
     games = live_games() if any_nfl else {}
     nba_data, nba_players, nba_games = {}, {}, {}
     if any_nba:
@@ -423,6 +434,9 @@ def main():
             nba_games = live_games(nba_data.get("dayOne"))
         except Exception as err:
             print(f"  NBA alerts didn't work this run ({err})")
+    ctx = {"nfl": (data, games, players_by_id)}
+    if nba_players:
+        ctx["nba"] = (nba_data, nba_games, nba_players)
     try:
         sent = json.load(open(SENT_FILE))
     except Exception:
@@ -430,16 +444,9 @@ def main():
     gone, total = [], 0
     for dev in devices:
         seen_key = f"{dev['id']}|__seen"
-        slips = dev.get("slips") or []
-        nfl_dev = {**dev, "slips": [s for s in slips if not is_nba(s)]}
-        nba_dev = {**dev, "slips": [s for s in slips if is_nba(s)], "prefs": {k: v for k, v in (dev.get("prefs") or {}).items() if k != "testAt"}}
-        found = alerts_for(nfl_dev, data, games, players_by_id)
-        if nba_dev["slips"] and nba_players:
-            found += alerts_for(nba_dev, nba_data, nba_games, nba_players, nba=True)
+        found = alerts_for(dev, ctx)
         if (dev.get("prefs") or {}).get("pregame", True):
-            found += pregame_alerts(nfl_dev, data, players_by_id)
-            if nba_dev["slips"] and nba_players:
-                found += pregame_alerts(nba_dev, nba_data, nba_players, nba=True)
+            found += pregame_alerts(dev, ctx)
         todo = [(k, m) for k, m in found if f"{dev['id']}|{k}" not in sent]
         first_time = seen_key not in sent
         sent[seen_key] = int(time.time())

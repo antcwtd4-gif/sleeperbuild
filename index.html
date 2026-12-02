@@ -2015,7 +2015,31 @@
     || (() => { try { return JSON.parse(localStorage.getItem("sport")) || "nfl"; } catch { return "nfl"; } })();
   if (window.SPORT !== "nba") window.SPORT = "nfl";
   try { localStorage.setItem("sport", JSON.stringify(window.SPORT)); } catch {}
+  // One slip builder and one My Slips for both sports (PrizePicks lets you mix).
+  // Older NBA-only copies (nba_slip, nba_tracked, ...) are merged in once.
+  (function () {
+    const get = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+    const put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+    ["slip", "tracked", "lines", "statChoice", "custom", "lineHistory", "alerted"].forEach(k => {
+      const old = get("nba_" + k);
+      if (old == null) return;
+      const cur = get(k);
+      if (Array.isArray(old)) {
+        const list = Array.isArray(cur) ? cur : [];
+        const key = x => (x && typeof x === "object") ? (x.id || JSON.stringify(x)) : x;
+        old.forEach(x => { if (!list.some(y => key(y) === key(x))) list.push(x); });
+        if (k === "tracked") list.sort((a, b) => (b.created || 0) - (a.created || 0));
+        put(k, list);
+      } else put(k, { ...(cur || {}), ...old });
+      localStorage.removeItem("nba_" + k);
+    });
+    // A leg from the other sport that's still in play? Then load that sport's data too.
+    const isNba = id => String(id || "").startsWith("nba");
+    const open = [...(get("slip") || []), ...(get("tracked") || []).flatMap(t => (t.legs || []).filter(l => !l.result))];
+    window.NEEDS_OTHER = open.some(l => isNba(l.id) !== (window.SPORT === "nba"));
+  })();
   document.write('<script src="' + (window.SPORT === "nba" ? "nba.js" : "data.js") + '"><\/script>');
+  if (window.NEEDS_OTHER) document.write('<script src="' + (window.SPORT === "nba" ? "data.js" : "nba.js") + '"><\/script>');
 </script>
 
 <script>
@@ -2049,9 +2073,17 @@
     });
   });
   const fitsPill = (pos, stat) => NBA ? true : stat === "Sacks" ? isDef(pos) : (PILL_FITS[stat] || []).includes(pos);
+  // Mixed slips: every prop id tells its sport (NBA ids start with "nba")
+  const CUR = NBA ? "nba" : "nfl";
+  const sportOf = id => String(id || "").startsWith("nba") ? "nba" : "nfl";
+  const dataOf = id => (sportOf(id) === "nba" ? window.NBA_DATA : window.NFL_DATA) || (sportOf(id) === CUR ? DATA : null);
+  const isForeign = id => sportOf(id) !== CUR;
+  const SPORT_ICON = { nba: "🏀", nfl: "🏈" };
+  const tagSports = () => [["nfl", window.NFL_DATA], ["nba", window.NBA_DATA]].forEach(([sp, d]) => d && (d.weekGames || []).forEach(g => { g.sport = sp; }));
+  tagSports();
   // NFL games are grouped by week; NBA games by day (day 1 = Oct 1). Label either one.
-  const NBA_DAY0 = NBA && DATA && DATA.dayOne ? new Date(DATA.dayOne + "T12:00:00") : null;
-  const dayDate = w => new Date(NBA_DAY0.getTime() + (Number(w) - 1) * 864e5);
+  const dayDate = w => new Date(new Date(((window.NBA_DATA || {}).dayOne || "2026-10-01") + "T12:00:00").getTime() + (Number(w) - 1) * 864e5);
+  const wkLabelS = (sp, w) => sp === "nba" ? dayDate(w).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "Wk " + w;
   const NTEAMS = NBA ? 30 : 32;
   const INACTIVES = NBA ? "Starting lineups and late scratches come out about 30 minutes before tip-off" : "Official inactives come out about 90 minutes before kickoff";
   // What counts as a high / low scoring game (game total) and team total
@@ -2061,11 +2093,11 @@
   // Words for line history: NFL lines are weekly, NBA lines are per game
   const U = NBA ? { one: "game", many: "games", now: "Tonight", nowL: "tonight", last: "Last game", wks: "games", mid: "since it opened" }
                 : { one: "week", many: "weeks", now: "This week", nowL: "this week", last: "Last week", wks: "wks", mid: "mid-week" };
-  const wkLabel = w => NBA ? dayDate(w).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "Wk " + w;
+  const wkLabel = w => wkLabelS(CUR, w);
   const PAYOUTS = [3, 5, 6, 10, 20, 37.5];
 
   // NBA keeps its own slips, lines and picks (NFL keeps the original names)
-  const PER_SPORT = new Set(["custom", "lines", "statChoice", "lineHistory", "boardStat", "slip", "tracked", "legWeekFix", "alerted", "miniOpen"]);
+  const PER_SPORT = new Set(["boardStat", "legWeekFix", "miniOpen"]);
   const skey = key => NBA && PER_SPORT.has(key) ? "nba_" + key : key;
   function load(key, fallback) {
     try { return JSON.parse(localStorage.getItem(skey(key))) ?? fallback; }
@@ -2091,7 +2123,7 @@
   // =========================================================
   // 3. HELPER FUNCTIONS
   // =========================================================
-  const playerById = id => DATA.players.find(p => p.id === id);
+  const playerById = id => { const D = dataOf(id); return D ? D.players.find(p => p.id === id) : undefined; };
   const propId = (playerId, stat) => playerId + "|" + stat;
 
   function average(list) {
@@ -2140,20 +2172,21 @@
   // Safety net for moves the injury feeds miss: if his team has played 2+ games
   // since his last one (and he's not back practicing), he isn't active right now.
   let teamWeekCache = null;
-  function teamLastWeek(team) {
-    if (!teamWeekCache) {
-      teamWeekCache = {};
-      DATA.players.forEach(x => { const w = x.games[0] && x.games[0].week; if (w && (!teamWeekCache[x.team] || w > teamWeekCache[x.team])) teamWeekCache[x.team] = w; });
+  function teamLastWeek(team, D = DATA) {
+    if (!teamWeekCache || teamWeekCache.src !== D) {
+      teamWeekCache = { src: D, t: {} };
+      D.players.forEach(x => { const w = x.games[0] && x.games[0].week; if (w && (!teamWeekCache.t[x.team] || w > teamWeekCache.t[x.team])) teamWeekCache.t[x.team] = w; });
     }
-    return teamWeekCache[team] || 0;
+    return teamWeekCache.t[team] || 0;
   }
+  const plData = pl => (pl && pl.sport === "nba" ? window.NBA_DATA : window.NFL_DATA) || DATA;
   // Back from injury: he's missed recent games, but the latest note or news says
   // he's practicing / on track to play.
   const RETURN_RE = /practic\w*\s+fully|full(y)?\s+practic|full participant|did everything|full workout|on track to play|expected to play|will play|set to return|returning|returned to practice|back at practice|activated|cleared|limited participant/i;
   const NOT_BACK_RE = /won't|will not|ruled out|not expected|doubtful|no timetable|setback/i;
   // NBA counts days, not weeks: count his team's games he wasn't in instead
-  const nbaMissed = pl => ((DATA.teams[pl.team] || {}).days || []).filter(d => d > pl.games[0].week).length;
-  const missedRecent = pl => (pl && pl.games.length) ? (NBA ? nbaMissed(pl) : Math.max(0, teamLastWeek(pl.team) - pl.games[0].week)) : 0;
+  const nbaMissed = pl => (((plData(pl).teams || {})[pl.team] || {}).days || []).filter(d => d > pl.games[0].week).length;
+  const missedRecent = pl => (pl && pl.games.length) ? (pl.sport === "nba" ? nbaMissed(pl) : Math.max(0, teamLastWeek(pl.team, plData(pl)) - pl.games[0].week)) : 0;
   function returnNote(pl) {
     const n = pl.note;
     if (n && RETURN_RE.test(n.t) && !NOT_BACK_RE.test(n.t)) return n.t.replace(/[.\s]+$/, "");
@@ -2169,7 +2202,7 @@
   }
   function weeksAway(pl) {
     if (!pl || !pl.games.length) return 0;
-    const gap = NBA ? nbaMissed(pl) : teamLastWeek(pl.team) - pl.games[0].week;
+    const gap = pl.sport === "nba" ? nbaMissed(pl) : teamLastWeek(pl.team, plData(pl)) - pl.games[0].week;
     return gap >= 2 && !returning(pl) ? gap : 0;
   }
   const unavailable = pl => !pl || isOut(pl) || weeksAway(pl) > 0;
@@ -2194,16 +2227,17 @@
   }
 
   // PrizePicks lines pulled by update_data.py (when a key is added)
-  const ppLine = id => (DATA && DATA.ppLines && DATA.ppLines[id] != null) ? DATA.ppLines[id] : null;
+  const ppLine = id => { const D = dataOf(id); return (D && D.ppLines && D.ppLines[id] != null) ? D.ppLines[id] : null; };
 
   // Turns "playerId|stat" into everything a card needs
   function byId(id) {
     const [playerId, stat] = id.split("|");
     const p = playerById(playerId);
     if (!p) return null;
+    const D = dataOf(playerId), sp = sportOf(playerId);
     const logs = p.games.map(g => g[stat]);
-    const next = DATA.nextGame[p.team] || null;
-    const ranks = next && DATA.defRanks[next.opp] && DATA.defRanks[next.opp][p.pos];
+    const next = D.nextGame[p.team] || null;
+    const ranks = next && D.defRanks[next.opp] && D.defRanks[next.opp][p.pos];
     const lastVs = next ? p.games.find(g => g.opp === next.opp) : null;
     return {
       id, playerId, stat,
@@ -2213,12 +2247,12 @@
       pp: ppLine(id),                               // PrizePicks' current line, if we have it
       logs,
       opps: p.games.map(g => g.opp),
-      weeks: p.games.map(g => wkLabel(g.week)),
+      weeks: p.games.map(g => wkLabelS(sp, g.week)), sport: sp,
       next,
       defRank: ranks ? ranks[stat] : null,
       lastVs: lastVs ? lastVs[stat] : null,
-      game: next ? [p.team, next.opp].sort().join(" vs ") + " (" + wkLabel(next.week) + ")" : p.team,
-      weather: weatherFor(p.team),
+      game: next ? [p.team, next.opp].sort().join(" vs ") + " (" + wkLabelS(sp, next.week) + ")" : p.team,
+      weather: sp === CUR ? weatherFor(p.team) : null,
     };
   }
 
@@ -2283,6 +2317,18 @@
     SF: ["#AA0000", "#B3995D"], SEA: ["#002244", "#69BE28"], TB: ["#D50A0A", "#34302B"],
     TEN: ["#0C2340", "#4B92DB"], WAS: ["#5A1414", "#FFB612"],
   };
+  const NFL_TEAM_COLORS = { ...TEAM_COLORS };
+  const NBA_TEAM_COLORS = {
+    ATL: ["#C8102E", "#FDB927"], BKN: ["#000000", "#FFFFFF"], BOS: ["#007A33", "#BA9653"], CHA: ["#1D1160", "#00788C"],
+    CHI: ["#CE1141", "#000000"], CLE: ["#860038", "#FDBB30"], DAL: ["#00538C", "#B8C4CA"], DEN: ["#0E2240", "#FEC524"],
+    DET: ["#C8102E", "#1D42BA"], GS: ["#1D428A", "#FFC72C"], HOU: ["#CE1141", "#C4CED4"], IND: ["#002D62", "#FDBB30"],
+    LAC: ["#C8102E", "#1D428A"], LAL: ["#552583", "#FDB927"], MEM: ["#5D76A9", "#12173F"], MIA: ["#98002E", "#F9A01B"],
+    MIL: ["#00471B", "#EEE1C6"], MIN: ["#0C2340", "#78BE20"], NO: ["#0C2340", "#C8102E"], NY: ["#006BB6", "#F58426"],
+    OKC: ["#007AC1", "#EF3B24"], ORL: ["#0077C0", "#C4CED4"], PHI: ["#006BB6", "#ED174C"], PHX: ["#1D1160", "#E56020"],
+    POR: ["#E03A3E", "#000000"], SAC: ["#5A2D81", "#63727A"], SA: ["#000000", "#C4CED4"], TOR: ["#CE1141", "#000000"],
+    UTAH: ["#3E1175", "#F9A01B"], WSH: ["#002B5C", "#E31837"],
+  };
+  const colorsOf = (team, sp) => (sp === "nba" ? NBA_TEAM_COLORS : NFL_TEAM_COLORS)[team];
   if (NBA) Object.assign(TEAM_COLORS, {
     ATL: ["#C8102E", "#FDB927"], BKN: ["#000000", "#FFFFFF"], BOS: ["#007A33", "#BA9653"], CHA: ["#1D1160", "#00788C"],
     CHI: ["#CE1141", "#000000"], CLE: ["#860038", "#FDBB30"], DAL: ["#00538C", "#B8C4CA"], DEN: ["#0E2240", "#FEC524"],
@@ -2306,13 +2352,14 @@
   // Team logos from ESPN (small versions); ESPN spells two teams differently
   const ESPN_ABBR = NBA ? {} : { LA: "lar", WAS: "wsh" };
   const LEAGUE = NBA ? "nba" : "nfl";
-  const teamLogo = (t, size = 64) => t ? `https://a.espncdn.com/combiner/i?img=/i/teamlogos/${LEAGUE}/500/${(ESPN_ABBR[t] || t).toLowerCase()}.png&w=${size}&h=${size}` : "";
-  const logoImg = (t, cls = "t-logo") => t ? `<img class="${cls}" src="${teamLogo(t)}" alt="" loading="lazy" onerror="this.remove()">` : "";
+  const teamLogo = (t, size = 64, sp = CUR) => t ? `https://a.espncdn.com/combiner/i?img=/i/teamlogos/${sp}/500/${((sp === "nba" ? {} : { LA: "lar", WAS: "wsh" })[t] || t).toLowerCase()}.png&w=${size}&h=${size}` : "";
+  const logoImg = (t, cls = "t-logo", sp = CUR) => t ? `<img class="${cls}" src="${teamLogo(t, 64, sp)}" alt="" loading="lazy" onerror="this.remove()">` : "";
 
   // The player badge: jersey number in his team's colors, team logo in the corner,
   // a 🔥 ring when he's on a streak, grayed out with 🚫 when he's out, green ring when he's back
   function teamBadge(p, cls = "badge") {
-    const [main, accent] = TEAM_COLORS[p.team] || ["#1f232c", "#7cff4f"];
+    const sp = (p.playerId || p.id) ? sportOf(p.playerId || p.id) : CUR;
+    const [main, accent] = (sp === CUR ? TEAM_COLORS[p.team] : colorsOf(p.team, sp)) || ["#1f232c", "#7cff4f"];
     const num = jerseyOf(p);
     let state = "", tip = p.name;
     try {
@@ -2322,7 +2369,7 @@
       else if (pl && returning(pl)) { state = " back"; tip += " · back from injury"; }
       else if (p.logs && p.stat && trendsFor(p).some(t => t.hot && t.icon === "🔥")) { state = " hot"; tip += " · on a streak"; }
     } catch {}
-    return `<div class="${cls}${num ? " has-num" : ""}${state}" style="background:${main};border-color:${accent};color:#fff" title="${esc(tip)}">${num ? `<span class="jnum"><span class="jn">#</span>${num}</span>` : initials(p.name)}${logoImg(p.team, "b-logo")}${state === " hot" ? `<span class="b-flag">🔥</span>` : state === " out" ? `<span class="b-out">🚫</span>` : ""}</div>`;
+    return `<div class="${cls}${num ? " has-num" : ""}${state}" style="background:${main};border-color:${accent};color:#fff" title="${esc(tip)}">${num ? `<span class="jnum"><span class="jn">#</span>${num}</span>` : initials(p.name)}${logoImg(p.team, "b-logo", sp)}${state === " hot" ? `<span class="b-flag">🔥</span>` : state === " out" ? `<span class="b-out">🚫</span>` : ""}</div>`;
   }
 
   // Weather for a player's game this week (made by update_data.py)
@@ -3676,33 +3723,37 @@
   let summaryVersion = 0; // goes up every time new box scores arrive
   let liveError = false;
 
-  const liveFor = g => g ? live[g.away + "@" + g.home] || null : null;
-  const gameForTeam = team => (DATA && DATA.weekGames || []).find(g => g.home === team || g.away === team);
+  let liveOther = {};     // the other sport's scoreboard (only when a mixed slip needs it)
+  const eventSport = {};  // ESPN event id -> "nfl" / "nba"
+  const liveFor = g => g ? ((g.sport && g.sport !== CUR ? liveOther : live)[g.away + "@" + g.home] || null) : null;
+  const gameForTeam = (team, sp = CUR) => (((sp === CUR ? DATA : (sp === "nba" ? window.NBA_DATA : window.NFL_DATA)) || {}).weekGames || []).find(g => g.home === team || g.away === team);
+  const ESPN_BASE = { nfl: "https://site.api.espn.com/apis/site/v2/sports/football/nfl", nba: "https://site.api.espn.com/apis/site/v2/sports/basketball/nba" };
+  const OTHER = NBA ? "nfl" : "nba";
+  const needOther = () => !!(NBA ? window.NFL_DATA : window.NBA_DATA) &&
+    (slip.some(l => isForeign(l.id)) || tracked.some(t => t.legs.some(l => isForeign(l.id) && !l.result)));
+  function readBoard(j, sp) {
+    const fix = sp === "nfl" ? { WSH: "WAS", LAR: "LA" } : {};
+    const out = {};
+    (j.events || []).forEach(ev => {
+      const c = ev.competitions[0];
+      const home = c.competitors.find(x => x.homeAway === "home");
+      const away = c.competitors.find(x => x.homeAway === "away");
+      eventSport[ev.id] = sp;
+      out[(fix[away.team.abbreviation] || away.team.abbreviation) + "@" + (fix[home.team.abbreviation] || home.team.abbreviation)] = {
+        eventId: ev.id, sport: sp, state: c.status.type.state, detail: c.status.type.shortDetail || "",
+        awayScore: Number(away.score) || 0, homeScore: Number(home.score) || 0, homeId: home.team.id, awayId: away.team.id,
+        situation: c.situation || null, period: c.status.period || 0, clock: Number(c.status.clock) || 0 };
+    });
+    return out;
+  }
 
   async function pollScoreboard() {
     try {
       const r = await fetch(ESPN + "/scoreboard", { cache: "no-store" });
-      const j = await r.json();
-      const next = {};
-      (j.events || []).forEach(ev => {
-        const c = ev.competitions[0];
-        const home = c.competitors.find(x => x.homeAway === "home");
-        const away = c.competitors.find(x => x.homeAway === "away");
-        const key = fixTeam(away.team.abbreviation) + "@" + fixTeam(home.team.abbreviation);
-        next[key] = {
-          eventId: ev.id,
-          state: c.status.type.state,              // "pre", "in" or "post"
-          detail: c.status.type.shortDetail || "",
-          awayScore: Number(away.score) || 0,
-          homeScore: Number(home.score) || 0,
-          homeId: home.team.id,
-          awayId: away.team.id,
-          situation: c.situation || null,
-          period: c.status.period || 0,
-          clock: Number(c.status.clock) || 0,   // seconds left in the quarter
-        };
-      });
-      live = next;
+      live = readBoard(await r.json(), CUR);            // state "pre", "in" or "post"; clock = seconds left in the quarter
+      if (needOther()) {
+        try { liveOther = readBoard(await (await fetch(ESPN_BASE[OTHER] + "/scoreboard", { cache: "no-store" })).json(), OTHER); } catch {}
+      }
       liveError = false;
       pollInjuries();
       if (!pollScoreboard.done) { pollScoreboard.done = true; pollSummaries(); }   // first load: get box scores right away
@@ -3723,8 +3774,8 @@
       if (L && (L.state === "in" || (L.state === "post" && !liveSummary[L.eventId]))) ids.add(L.eventId);
     };
     if (selectedGame) add(DATA.weekGames.find(g => g.id === selectedGame));
-    slip.forEach(leg => { const p = byId(leg.id); if (p) add(gameForTeam(p.team)); });
-    tracked.forEach(t => t.legs.forEach(leg => add(gameForTeam(leg.team))));
+    slip.forEach(leg => { const p = byId(leg.id); if (p) add(gameForTeam(p.team, sportOf(leg.id))); });
+    tracked.forEach(t => t.legs.forEach(leg => add(gameForTeam(leg.team, sportOf(leg.id)))));
     return [...ids];
   }
 
@@ -3771,7 +3822,7 @@
   async function pollSummaries() {
     await Promise.all(summaryEvents().map(async id => {
       try {
-        const r = await fetch(ESPN + "/summary?event=" + id, { cache: "no-store" });
+        const r = await fetch(ESPN_BASE[eventSport[id] || CUR] + "/summary?event=" + id, { cache: "no-store" });
         liveSummary[id] = await r.json();
         summaryVersion++;
         readInjuries(liveSummary[id]);
@@ -3810,7 +3861,7 @@
       }
       return 0;
     };
-    if (NBA) return nbaLiveStat(sum, name, stat);
+    if (NBA_STAT_NAMES.has(stat)) return nbaLiveStat(sum, name, stat);
     let v;
     switch (stat) {
       case "Rec Yds": v = val("receiving", "YDS"); break;
@@ -3825,6 +3876,7 @@
     return found ? v : 0;
   }
 
+  const NBA_STAT_NAMES = new Set(["Points", "Rebounds", "Assists", "3-PT Made", "Pts+Rebs+Asts", "Pts+Rebs", "Pts+Asts", "Rebs+Asts", "Blks+Stls", "Steals", "Blocked Shots", "Turnovers"]);
   // NBA box score: one group per team with MIN, PTS, FG, 3PT, FT, REB, AST, TO, STL, BLK...
   function nbaLiveStat(sum, name, stat) {
     for (const team of sum.boxscore.players || []) {
@@ -3849,7 +3901,7 @@
       if (!leg) return;
       const p = byId(leg.id);
       if (!p) { el.innerHTML = ""; return; }
-      const L = liveFor(gameForTeam(p.team));
+      const L = liveFor(gameForTeam(p.team, sportOf(leg.id)));
       el.innerHTML = L && L.state !== "pre"
         ? liveLegHtml({ id: leg.id, name: p.name, team: p.team, stat: p.stat, line: p.line, side: leg.side, pre: leg.chance })
         : "";
@@ -4163,7 +4215,7 @@
     if (L.state === "post") return 0;
     if (/half/i.test(L.detail)) return 0.5;
     if (L.period > 4) return 0.04;                     // overtime
-    const q = NBA ? 720 : 900;
+    const q = (L.sport || CUR) === "nba" ? 720 : 900;
     return Math.max(0, Math.min(1, ((4 - L.period) * q + L.clock) / (4 * q)));
   }
 
@@ -4223,9 +4275,9 @@
     if (changed) save("tracked", tracked);
   }
 
-  function currentWeek() {
-    const open = (DATA.weekGames || []).filter(g => g.homeScore == null).map(g => Number(g.week));
-    return open.length ? Math.min(...open) : Math.max(0, ...(DATA.weekGames || []).map(g => Number(g.week)));
+  function currentWeek(D = DATA) {
+    const open = (D.weekGames || []).filter(g => g.homeScore == null).map(g => Number(g.week));
+    return open.length ? Math.min(...open) : Math.max(0, ...(D.weekGames || []).map(g => Number(g.week)));
   }
   let trackedDirty = null;
   function settleLeg(leg, state, cur) {
@@ -4236,7 +4288,8 @@
   }
   // A past week's leg: read his box score from the stats data
   function resultFromLogs(leg) {
-    if (!DATA || !leg.week || leg.week >= currentWeek()) return null;
+    const D = dataOf(leg.id);
+    if (!D || !leg.week || leg.week >= currentWeek(D)) return null;
     const pl = playerById(leg.id.split("|")[0]);
     if (!pl) return null;
     const game = pl.games.find(g => g.week === leg.week);
@@ -4252,7 +4305,7 @@
       return { ...out, state: leg.result.state, cur: leg.result.cur, chance: ["hit", "void"].includes(leg.result.state) ? 100 : 0, settled: true };
     }
     // the game this leg is for (NBA: a team can be on the slate two nights in a row)
-    let g = (DATA && DATA.weekGames || []).find(x => (x.home === leg.team || x.away === leg.team) && (!leg.week || Number(x.week) === leg.week)) || null;
+    let g = ((dataOf(leg.id) || {}).weekGames || []).find(x => (x.home === leg.team || x.away === leg.team) && (!leg.week || Number(x.week) === leg.week)) || null;
     const L = liveFor(g);
     out.g = g; out.L = L;
     if (!g) {
@@ -4451,12 +4504,12 @@
   // Before kickoff it compares against the line right now.
   // =========================================================
   function legKickoff(leg) {
-    const row = (DATA.schedule || []).find(r => r[0] === Number(leg.week) && (r[1] === leg.team || r[2] === leg.team));
+    const row = ((dataOf(leg.id) || {}).schedule || []).find(r => r[0] === Number(leg.week) && (r[1] === leg.team || r[2] === leg.team));
     return row ? new Date(row[3]).getTime() : null;
   }
   function legClv(leg) {
     if (!leg || leg.line == null || !leg.week || /TD|Sacks/.test(leg.stat)) return null;     // 0.5 yes/no lines don't move
-    const h = ((DATA.ppHistory || {})[leg.id] || {})[leg.week];
+    const h = (((dataOf(leg.id) || {}).ppHistory || {})[leg.id] || {})[leg.week];
     const ko = legKickoff(leg);
     const final = !!ko && Date.now() > ko;
     let close = h ? h[1] : null;
@@ -4588,7 +4641,7 @@
             </div>
             <div class="ms-legs">${t.legs.map((leg, i) => `
               <div class="ms-leg">
-                <div class="ms-leg-top leg-link" data-openleg="${leg.id}" data-line="${leg.line}" title="See ${leg.name}'s full breakdown">${teamBadge({ team: leg.team, name: leg.name })}
+                <div class="ms-leg-top leg-link" data-openleg="${leg.id}" data-line="${leg.line}" title="See ${leg.name}'s full breakdown">${teamBadge({ team: leg.team, name: leg.name, id: leg.id })}
                   <div><b>${leg.name}</b> <span class="muted small">${leg.team} ${leg.pos || ""}</span>
                   <div class="muted small">${scoreLine(s.lvs[i])}</div></div></div>
                 ${liveLegHtml(leg)}
@@ -4789,6 +4842,12 @@
 
   // Tap a leg anywhere (My Slips, the sidebar, the gamecast) -> that player's full breakdown at your line
   function openLeg(id, line) {
+    if (isForeign(id)) {                               // the other sport's player: open his page over there
+      const sp = sportOf(id);
+      try { localStorage.setItem("sport", JSON.stringify(sp)); } catch {}
+      location.href = location.pathname + "?sport=" + sp + "&open=" + encodeURIComponent(id);
+      return;
+    }
     if (!byId(id)) return toast("That player isn't in this week's data.", "info");
     if (Number.isFinite(line) && lines[id] !== line) { lines[id] = line; save("lines", lines); }
     document.body.classList.remove("slip-open");
@@ -4865,7 +4924,7 @@
         <div class="cash-legs">${t.legs.map((l, i) => {
           const lv = lvs[i];
           return `<div class="cash-leg ${lv.state === "void" ? "void" : ""}">
-            ${teamBadge({ team: l.team, name: l.name })}
+            ${teamBadge({ team: l.team, name: l.name, id: l.id })}
             <div class="cash-leg-name"><b>${l.name}</b><span>${l.side === "Over" ? "MORE" : "LESS"} ${l.line} ${l.stat}</span></div>
             <div class="cash-leg-res">${lv.state === "void" ? "🚫 DNP" : `<b>${lv.cur ?? ""}</b> ✅`}</div></div>`;
         }).join("")}</div>
@@ -5111,8 +5170,7 @@
       if (!sub) { alertsOn = false; save("alertsOn", false); renderMySlips(); return; }
       // both sports' tracked slips (NBA ones are named "🏀 Slip 1" so you can tell them apart)
       const raw = k => { try { return JSON.parse(localStorage.getItem(k)) || []; } catch { return []; } };
-      const both = [...raw("tracked").slice(0, 30), ...raw("nba_tracked").slice(0, 30).map(t => ({ ...t, name: "🏀 " + t.name }))];
-      const slips = both.map(t => ({ id: t.id, name: t.name, payout: t.payout, entry: t.entry,
+      const slips = raw("tracked").slice(0, 40).map(t => ({ id: t.id, name: t.name, payout: t.payout, entry: t.entry,
         legs: t.legs.map(l => ({ id: l.id, name: l.name, team: l.team, stat: l.stat, line: l.line, side: l.side, week: l.week ?? null })) }));
       const r = await fetch(PUSH_URL + "/sync", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: deviceId, sub: sub.toJSON(), prefs: alertPrefs, slips, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
@@ -5211,7 +5269,7 @@
       payout, entry, created: Date.now(),
       legs: slip.map(l => {
         const p = byId(l.id);
-        return { id: l.id, name: p.name, team: p.team, pos: p.pos, stat: p.stat, line: p.line, side: l.side, pre: l.chance, week: p.next ? Number(p.next.week) : null };
+        return { id: l.id, name: p.name, team: p.team, pos: p.pos, stat: p.stat, line: p.line, side: l.side, pre: l.chance, week: p.next ? Number(p.next.week) : null, sport: sportOf(l.id) };
       }),
     });
     save("tracked", tracked);
@@ -5253,7 +5311,7 @@
       const t = tracked.find(x => x.id === ld.dataset.loadslip);
       slip = t.legs.filter(l => byId(l.id)).map(l => {
         lines[l.id] = l.line;
-        return { id: l.id, side: l.side, chance: estimateChance(l.id, l.side), manual: false };
+        return { id: l.id, side: l.side, chance: isForeign(l.id) ? (l.pre ?? 50) : estimateChance(l.id, l.side), manual: false };
       });
       save("lines", lines);
       payout = t.payout;
@@ -5840,7 +5898,7 @@
         <div class="shared-kicker">📩 A FRIEND SHARED A SLIP</div>
         <h3>${legs.length}-pick · ${d.p || 3}x${d.e ? ` · $${d.e} to win $${(d.e * (d.p || 3)).toFixed(0)}` : ""}</h3>
         ${legs.map(l => `
-          <div class="shared-leg">${teamBadge({ team: l.team, name: l.name })}
+          <div class="shared-leg">${teamBadge({ team: l.team, name: l.name, id: l.id })}
             <div><b>${l.name}</b> <span class="muted small">${l.team} ${l.pos}</span>
             <div class="small"><b style="color:${l.side === "Over" ? "var(--green)" : "#ff4fd8"}">${l.side === "Over" ? "MORE" : "LESS"}</b> ${l.line} ${l.stat}
               <span class="muted">· hit ${l.pre}% of last 10</span>${isOut(playerById(l.id.split("|")[0])) ? ` <b style="color:var(--red)">· 🚫 OUT</b>` : ""}</div></div></div>`).join("")}
@@ -5971,6 +6029,7 @@
       const fresh = NBA ? window.NBA_DATA : window.NFL_DATA;
       if (fresh && (!DATA || fresh.updated !== DATA.updated)) {
         DATA = fresh;
+        tagSports();
         jerseyIndex = null;
         fixTrackedWeeks();
         setupForm();
@@ -6638,7 +6697,8 @@
       existing.chance = chance;
       existing.manual = false;
     } else {
-      slip.push({ id, side, chance, manual: false });
+      const bp = byId(id);
+      slip.push({ id, side, chance, manual: false, ...(bp ? { name: bp.name, team: bp.team, pos: bp.pos, stat: bp.stat, line: bp.line } : {}) });
       // A niche fact about who you just added (security blanket, goal-line role...)
       try {
         const p = byId(id), tip = playerNuggets(playerById(p.playerId), p.stat).find(x => x.text);
@@ -6676,12 +6736,16 @@
 
   function renderSlip() {
     // Drop legs for players who aren't in the data anymore, then save
-    if (DATA) slip = slip.filter(l => byId(l.id));
-    const details = slip.map(l => { const d = DATA ? estimateDetail(l.id, l.side) : null; if (d && !l.manual) l.chance = d.pct; return d; });
+    // legs from the other sport stay even before its data loads (they're re-checked once it's here)
+    if (DATA) slip = slip.filter(l => byId(l.id) || (isForeign(l.id) && !dataOf(l.id)));
+    const details = slip.map(l => { const d = DATA && !isForeign(l.id) ? estimateDetail(l.id, l.side) : null; if (d && !l.manual) l.chance = d.pct; return d; });
     save("slip", slip);
     save("payout", payout);
+    const mixed = new Set(slip.map(l => sportOf(l.id))).size > 1;
     document.getElementById("legs").innerHTML = slip.map((leg, i) => {
-      const p = byId(leg.id);
+      const p = byId(leg.id) || (leg.name ? { id: leg.id, name: leg.name, team: leg.team, pos: leg.pos, stat: leg.stat, line: leg.line, logs: [] } : null);
+      if (!p) return "";
+      const sIcon = mixed ? SPORT_ICON[sportOf(leg.id)] + " " : "";
       return `
         <div class="leg-swipe" data-legidx="${i}">
         <div class="leg-bg">🗑️ Remove</div>
@@ -6690,12 +6754,12 @@
           <div class="leg-top">
             <div class="leg-who">${teamBadge(p)}<div>
               <b class="leg-link" data-openleg="${p.id}" data-line="${p.line}">${p.name}</b>
-              <div class="muted small">${leg.side} ${p.line} ${p.stat}</div>
+              <div class="muted small">${sIcon}${leg.side} ${p.line} ${p.stat}</div>
             </div></div>
             <button class="leg-remove" data-remove="${i}">✕</button>
           </div>
           <div class="track-wrap" data-track="${i}"></div>
-          ${(() => { try { const n = playerNuggets(playerById(p.playerId), p.stat).find(x => x.short); return n ? `<div class="leg-tip">${n.icon} ${n.short.charAt(0).toUpperCase() + n.short.slice(1)}</div>` : ""; } catch { return ""; } })()}
+          ${(() => { try { if (isForeign(leg.id)) return ""; const n = playerNuggets(playerById(p.playerId), p.stat).find(x => x.short); return n ? `<div class="leg-tip">${n.icon} ${n.short.charAt(0).toUpperCase() + n.short.slice(1)}</div>` : ""; } catch { return ""; } })()}
           <div class="leg-chance"><b style="color:${chanceColor(leg.chance)}">≈${leg.chance}%</b> est. <span class="muted">· hit ${legRecord(leg)}${details[i] && details[i].adj ? ` · matchup ${details[i].adj > 0 ? "+" : "−"}${Math.abs(details[i].adj)}` : ""}</span></div>
         </div>
         </div>`;
@@ -6794,7 +6858,7 @@
     const notes = [];
     for (let i = 0; i < slip.length; i++) for (let j = i + 1; j < slip.length; j++) {
       const a = slip[i], b = slip[j], pa = byId(a.id), pb = byId(b.id);
-      if (!pa || !pb) continue;
+      if (!pa || !pb || sportOf(a.id) !== sportOf(b.id) || isForeign(a.id)) continue;
       if (pa.playerId === pb.playerId) { notes.push(`<div class="fit against">⚠️ <b>${shortName(pa.name)}</b> is on your slip twice. If he has a bad game, both legs go down.</div>`); continue; }
       if (pa.team !== pb.team) {
         if (pa.game && pa.game === pb.game) notes.push(`<div class="fit">🏟️ <b>${legLabel(a)}</b> and <b>${legLabel(b)}</b> are in the same game. A shootout helps overs on both sides; a slugfest hurts them.</div>`);
@@ -7134,7 +7198,7 @@
     addMsg("user", esc(text).replace(/\n/g, "<br>"));
     if (!bot.booted) bot.booted = true;
     if (/^\s*(break\s*(it\s*)?down|breakdown|analy[sz]e|check)\b.*\b(slip|slips|lineup|picks?)?\s*$/i.test(text) && text.length < 40) return pickSlipToBreak();
-    await handleParsed(parseSlipText(text, true), "typed");
+    await handleParsed(await parseMixed(text, true), "typed");
   }
   $("botSend").addEventListener("click", sendText);
   $("botText").addEventListener("keydown", e => {
@@ -7266,7 +7330,7 @@
       return say(`My scanner couldn't load. Are you online? No stress, just type the picks.`,
         [{ label: "⌨️ Type my picks", style: "cyan", do: typeHelp }]);
     }
-    await handleParsed(parseSlipText(text, false), "screenshot");
+    await handleParsed(await parseMixed(text, false), "screenshot");
   }
 
   // ---------- Matching players ----------
@@ -7274,15 +7338,38 @@
   const nameKey = n => norm(n).replace(/\./g, " ").replace(/\b(jr|sr|ii|iii|iv)\b/g, "").replace(/\s+/g, " ").trim();
 
   function nameIndex() {
-    if (bot.idx && bot.idxFor === DATA.updated) return bot.idx;
-    const playingTeams = new Set((DATA.weekGames || []).flatMap(g => [g.home, g.away]));
-    bot.idx = DATA.players.map(p => {
-      const k = nameKey(p.name);
-      const parts = k.split(" ");
-      return { p, k, first: parts[0], last: parts.slice(1).join(" "), playing: playingTeams.has(p.team) };
+    const other = NBA ? window.NFL_DATA : window.NBA_DATA;
+    const key = DATA.updated + "|" + (other ? other.updated : "");
+    if (bot.idx && bot.idxFor === key) return bot.idx;
+    bot.idx = [DATA, other].filter(Boolean).flatMap(D => {
+      const playingTeams = new Set((D.weekGames || []).flatMap(g => [g.home, g.away]));
+      return D.players.map(p => {
+        const k = nameKey(p.name);
+        const parts = k.split(" ");
+        return { p, k, first: parts[0], last: parts.slice(1).join(" "), playing: playingTeams.has(p.team) };
+      });
     });
-    bot.idxFor = DATA.updated;
+    bot.idxFor = key;
     return bot.idx;
+  }
+  // PrizePicks lineups can mix sports: load the other sport's players when a slip has names I don't know
+  function loadOtherSport() {
+    if (NBA ? window.NFL_DATA : window.NBA_DATA) return Promise.resolve(true);
+    return new Promise(res => {
+      const tag = document.createElement("script");
+      tag.src = (NBA ? "data.js" : "nba.js") + "?t=" + Date.now();
+      tag.onload = () => { tagSports(); bot.idx = null; res(true); };
+      tag.onerror = () => res(false);
+      document.body.appendChild(tag);
+    });
+  }
+  async function parseMixed(text, typed) {
+    let legs = parseSlipText(text, typed);
+    const short = legs.pickCount && legs.filter(l => l.player).length < legs.pickCount;
+    if ((legs.misses.length || (legs.orphans || []).length || short) && !(NBA ? window.NFL_DATA : window.NBA_DATA)) {
+      if (await loadOtherSport()) legs = parseSlipText(text, typed);
+    }
+    return legs;
   }
 
   // How similar two words are, 0 to 1 (handles small typos from the scanner)
@@ -7343,7 +7430,7 @@
   }
 
   // ---------- Reading stats, lines and sides ----------
-  const STAT_PATTERNS = NBA ? [
+  const NBA_STAT_PATTERNS = [
     { re: /\bpra\b|p(oin)?ts\s*\+?\s*(and\s*)?r(e)?b(ound)?s\s*\+?\s*(and\s*)?a(st|ssist)?s/, stat: "Pts+Rebs+Asts" },
     { re: /p(oin)?ts\s*(\+|and|&)\s*r(e)?b/, stat: "Pts+Rebs" },
     { re: /p(oin)?ts\s*(\+|and|&)\s*a(st|ssist)/, stat: "Pts+Asts" },
@@ -7356,7 +7443,8 @@
     { re: /\bsteals?\b/, stat: "Steals" },
     { re: /\bblock(ed)?(\s*shots?)?\b|\bblks?\b/, stat: "Blocked Shots" },
     { re: /\bturnovers?\b/, stat: "Turnovers" },
-  ] : [
+  ];
+  const NFL_STAT_PATTERNS = [
     { re: /pass(ing)?\s*(\+|and|&)\s*rush/, stat: null, label: "Pass + Rush Yds" },
     { re: /rush(ing)?\s*(\+|and|&)\s*rec(eiving)?\s*(td|touchdown)/, stat: "Rush + Rec TDs" },
     { re: /rush(ing)?\s*(\+|and|&)\s*rec/, stat: "Rush + Rec Yds" },
@@ -7370,7 +7458,12 @@
     { re: /\b(anytime\s*)?(td|touchdown)s?\b/, stat: "Anytime TD" },
     { re: /\bsacks?\b/, stat: "Sacks" },
   ];
-  const UNSUPPORTED = NBA ? /fantasy|attempt|free throw|dunk|(1st|first)\s*(quarter|half|3 min)|double[\s-]*double|triple[\s-]*double|personal foul|field goals?\s*made/ : /fantasy|attempts|completions|combo|longest|interception|tackles|kicking|field goal|fg made|punts|first td|1st td|rating|per carry/;
+  const STAT_PATTERNS = NBA ? NBA_STAT_PATTERNS : NFL_STAT_PATTERNS;
+  const patternsFor = p => p && p.sport === "nba" ? NBA_STAT_PATTERNS : NFL_STAT_PATTERNS;
+  const NBA_UNSUPPORTED = /fantasy|attempt|free throw|dunk|(1st|first)\s*(quarter|half|3 min)|double[\s-]*double|triple[\s-]*double|personal foul|field goals?\s*made/;
+  const unsupportedFor = p => p && p.sport === "nba" ? NBA_UNSUPPORTED : NFL_UNSUPPORTED;
+  const NFL_UNSUPPORTED = /fantasy|attempts|completions|combo|longest|interception|tackles|kicking|field goal|fg made|punts|first td|1st td|rating|per carry/;
+  const UNSUPPORTED = NBA ? NBA_UNSUPPORTED : NFL_UNSUPPORTED;
 
   // Remove numbers that are never the line: game times (1:25), dates (Nov 29), years (2026)
   const stripNoise = t => (t || "")
@@ -7454,8 +7547,8 @@
       win.forEach((row, k) => {
         const t = fixStatWords(norm(row));
         if (stat || unsupported) return;
-        if (UNSUPPORTED.test(t)) { unsupported = row; return; }
-        const sp = STAT_PATTERNS.find(s => s.re.test(t));
+        if (unsupportedFor(hit.p).test(t)) { unsupported = row; return; }
+        const sp = patternsFor(hit.p).find(s => s.re.test(t));
         if (!sp) return;
         if (!sp.stat) { unsupported = sp.label; return; }
         stat = sp.stat;
@@ -7506,7 +7599,7 @@
     if (!typed) rows.forEach((row, i) => {
       if (used.has(i)) return;
       const t = fixStatWords(norm(stripNoise(row)));
-      const sp = STAT_PATTERNS.find(x => x.stat && x.re.test(t));
+      const sp = [...STAT_PATTERNS, ...(NBA ? NFL_STAT_PATTERNS : NBA_STAT_PATTERNS)].find(x => x.stat && x.re.test(t));
       if (!sp || !/\d/.test(t)) return;
       const nameGuess = [rows[i - 2], rows[i - 1]].filter(r => r && !used.has(rows.indexOf(r)) && /[a-z]{3}/i.test(r)).pop();
       legs.orphans.push({ row, nameGuess, stat: sp.stat });
@@ -8447,7 +8540,7 @@
     if (isTD) add(-1, "🎲", "Touchdowns are swingy. One goal-line carry to someone else and it's gone.", 0.8, "touchdowns are swingy");
 
     // 3. Matchup, injuries, game script, weather, form, team situation
-    [...matchupFactors(p), ...teamFactors(p)].forEach(f => {
+    (isForeign(leg.id) ? [] : [...matchupFactors(p), ...teamFactors(p)]).forEach(f => {
       if (!f.lean) return;
       const text = f.icon === "📜" ? f.title : `<b>${f.title}.</b> ${stripTags(f.text).replace(/\s*\(1 = allows the least\)/, "")}`;
       const short = f.icon === "🛡️" && p.defRank && !isDef(p.pos)
@@ -8498,6 +8591,7 @@
     }
     let adj = 0;
     try {
+      if (isForeign(id)) { if (tp && tp.out) adj = -smooth + 2; throw 0; }   // the other sport: hit rate (and ruled out = ~0)
       const a = analyzeLeg(leg);
       const sum = list => list.filter(x => !x.base).reduce((t, x) => t + x.weight, 0);
       adj = Math.max(-12, Math.min(12, Math.round((sum(a.pros) - sum(a.cons)) * 3)));
@@ -8541,7 +8635,8 @@
     if (g && g.odds && g.odds.total != null) nums.push(`O/U ${g.odds.total}`);
 
     // The storyline: what both teams are playing for
-    const story = opp ? [raceText(p.team), raceText(opp)].filter(Boolean) : [];
+    const story = opp && !isForeign(leg.id) ? [raceText(p.team), raceText(opp)].filter(Boolean)
+      : opp ? [`${SPORT_ICON[sportOf(leg.id)]} ${sportOf(leg.id).toUpperCase()} leg: switch to ${sportOf(leg.id).toUpperCase()} at the top for the full matchup read.`] : [];
     const latest = newsForPlayer(playerById(p.playerId)).find(n => isImportant(n) && Date.now() - new Date(n.t) < 3 * 864e5);
     if (latest) story.push(`📰 <b>Latest (${ago(latest.t)}):</b> ${latest.h}`);
     const fun = playerAngles(playerById(p.playerId), p.stat).filter(x => x.fun);
@@ -8790,6 +8885,11 @@
   window.__appReady = true;          // started fine: the safety net stands down
   syncAlertsSoon();                  // keep the alerts server up to date with your slips
   if (location.hash === "#myslips") { history.replaceState(null, "", location.pathname + location.search); openMySlips(); }
+  // opened from a mixed slip in the other sport: go straight to his page
+  (() => { const op = new URLSearchParams(location.search).get("open");
+    if (!op) return;
+    history.replaceState(null, "", location.pathname + "?sport=" + CUR);
+    if (byId(op)) setTimeout(() => selectPlayer(op), 50); })();
   readSharedSlip();                  // opened from a friend's slip link?
   fillMissingWeather();              // backup forecast for any game the data file missed
 </script>
