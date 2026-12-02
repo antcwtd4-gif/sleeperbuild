@@ -452,6 +452,15 @@ def nba_line_history(lines, starts, players, dnum):
         hist = json.load(open(path, encoding="utf-8"))
     except Exception:
         hist = {}
+        # saved copy lost (cache reset): start from what the live site is showing
+        try:
+            req = urllib.request.Request("https://antcwtd4-gif.github.io/sleeperbuild/nba.js", headers={"User-Agent": "sleeperbuild"})
+            with urllib.request.urlopen(req, timeout=40) as r:
+                txt = r.read().decode("utf-8")
+            hist = json.loads(txt[txt.index("=") + 1:].rstrip().rstrip(";")).get("ppHistory") or {}
+            print(f"  picked up {len(hist)} NBA line histories from the live site")
+        except Exception as err:
+            print(f"  (starting a new NBA line history: {err})")
     for k, line in lines.items():
         day = str(dnum(et_parts(starts[k])[0]))
         cur = hist.setdefault(k, {}).get(day)
