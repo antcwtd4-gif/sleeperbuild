@@ -3014,7 +3014,6 @@
       at.querySelector(".lh-arrow").textContent = opening ? "▲" : "▼";
       const sum = at.querySelector(".lh-sum");
       if (sum) sum.innerHTML = sum.innerHTML.replace(/tap to (hide|see them all)/, opening ? "tap to hide" : "tap to see them all");
-      save("allLinesOpen", opening);
       return;
     }
     const la = e.target.closest("[data-lineadd]");
@@ -5810,7 +5809,7 @@
         </div>
       </div>`;
     }).join("");
-    const open = load("allLinesOpen", false);
+    const open = false;   // always starts closed
     const onSlip = stats.filter(st => slip.some(l => l.id === propId(pl.id, st))).length;
     return `<div class="all-lines">
       <button class="lh-toggle" data-alltoggle>
