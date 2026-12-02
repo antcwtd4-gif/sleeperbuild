@@ -738,6 +738,10 @@
     .status-line { font-size: 13px; margin-top: 4px; }
     .prac-Full { color: var(--green); } .prac-Limited { color: var(--yellow); } .prac-DNP { color: var(--red); }
     .vp-head { margin-bottom: 6px; }
+    .vp-rank { font-size: 13px; padding: 8px 10px; border-radius: 10px; background: var(--panel-2); margin-bottom: 8px; border-left: 3px solid var(--line); line-height: 1.5; }
+    .vp-rank.soft { border-left-color: var(--green); } .vp-rank.tough { border-left-color: #ff6b6b; }
+    .vp-tag { font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: .4px; padding: 1px 7px; border-radius: 999px; background: var(--line); margin-left: 2px; }
+    .vp-rank.soft .vp-tag { background: rgba(124,255,79,.18); color: var(--green); } .vp-rank.tough .vp-tag { background: rgba(255,107,107,.18); color: #ff8a8a; }
     .vp-sum { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; padding: 8px 10px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; }
     .vp-table td:nth-child(2) { text-align: left; }
     .vp-table.hidden { display: none; }
@@ -6733,6 +6737,7 @@
   // Used so a WR3's line gets compared with WR3s, not with each team's best receiver.
   function playerRole(pl) {
     if (!pl || pl.pos === "QB" || isDef(pl.pos)) return 1;
+    // NBA: rank by minutes among teammates at his position (G1 = the guard who plays the most)
     const mates = DATA.players.filter(x => x.team === pl.team && x.pos === pl.pos);
     const ranks = pl.games.map(g => {
       const others = mates.map(m => (m.games.find(x => x.week === g.week) || {}).Touches || 0);
@@ -6740,15 +6745,30 @@
     }).sort((a, b) => a - b);
     if (!ranks.length) return 1;
     const median = ranks[Math.floor(ranks.length / 2)];
+    if (NBA) return Math.min(median, pl.pos === "C" ? 2 : 3);
     return Math.min(median, pl.pos === "WR" ? 3 : 2);
   }
 
+  const NBA_POS = { G: "guard", F: "forward", C: "center" };
+  // How the opponent ranks against his position (1 = allows the least), plus what they give up
+  function defRankLine(p) {
+    if (!p.defRank || !p.next) return "";
+    const n = NTEAMS, r = p.defRank;
+    const label = r >= Math.round(n * 0.73) ? "soft" : r <= Math.round(n * 0.33) ? "tough" : "average";
+    let extra = "";
+    if (NBA) {
+      const a = ((DATA.defAvg || {})[p.next.opp] || {})[p.pos], allowed = a && a[p.stat], lg = leagueAllowed(p.pos, p.stat);
+      if (allowed != null && lg) extra = ` · allows <b>${(+allowed).toFixed(1)}</b> a game to ${NBA_POS[p.pos]}s (league ${lg.toFixed(1)})`;
+    }
+    const what = p.stat === "Sacks" ? `${teamName(p.next.opp)} offense, sacks allowed` : `${teamName(p.next.opp)} defense vs ${NBA ? NBA_POS[p.pos] + "s" : p.pos + "s"} in ${p.stat}`;
+    return `<div class="vp-rank ${label}">🛡️ ${what}: <b>#${r} of ${n}</b> <span class="vp-tag">${p.stat === "Sacks" ? (label === "soft" ? "leaky line" : label === "tough" ? "protects well" : "average") : label}</span>${extra}</div>`;
+  }
+
   function vsPositionHtml(p) {
-    if (NBA) return "";              // football-only (for now)
     const d = vsPositionGames(p);
-    const pos = isDef(p.pos) ? "pass rushers" : p.pos + "s";
-    if (!d) return `<div class="muted small">No game this week, so there's no opponent to check.</div>`;
-    if (!d.weeks.length) return `<div class="muted small">No ${pos} have faced ${teamName(d.opp)} yet this season.</div>`;
+    const pos = isDef(p.pos) ? "pass rushers" : NBA ? NBA_POS[p.pos] + "s" : p.pos + "s";
+    if (!d) return `<div class="muted small">No ${NBA ? "upcoming game" : "game this week"}, so there's no opponent to check.</div>`;
+    if (!d.weeks.length) return `${defRankLine(p)}<div class="muted small">No ${pos} have faced ${teamName(d.opp)} yet this season.</div>`;
     // Compare like with like: the player in HIS role on each team that faced them
     const role = playerRole(playerById(p.playerId));
     const roleName = (p.pos === "QB" || isDef(p.pos)) ? "" : `${p.pos}${role}`;
@@ -6767,10 +6787,12 @@
         <td class="logcell ${slot.v > p.line ? "hit" : "miss"}" data-v="${slot.v}">${slot.v}</td>
       </tr>`;
     }).join("");
-    const what = isDef(p.pos) ? "Top pass rusher each week" : roleName ? `Each team's ${roleName} (by targets + carries), his usual role` : `Each team's ${p.pos}`;
-    return `
+    const what = isDef(p.pos) ? "Top pass rusher each week"
+      : NBA ? `Each team's ${roleName} (the ${["", "1st", "2nd", "3rd"][role]}-most minutes at ${NBA_POS[p.pos]}), his usual role`
+      : roleName ? `Each team's ${roleName} (by targets + carries), his usual role` : `Each team's ${p.pos}`;
+    return `${defRankLine(p)}
       <div class="vp-head"><b>${isDef(p.pos) ? "Pass rushers" : roleName ? roleName + "s" : pos} vs ${teamName(d.opp)}</b>
-        <div class="muted small">His opponent this week. ${what}, ${p.stat}.</div></div>
+        <div class="muted small">His ${NBA ? "next" : "opponent this week"}${NBA ? " opponent" : ""}. ${what}, ${p.stat}.</div></div>
       <div class="vp-sum">
         <span>Avg <b>${avgTop.toFixed(1)}</b></span>
         ${roleName && role > 1 ? `<span class="muted">Top ${p.pos} avg ${avgBest.toFixed(1)}</span>` : ""}
