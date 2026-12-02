@@ -7231,10 +7231,11 @@
     $("botLog").appendChild(d);
     if (cls !== "bot") {
       $("botLog").scrollTop = $("botLog").scrollHeight;
-      if (cls === "user") { bot.anchor = d; bot.anchored = false; }
+      if (cls === "user") { bot.anchor = d; bot.anchored = false; bot.userScrolled = false; }
     }
     return d;
   }
+  ["wheel", "touchmove"].forEach(ev => $("botLog").addEventListener(ev, () => { bot.userScrolled = true; }, { passive: true }));
   // The first message of an answer: put the question (or the answer's start) at the top of the chat
   function anchorAnswer(m) {
     if (bot.anchored) return;
@@ -7257,10 +7258,14 @@
     }).join("");
     m.innerHTML = html + (btns ? `<div class="bot-btns">${btns}</div>` : "");
     // Only the start of an answer moves the chat; the rest fills in below while you read
-    if (first) {
-      const log = $("botLog");
-      if (bot.anchor && bot.anchor.isConnected) anchorAnswer(m);
-      else { bot.anchored = true; if (m.offsetHeight > log.clientHeight * 0.7) log.scrollTop += m.getBoundingClientRect().top - log.getBoundingClientRect().top - 8; else log.scrollTop = log.scrollHeight; }
+    const log = $("botLog");
+    if (bot.anchor && bot.anchor.isConnected) {
+      // keep your question pinned to the top as the answer grows (until you scroll yourself)
+      bot.anchored = true;
+      if (!bot.userScrolled) { const off = bot.anchor.getBoundingClientRect().top - log.getBoundingClientRect().top - 8; if (off > 0) log.scrollTop += off; }
+    } else if (first) {
+      bot.anchored = true;
+      if (m.offsetHeight > log.clientHeight * 0.7) log.scrollTop += m.getBoundingClientRect().top - log.getBoundingClientRect().top - 8; else log.scrollTop = log.scrollHeight;
     }
     return m;
   }
@@ -7270,7 +7275,7 @@
     const b = e.target.closest("[data-act]");
     if (!b || b.disabled) return;
     const fn = bot.actions[b.dataset.act];
-    bot.anchor = b.closest(".msg"); bot.anchored = false;          // the answer to a tap starts under the message you tapped
+    bot.anchor = b.closest(".msg"); bot.anchored = false; bot.userScrolled = false;   // the answer to a tap starts under the message you tapped
     b.parentElement.querySelectorAll("button").forEach(x => { x.disabled = true; });
     b.style.opacity = 1;
     b.style.boxShadow = "0 0 10px currentColor";
