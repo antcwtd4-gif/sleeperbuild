@@ -7353,6 +7353,7 @@
     const stat = sm.stat;
     const id = propId(pl.id, stat);
     if (!hasLogs(id)) return say(`I don't have enough ${stat} games on <b>${pl.name}</b> to grade that.`);
+    const typedLine = line != null;
     if (/TD/.test(stat) && stat !== "Pass TDs" && line == null) line = 0.5;
     if (!side) side = bestSide(id, line ?? undefined).side;
     const leg = { id, side, line: line ?? undefined };
@@ -7362,7 +7363,7 @@
     const p = byId(id);
     if (line != null) p.line = line;
     const verdict = { "🟢": "I like it.", "🟡": "Playable.", "🟠": "Coin flip.", "🔴": "I'd stay away.", "🚫": "He's out." }[bl.tier] || "";
-    const src = line != null ? "your line" : p.pp != null ? "PrizePicks line" : "no PrizePicks line yet, so I used his recent average";
+    const src = /TD/.test(stat) && line === 0.5 && !typedLine ? "yes/no bet" : typedLine ? "your line" : p.pp != null ? "PrizePicks line" : "no PrizePicks line yet, so I used his recent average";
     const yes = /TD/.test(stat) && line === 0.5 && side === "Over";
     const when = p.next ? `${p.next.home ? "vs" : "@"} ${p.next.opp} ${niceTime(p.next.day, p.next.time)}` : "no game on the schedule yet";
     await say(`${bl.tier} <b>${verdict}</b> ${pl.name} ${yes ? "to score a TD" : `${sideWord(side)} ${p.line} ${stat}`}: about <b>${est.pct}%</b> by my numbers.<br><span class="muted">${when} · ${src}</span>`, [], 350);
