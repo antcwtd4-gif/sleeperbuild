@@ -56,6 +56,7 @@
     .logo { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
     .sport-sw { display: flex; background: var(--panel, #161a21); border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 2px; flex-shrink: 0; }
     .sport-sw button { background: none; border: 0; color: var(--muted, #9aa3b2); font-weight: 800; font-size: 13px; padding: 6px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+    .upcoming-btn { width: 100%; margin: 4px 0 14px; }
     .sport-sw button.on { background: var(--green); color: #0b0d10; box-shadow: 0 0 12px rgba(124,255,79,.45); }
     .logo-icon { width: 58px; height: 58px; margin: -8px 0; overflow: visible; }
     .logo-text { font-weight: 900; font-size: 22px; letter-spacing: -.5px; }
@@ -1292,7 +1293,9 @@
     }
     @media (max-width: 700px) {
       .topbar { flex-wrap: wrap; gap: 10px; padding: 10px 14px; }
-      .search { order: 3; flex-basis: 100%; max-width: none; padding: 10px 14px; }
+      .search { order: 3; flex: 1 1 calc(100% - 150px); min-width: 0; max-width: none; padding: 10px 14px; }
+      .sport-sw { order: 4; }                     /* phones: the switch sits beside search, so the top row stays one line */
+      .sport-sw button { padding: 7px 9px; font-size: 12.5px; }
       .demo-badge { font-size: 10px; padding: 5px 9px; }
       .logo-text { font-size: 19px; }
       .logo-icon { width: 48px; height: 48px; }
@@ -1814,7 +1817,7 @@
     <div class="sport-sw" id="sportSwitch" role="tablist" aria-label="Sport">
       <button data-sport="nfl">🏈 NFL</button><button data-sport="nba">🏀 NBA</button>
     </div>
-    <input id="search" class="search" placeholder="Search any player or team" autocomplete="off">
+    <input id="search" class="search" placeholder="Search players, teams" autocomplete="off">
     <div id="searchDrop" class="search-drop hidden"></div>
     <button id="helpBtn" class="help-btn" title="How SleeperBuild works">?</button>
     <button id="mySlipsBtn" class="myslips-btn">🎯 My Slips <span id="mySlipsCount" class="ms-count"></span></button>
@@ -1834,9 +1837,9 @@
         <div id="dataBadge" class="demo-badge hero-data">NO DATA</div>
         <div class="hero-kicker">NFL + NBA PLAYER PROPS</div>
         <h1>Build it here. Bet it there.<br><span>Watch it cash.</span> 💰</h1>
-        <p>Stop tailing blind. Check who's actually been hitting, the matchups, the injuries, even the weather. See your slip's real chance of cashing, then lock it in on PrizePicks, Underdog or whatever app you rock with. Then come back here and sweat it live with us.</p>
+        <p>Stop tailing blind. Check who's actually been hitting, the matchups, and who's in or out. See your slip's real chance of cashing, then lock it in on PrizePicks, Underdog or whatever app you rock with. Then come back here and sweat it live with us.</p>
         <div class="hero-feats hero-steps">
-          <div><i>1</i><b>📊 Do your homework</b><span>Hit rates, matchups, injuries, weather and real PrizePicks lines. No more guessing.</span></div>
+          <div><i>1</i><b>📊 Do your homework</b><span>Hit rates, matchups, injuries and real PrizePicks lines, for NFL and NBA. No more guessing.</span></div>
           <div><i>2</i><b>📲 Lock it in</b><span>Feeling it? Take it to your app. Or snap your slip and SleeperBot grades every leg.</span></div>
           <div><i>3</i><b>🔴 Sweat it live</b><span>Live chances, the gamecast and a BANG!!! when you hit. Then flex on the group chat.</span></div>
         </div>
@@ -1891,7 +1894,7 @@
   <footer class="site-foot">
     <div><b>SleeperBuild</b> is a research tool for fun. It's not betting advice, and nothing here is a sure thing.</div>
     <div>Must be 21+ (18+ in some states). Bet what you can afford to lose. Gambling problem? Call or text <b>1-800-GAMBLER</b>.</div>
-    <div class="muted">Data: nflverse · ESPN · Open-Meteo</div>
+    <div class="muted">Data: ESPN · nflverse · PrizePicks lines via OddsPapi · Open-Meteo weather</div>
   </footer>
 
   <!-- Pop-up alerts + confetti -->
@@ -2079,7 +2082,17 @@
   const dataOf = id => (sportOf(id) === "nba" ? window.NBA_DATA : window.NFL_DATA) || (sportOf(id) === CUR ? DATA : null);
   const isForeign = id => sportOf(id) !== CUR;
   const SPORT_ICON = { nba: "🏀", nfl: "🏈" };
-  const tagSports = () => [["nfl", window.NFL_DATA], ["nba", window.NBA_DATA]].forEach(([sp, d]) => d && (d.weekGames || []).forEach(g => { g.sport = sp; }));
+  // NBA game logs arrive lean: add the combo stats back (PRA, Pts+Rebs...) once per load
+  function expandNba(d) {
+    if (!d || d.__expanded) return;
+    d.players.forEach(p => p.games.forEach(g => {
+      const P = g.Points || 0, R = g.Rebounds || 0, A = g.Assists || 0;
+      g["Pts+Rebs+Asts"] = P + R + A; g["Pts+Rebs"] = P + R; g["Pts+Asts"] = P + A; g["Rebs+Asts"] = R + A;
+      g["Blks+Stls"] = (g["Blocked Shots"] || 0) + (g.Steals || 0); g.Touches = g.min || 0;
+    }));
+    d.__expanded = true;
+  }
+  const tagSports = () => { expandNba(window.NBA_DATA); [["nfl", window.NFL_DATA], ["nba", window.NBA_DATA]].forEach(([sp, d]) => d && (d.weekGames || []).forEach(g => { g.sport = sp; })); };
   tagSports();
   // NFL games are grouped by week; NBA games by day (day 1 = Oct 1). Label either one.
   const dayDate = w => new Date(new Date(((window.NBA_DATA || {}).dayOne || "2026-10-01") + "T12:00:00").getTime() + (Number(w) - 1) * 864e5);
@@ -2284,7 +2297,7 @@
     if (now >= k) {
       return now - k < 4.5 * 3600 * 1000
         ? { key: "live", label: `<span class="live">🔴 LIVE</span> · started ${niceTime(g.day, g.time)}` }
-        : { key: "final", label: "Final · run update_data.py for the score" };
+        : { key: "final", label: "Final" };
     }
     if (k.toDateString() === now.toDateString()) return { key: "today", label: niceTime(g.day, g.time) };
     return { key: "upcoming", label: niceTime(g.day, g.time) };
@@ -2350,7 +2363,6 @@
     return jerseyIndex[p.name + "|" + p.team] || null;
   }
   // Team logos from ESPN (small versions); ESPN spells two teams differently
-  const ESPN_ABBR = NBA ? {} : { LA: "lar", WAS: "wsh" };
   const LEAGUE = NBA ? "nba" : "nfl";
   const teamLogo = (t, size = 64, sp = CUR) => t ? `https://a.espncdn.com/combiner/i?img=/i/teamlogos/${sp}/500/${((sp === "nba" ? {} : { LA: "lar", WAS: "wsh" })[t] || t).toLowerCase()}.png&w=${size}&h=${size}` : "";
   const logoImg = (t, cls = "t-logo", sp = CUR) => t ? `<img class="${cls}" src="${teamLogo(t, 64, sp)}" alt="" loading="lazy" onerror="this.remove()">` : "";
@@ -2443,8 +2455,10 @@
     if (over >= 3) out.push({ icon: "🔥", text: `Over ${p.line} ${p.stat} in ${over} straight`, hot: true, side: "Over" });
     if (under >= 3) out.push({ icon: "🧊", text: `Under ${p.line} ${p.stat} in ${under} straight`, hot: true, side: "Under" });
 
-    // 2. Touchdown streaks (sack streaks for pass rushers)
-    if (isDef(p.pos)) {
+    // 2. Touchdown streaks (sack streaks for pass rushers). Basketball has none.
+    const hoops = sportOf(p.playerId) === "nba";
+    if (hoops) { /* no TDs in basketball */ }
+    else if (isDef(p.pos)) {
       const sk = games.map(g => g.Sacks || 0);
       const one = streak(sk, v => v >= 1), dry = streak(sk, v => v === 0);
       if (one >= 2) out.push({ icon: one >= 3 ? "🔥" : "💥", text: `Sack in ${one} straight games`, hot: one >= 3 });
@@ -2470,7 +2484,7 @@
 
     // 4. Volume: is he getting the ball more or less?
     const touches = games.map(g => g.Touches).filter(v => v !== undefined);
-    if (touches.length >= 5) {
+    if (touches.length >= 5 && !hoops) {          // NBA: the "Minutes are up/down" read covers this
       const t3 = avgOf(touches.slice(0, 3)), t10 = avgOf(touches.slice(0, 10));
       const what = p.pos === "QB" ? "attempts + carries" : isDef(p.pos) ? "sacks + half QB hits" : "touches + targets";
       if (t10 >= 3 && t3 >= t10 * 1.25) out.push({ icon: "⬆️", text: `Volume up: ${t3.toFixed(1)} ${what} last 3 vs ${t10.toFixed(1)}` });
@@ -2688,7 +2702,7 @@
       const res = a === null ? `<span class="lh-res muted">no game</span>` : a > L ? `<span class="lh-res hit">✅ ${a}</span>` : a < L ? `<span class="lh-res miss">❌ ${a}</span>` : `<span class="lh-res">push ${a}</span>`;
       return `<div class="lh-chip"><span class="muted">${wkLabel(wk)}</span><b>${L}</b>${res}${hist[wk].open !== L ? `<span class="muted lh-open">opened ${hist[wk].open}</span>` : ""}</div>`;
     };
-    const nowTile = thisWeek && nowLine != null ? `<div class="lh-chip now ${move && move.big ? move.dir : ""}"><span>${wkLabel(thisWeek)} · now</span><b>${nowLine}</b>${move && move.diff ? `<span class="lh-res">${move.diff > 0 ? "▲ +" : "▼ "}${move.diff}</span>` : `<span class="lh-res muted">this week</span>`}${move && move.open != null && move.weekDiff ? `<span class="muted lh-open">opened ${move.open}</span>` : ""}</div>` : "";
+    const nowTile = thisWeek && nowLine != null ? `<div class="lh-chip now ${move && move.big ? move.dir : ""}"><span>${wkLabel(thisWeek)} · now</span><b>${nowLine}</b>${move && move.diff ? `<span class="lh-res">${move.diff > 0 ? "▲ +" : "▼ "}${move.diff}</span>` : `<span class="lh-res muted">${U.nowL}</span>`}${move && move.open != null && move.weekDiff ? `<span class="muted lh-open">opened ${move.open}</span>` : ""}</div>` : "";
 
     const graded = weeks.filter(w => actual(w) !== null);
     const overs = graded.filter(w => actual(w) > hist[w].close).length;
@@ -2723,7 +2737,7 @@
   function setupForm() {
     const badge = document.getElementById("dataBadge");
     if (!DATA) {
-      badge.textContent = "NO DATA: run update_data.py";
+      badge.textContent = "Couldn't load the data. Refresh to try again.";
       return;
     }
     const ppCount = Object.keys(DATA.ppLines || {}).length;
@@ -2981,6 +2995,8 @@
       </div>`;
   }
 
+  let showUpcoming = false;
+  const searchActive = () => { const el = document.getElementById("search"); return !!(el && el.value.trim()); };
   function renderGrid() {
     const grid = document.getElementById("grid");
     if (!DATA) { grid.innerHTML = ""; return; }
@@ -3007,7 +3023,15 @@
     const titles = { live: "🔴 Live now", today: "Later today", upcoming: NBA ? "Coming up" : "Coming up this week", final: "Final" };
     for (const key of ["live", "today", "upcoming", "final"]) {
       if (!groups[key].length) continue;
-      html += `<div class="section-title">${titles[key]}</div>`;
+      // NBA: tonight first. Tomorrow's games stay folded (the games strip up top still opens any of them).
+      if (NBA && key === "upcoming" && (groups.live.length || groups.today.length) && !showUpcoming && !searchActive()) {
+        const n = groups[key].length, cards = groups[key].reduce((t, x) => t + x.players.length, 0);
+        const day = kickoff(groups[key][0].g.day, groups[key][0].g.time).toLocaleDateString("en-US", { weekday: "long" });
+        html += `<div class="section-title">Coming up</div>
+          <button class="jump-btn upcoming-btn" data-showupcoming>📅 ${day}: ${n} games · show ${cards} players ↓</button>`;
+        continue;
+      }
+      html += `<div class="section-title">${titles[key]}${NBA && key === "upcoming" && showUpcoming ? ` <button class="close-btn small" data-showupcoming title="Fold">fold ↑</button>` : ""}</div>`;
       html += groups[key].map(({ g, status, players }) => `
         <div class="game" id="game-${g.id}">
           <div class="game-head"><span>${g.away} @ ${g.home}</span><span class="muted small">${g.weather && status.key !== "final" ? `<span class="wx-tag">${weatherText(g.weather)}</span> · ` : ""}${status.label}</span></div>
@@ -3026,6 +3050,7 @@
 
   // Clicks anywhere on the board
   document.getElementById("grid").addEventListener("click", e => {
+    if (e.target.closest("[data-showupcoming]")) { showUpcoming = !showUpcoming; renderGrid(); return; }
     if (e.target.closest("input, select")) return;
     if (e.target.dataset.delete) {
       custom = custom.filter(id => id !== e.target.dataset.delete);
@@ -3189,7 +3214,7 @@
       .filter(x => x.status.key !== "final");
 
     if (!games.length) {
-      strip.innerHTML = (typeof hubTileHtml === "function" ? hubTileHtml() : "") + `<span class="muted small" style="align-self:center">No games left this week. Run update_data.py after the new week's schedule is out.</span>`;
+      strip.innerHTML = (typeof hubTileHtml === "function" ? hubTileHtml() : "") + `<span class="muted small" style="align-self:center">${NBA ? "No games on the schedule right now. The next slate shows up soon." : "This week's games are done. Next week's show up soon."}</span>`;
       return;
     }
     const hubTile = typeof hubTileHtml === "function" ? hubTileHtml() : "";
@@ -3322,13 +3347,13 @@
         <div class="row"><span>${teamName(g.away)} moneyline</span><b>${fmtOdds(o.awayML)}</b></div>
         <div class="row"><span>${teamName(g.home)} moneyline</span><b>${fmtOdds(o.homeML)}</b></div>
         <div class="row"><span>Spread</span><b>${fav}</b></div>
-        <div class="row"><span>Total</span><b>${o.total ?? "–"} <span class="muted small">(O ${fmtOdds(o.overOdds)} / U ${fmtOdds(o.underOdds)})</span></b></div>
-        <div class="muted small" style="margin-top:6px">Consensus lines from nflverse. Check your book for the live number.</div>`;
+        <div class="row"><span>Total</span><b>${o.total ?? "–"}${o.overOdds != null ? ` <span class="muted small">(O ${fmtOdds(o.overOdds)} / U ${fmtOdds(o.underOdds)})</span>` : ""}</b></div>
+        <div class="muted small" style="margin-top:6px">Lines move. Check your book for the live number.</div>`;
     }
 
     // Weather
     const w = g.weather;
-    let wxHtml = `<div class="muted small">No forecast yet. Run update_data.py closer to kickoff.</div>`;
+    let wxHtml = `<div class="muted small">No forecast yet. It shows up a few days before kickoff.</div>`;
     if (w && w.kind === "dome") wxHtml = `<div>🏟️ Indoors. Weather won't matter.</div>`;
     else if (w) {
       wxHtml = `
@@ -3361,44 +3386,7 @@
         ${t.side ? `<button class="lean-add" data-add="${p.id}" data-side="${t.side}" data-line="${p.line}">+ Slip</button>` : ""}
       </div>`).join("") : `<div class="muted small">No hot streaks in this game right now.</div>`;
 
-    // Anytime TD: every key player ranked by how often he scores
-    const L = liveFor(g);
-    const tdList = [g.away, g.home].flatMap(t => DATA.featured[t] || [])
-      .filter(pid => playerById(pid) && !isDef(playerById(pid).pos))
-      .map(pid => {
-        const player = playerById(pid);
-        const games = player.games.slice(0, 10);
-        const hits = games.filter(x => (x["Rush + Rec TDs"] ?? x["Anytime TD"] ?? 0) > 0).length;
-        const m = tdModel(player);
-        const prob = m ? m.prob : (hits + 1) / (games.length + 2);
-        const p = byId(propId(pid, "Anytime TD"));
-        const streakNote = trendsFor({ ...p, line: 0.5 }).find(t => /TD|Scored/.test(t.text));
-        const scored = L && L.state !== "pre" ? liveStat(L.eventId, player.name, "Anytime TD") : null;
-        return { player, p, hits, n: games.length, prob, streakNote, scored };
-      })
-      .filter(x => x.n >= 3)
-      .sort((a, b) => b.prob - a.prob);
-    const tdHtml = tdList.length ? tdList.map(x => `
-      <div class="row" style="align-items:center">
-        <span><b>${x.player.name}</b> <span class="muted small">${x.player.team} ${x.player.pos}</span>
-          ${x.scored ? `<span class="scored">🏈 Scored!${x.scored > 1 ? " ×" + x.scored : ""}</span>` : ""}<br>
-          <span class="small">Scored in ${x.hits} of last ${x.n}${x.streakNote ? " · " + x.streakNote.icon + " " + x.streakNote.text : ""}</span></span>
-        <span style="text-align:right;white-space:nowrap"><b>${fmtOdds(fairOdds(x.prob))}</b><br>
-          <button class="lean-add" data-add="${x.p.id}" data-side="Over" data-line="0.5">+ Slip</button></span>
-      </div>`).join("") : `<div class="muted small">Not enough games yet.</div>`;
 
-    // Big line moves for this game's players
-    const moves = [...new Set([...Object.keys(lineHistory), ...Object.keys(DATA.ppHistory || {})])]
-      .filter(id => { const pl = playerById(id.split("|")[0]); return pl && [g.away, g.home].includes(pl.team); })
-      .map(id => byId(id)).filter(Boolean)
-      .map(p => ({ p, m: lineMove(p) })).filter(x => x.m && x.m.big);
-    const movesHtml = moves.length ? moves.map(({ p, m }) => `
-      <div class="row" style="align-items:center">
-        <span><b>${p.name}</b> <span class="muted small">${p.stat}</span><br>
-        <span class="small">${m.dir === "down" ? "📉" : "📈"} ${m.prev} → ${m.now} (${m.diff > 0 ? "+" : ""}${m.diff})${m.weeksAt >= 2 ? ` · was ${m.prev} for ${m.weeksAt} ${U.many}` : ""}
-        · ${(() => { const r = whatChanged(p); return r.length ? stripTags(r[0]).slice(0, 90) : "no obvious reason"; })()}</span></span>
-        <button class="lean-add" data-add="${p.id}" data-side="${m.dir === "down" ? "Under" : "Over"}" data-line="${p.line}">Tail ${m.dir === "down" ? "Under" : "Over"}</button>
-      </div>`).join("") : `<div class="muted small">No big line moves in this game.</div>`;
 
     // Leans
     const leans = leansFor(g);
@@ -3436,29 +3424,19 @@
       ${gpSection(g, "info", `<div class="gp-extra">
       <div class="gp-grid" id="gpInfo">
         <div class="gp-box"><h4>Odds</h4>${oddsHtml}</div>
-        <div class="gp-box ${wxClass(w)}"><div class="wx"></div><h4>Weather</h4>${wxHtml}</div>
+        ${NBA ? "" : `<div class="gp-box ${wxClass(w)}"><div class="wx"></div><h4>Weather</h4>${wxHtml}</div>`}
         <div class="gp-box"><h4>${teamName(g.away)} injury report</h4>${injuries(g.away)}</div>
         <div class="gp-box"><h4>${teamName(g.home)} injury report</h4>${injuries(g.home)}</div>
       </div>
       <div class="gp-box" style="margin-top:14px">
-        <h4>🏈 Anytime TD · most likely scorers</h4>
-        ${tdHtml}
-        <div class="muted small" style="margin-top:8px">Fair odds from his scoring, his red-zone work and this week's Vegas team total. Books usually price TDs with extra juice, so look for a book price better than the fair number.</div>
-      </div>
-      <div class="gp-box" style="margin-top:14px">
-        <h4>📉📈 Big line moves</h4>
-        ${movesHtml}
-      </div>
-      <div class="gp-box" style="margin-top:14px">
         <h4>🔥 Hot streaks</h4>
         ${streaksHtml}
-        <div class="muted small" style="margin-top:8px">Streaks are fun, but check the volume trend too. A streak backed by more touches is more real than one built on a few big plays.</div>
+        <div class="muted small" style="margin-top:8px">A streak backed by more ${NBA ? "minutes" : "touches"} is more real than one built on a few big games.</div>
       </div>
       <div class="gp-box" style="margin-top:14px">
         <h4>Top leans · fair odds from hit rates</h4>
         ${leansHtml}
-        <div class="muted small" style="margin-top:8px">Fair odds = what the last-10 hit rate implies, not a sportsbook price.
-        If your book offers better odds than this, that's value. Type real lines on the cards and those props show up here too.</div>
+        <div class="muted small" style="margin-top:8px">Fair odds = what his last-10 hit rate implies. A book paying better than that is value.</div>
       </div>
       </div>`)}
       ${preGame ? "" : gpSection(g, "board", gameBoardHtml(g))}
@@ -4240,17 +4218,7 @@
     return { diff, air, ground, boost };
   }
 
-  // The live picture for one leg: current stat, live chance, and status
-  // ---- Settling legs, so results (and your record) stick around after the week ends ----
-  // NFL weeks run Tuesday to Monday. Week 1 starts the Tuesday before its first game.
-  function weekOfDate(ms) {
-    const g = DATA && (DATA.weekGames || []).find(x => x.day && x.week);
-    if (!g) return null;
-    const d = new Date(g.day + "T12:00:00");
-    const tue = new Date(d); tue.setDate(d.getDate() - ((d.getDay() - 2 + 7) % 7));
-    const anchor = tue.getTime() - (Number(g.week) - 1) * 7 * 864e5;
-    return Math.floor((ms - anchor) / (7 * 864e5)) + 1;
-  }
+  // ---- Settling legs, so results (and your record) stick around after the game ----
   // Which week a tracked leg was for: the first game his team plays after you
   // tracked it (a game already underway counts, up to ~4 hours after kickoff).
   function weekForLeg(leg, created) {
@@ -4360,7 +4328,7 @@
     if (lv.state === "hit") return pickLine(seed, ["BANG!!! 💥 Cash it.", "Lock it in 🔒 He did his job.", "Money 💰 That one's in the bag.", "Wake up, it hit 😴➡️🤑"]);
     if (lv.state === "busted" || lv.state === "missed") return pickLine(seed, ["Brutal. Keep your head up 🫡", "Not our day for this one 😮‍💨", "Shake it off. Next slip 💪"]);
     if (lv.state === "void") return "🚫 Ruled OUT. Most apps drop this leg and pay the slip as one pick smaller. Check your app.";
-    if (lv.state === "pre") return "⏱️ Waiting on kickoff";
+    if (lv.state === "pre") return sportOf(leg.id) === "nba" ? "⏱️ Waiting on tip-off" : "⏱️ Waiting on kickoff";
     if (lv.state === "loading") return "Loading his stats…";
     const s = lv.script, team = teamName(leg.team), over = leg.side === "Over";
     if (over && s.diff <= -8 && s.air) return `📣 ${team} down ${-s.diff}. They gotta air it out, volume's coming!`;
@@ -6068,7 +6036,7 @@
       const yesNo = stat === "Anytime TD";
       return `<div class="al-row ${stat === cur.stat ? "cur" : ""}">
         <button class="al-stat" data-statswitch="${q.id}"><b class="al-line">${q.line}</b><span>${stat}${q.pp != null ? ` <span class="al-pp">PrizePicks</span>` : ""}</span>
-          <span class="muted small">${n ? `L${n}: <span class="${over >= 60 ? "hit" : over <= 40 ? "miss" : ""}">${over}% over</span>` : "no games yet"}${wm ? ` · ${wm.diff > 0 ? "▲" : "▼"} from ${wm.open}` : ""}</span></button>
+          <span class="muted small">${n ? `L5 avg ${average(q.logs.slice(0, 5))}` : "no games yet"}${wm ? ` · ${wm.diff > 0 ? "▲" : "▼"} from ${wm.open}` : ""}</span></button>
         <div class="al-btns">
           ${yesNo ? "" : `<button class="al-pick ${leg && leg.side === "Under" ? "on" : ""}" data-lineadd="${q.id}" data-side="Under">↓ Less<span>${under}%</span></button>`}
           <button class="al-pick ${leg && leg.side === "Over" ? "on" : ""}" data-lineadd="${q.id}" data-side="Over">↑ More<span>${over}%</span></button>
@@ -6149,8 +6117,9 @@
           </div>
           <div class="ha-split">${(() => {
             const sp = homeAwaySplit(playerById(p.playerId), p.stat);
-            const where = p.next ? (p.next.home ? `🏠 <b>Home</b> this week vs ${p.next.opp}` : `✈️ <b>Road</b> this week @ ${p.next.opp}`) : "";
-            return (sp ? `<span>🏠 Home avg <b>${sp.home.toFixed(1)}</b> <span class="muted">(${sp.nHome})</span></span><span>✈️ Road avg <b>${sp.road.toFixed(1)}</b> <span class="muted">(${sp.nRoad})</span></span>` : "") + (where ? `<span class="ha-now">${where}</span>` : "");
+            const home = p.next ? p.next.home : null;
+            const mark = on => on ? ` <span class="ha-now">${NBA || sportOf(p.playerId) === "nba" ? "next" : "this week"}</span>` : "";
+            return sp ? `<span>🏠 Home avg <b>${sp.home.toFixed(1)}</b> <span class="muted">(${sp.nHome})</span>${mark(home === true)}</span><span>✈️ Road avg <b>${sp.road.toFixed(1)}</b> <span class="muted">(${sp.nRoad})</span>${mark(home === false)}</span>` : "";
           })()}
           </div>
         </div>
@@ -6354,7 +6323,6 @@
     else if (/questionable/i.test(p.injury)) f.push({ icon: "🩹", title: "Questionable", text: `${p.injury}. ${NBA ? "Check the starting lineups about 30 minutes before tip-off." : "Check inactives about 90 minutes before kickoff."}`, lean: 0 });
     else if (weeksAway(player)) f.push({ icon: "🚫", title: "Not playing lately", text: `${player.name} hasn't played since ${NBA ? wkLabel(player.games[0].week) : "week " + player.games[0].week} (${weeksAway(player)} games). He may be on IR or benched. Check before you play him.`, lean: -2 });
     else if (player.practice) f.push({ icon: "📋", title: "On the practice report", text: practiceText(player.practice) + ". No game status yet.", lean: player.practice.status === "DNP" ? -1 : 0 });
-    else f.push({ icon: "✅", title: "Healthy", text: "Not on the injury report.", lean: 0 });
 
     if (NBA) nbaFactors(p, player).forEach(x => f.push(x));
 
@@ -6489,7 +6457,7 @@
       }
     }
 
-    if (!w && !NBA && !p.stat.includes("Sacks")) f.push({ icon: "🌤️", title: "Weather: no forecast yet", text: "Forecasts post a few days out. It fills in on its own once update_data.py grabs it.", lean: 0 });
+    if (!w && !NBA && !p.stat.includes("Sacks")) f.push({ icon: "🌤️", title: "Weather: no forecast yet", text: "Forecasts post a few days before kickoff and show up here on their own.", lean: 0 });
 
     // 8. Form and volume
     trendsFor(p).forEach(t => {
@@ -6627,7 +6595,7 @@
         <span>Avg <b>${avgTop.toFixed(1)}</b></span>
         ${roleName && role > 1 ? `<span class="muted">Top ${p.pos} avg ${avgBest.toFixed(1)}</span>` : ""}
         <span>Over ${p.line} in <b class="${hits / tops.length >= 0.6 ? "hit" : hits / tops.length <= 0.4 ? "miss" : ""}">${hits} of ${tops.length}</b></span>
-        ${p.defRank ? `<span>${d.opp} <b>#${p.defRank}</b> vs ${p.pos}s</span>` : ""}
+
       </div>
       <button class="vp-toggle" data-vptoggle>${vpOpen ? "Hide the list ↑" : `See all ${d.weeks.length} week${d.weeks.length === 1 ? "" : "s"} ↓`}</button>
       <table class="vp-table ${vpOpen ? "" : "hidden"}">
@@ -7124,11 +7092,6 @@
     $("botFab").classList.add("hidden");
     if (!bot.booted) { bot.booted = true; addMsg("sys", "&gt; SLEEPERBOT v1.0 · analyst mode"); }
   }
-  function closeSlipDrawer() {
-    document.body.classList.remove("slip-open");
-    const s = document.querySelector("aside.slip");
-    if (s) s.classList.remove("open");
-  }
   function closeBot() {
     $("botPanel").classList.add("hidden");
     $("botFab").classList.remove("hidden");
@@ -7146,20 +7109,22 @@
     botAwake(true, "booting…");
     addMsg("sys", "&gt; SLEEPERBOT v1.0 · waking up…");
     await sleep(400);
-    addMsg("sys", DATA ? `&gt; game logs · weather · injuries … OK (${DATA.players.length} players)` : "&gt; data.js missing … run update_data.py");
+    addMsg("sys", DATA ? `&gt; ${NBA ? "NBA" : "NFL"} game logs · ${NBA ? "minutes" : "weather"} · injuries … OK (${DATA.players.length} players)` : "&gt; data didn't load … refresh the app");
     await sleep(400);
     botAwake(false, "zzz… on standby");
     await say(`Yo! I'm <b>SleeperBot</b> 🤖💤<br><br>Show me a slip from <b>PrizePicks</b>, <b>Kalshi</b> or any app.
       I'll pull it into SleeperBuild and show you what the app doesn't: real hit rates on your exact lines, streaks,
-      matchups, injuries and weather.`, menuButtons());
+      matchups and injuries. NFL, NBA, or both on one slip.`, menuButtons());
   }
 
   function typeHelp() {
     say(`Type one pick per line, like:<br>
-      <b>Jeanty over 30.5 rec yds</b><br>
+      ${NBA ? `<b>Jokic over 45.5 pra</b><br>
+      <b>Mitchell under 27.5 points</b><br>
+      <b>Brunson o2.5 threes</b><br>` : `<b>Jeanty over 30.5 rec yds</b><br>
       <b>Mendoza o0.5 pass td</b><br>
-      <b>Fannin under 49.5 receiving yards</b><br>
-      <b>Bowers 40+ receiving yards</b> <span class="muted">(Kalshi style)</span>`);
+      <b>Fannin under 49.5 receiving yards</b><br>`}
+      <b>${NBA ? "Jokic 10+ rebounds" : "Bowers 40+ receiving yards"}</b> <span class="muted">(Kalshi style · NFL and NBA can mix)</span>`);
     $("botText").focus();
   }
 
@@ -7168,7 +7133,7 @@
       📸 Read a screenshot of your slip and match every player<br>
       🧾 Build it here with your exact lines<br>
       📊 Grade each leg 🟢 🟡 🔴 with his real hit rate on that line<br>
-      🔥 Flag streaks, line moves, injuries, weather and matchups<br>
+      🔥 Flag streaks, line moves, injuries and matchups${NBA ? " (who's out, minutes, back-to-backs)" : " (and weather)"}<br>
       🎯 Show your chance to hit vs what the payout needs, and your weakest leg<br><br>
       <span class="muted">Research is your call. I just do the homework faster. Only bet what you're cool losing.</span>`,
       menuButtons().slice(0, 2));
@@ -7305,7 +7270,7 @@
   }
 
   async function readScreenshot(file) {
-    if (!DATA) return say("I need the data file first. Run <b>update_data.py</b>, then try again.");
+    if (!DATA) return say("The data didn't load. Refresh the app, then try again.");
     botAwake(true, "scanning…");
     const m = await say(`Scanning your slip…<div class="scan-bar"><div></div></div>
       <span class="muted">First scan takes a few extra seconds while my scanner loads.</span>`, [], 300);
@@ -7780,7 +7745,7 @@
     const snapsUp = snap3 != null && snap3 - snapBefore >= 10;
     const touchesUp = tBefore >= 3 && t3 >= tBefore * 1.25;
     if (!(snapsUp || touchesUp) || p3 > pAll * 1.1) return null;    // already producing = not "loading"
-    const what = snapsUp ? `snaps up to <b>${Math.round(snap3)}%</b> (from ${Math.round(snapBefore)}%)` : `touches + targets up to <b>${t3.toFixed(1)}</b> a game (from ${tBefore.toFixed(1)})`;
+    const what = snapsUp ? `snaps up to <b>${Math.round(snap3)}%</b> (from ${Math.round(snapBefore)}%)` : `${sportOf(pl.id) === "nba" ? "minutes" : "touches + targets"} up to <b>${t3.toFixed(1)}</b> a game (from ${tBefore.toFixed(1)})`;
     return { icon: "🚀", title: "Breakout watch", text: `Last 3 games: ${what}, but his ${stat} haven't caught up yet (${p3.toFixed(1)} vs ${pAll.toFixed(1)} avg). More work usually shows up in the box score eventually.`,
       lean: 1, weight: 1, mag: 2, short: "his workload is climbing" };
   }
@@ -7826,7 +7791,7 @@
     const fits = betterHome === !!nx.home;
     return { icon: nx.home ? "🏠" : "✈️",
       title: fits ? (nx.home ? "Better at home, and he's home" : "Better on the road, and he's away") : (nx.home ? "Better on the road, but he's home" : "Better at home, but he's on the road"),
-      text: `${stat}: <b>${s.home.toFixed(1)}</b> at home vs <b>${s.road.toFixed(1)}</b> on the road. This week he's ${nx.home ? `home vs ${nx.opp}` : `on the road @ ${nx.opp}`}.`,
+      text: `${stat}: <b>${s.home.toFixed(1)}</b> at home vs <b>${s.road.toFixed(1)}</b> on the road. ${sportOf(pl.id) === "nba" ? "Next game" : "This week"} he's ${nx.home ? `home vs ${nx.opp}` : `on the road @ ${nx.opp}`}.`,
       lean: fits ? 1 : -1, weight: 0.8, mag: hi / Math.max(lo, 1),
       short: fits ? (nx.home ? "he plays better at home" : "he plays better on the road") : (nx.home ? "he's been worse at home" : "he's been worse on the road") };
   }
@@ -8272,7 +8237,7 @@
     if (!list.length) return `<div class="muted small">Not enough games yet.</div>`;
     const o = g.odds || {};
     const teamTDs = t => { const imp = (o.total != null && o.spread != null) ? o.total / 2 + (t === g.home ? o.spread / 2 : -o.spread / 2) : null; return imp ? (imp / 7.4).toFixed(1) : null; };
-    const head = o.total != null ? `<div class="small" style="margin-bottom:8px">${o.total >= HIGH_TOTAL ? "🔥 High-scoring setup" : o.total <= LOW_TOTAL ? "🧱 Low-scoring setup" : "⚖️ Normal scoring setup"} (total ${o.total}): roughly <b>${teamTDs(g.away)}</b> TDs for ${g.away} and <b>${teamTDs(g.home)}</b> for ${g.home}.</div>` : "";
+    const head = o.total != null ? `<div class="small" style="margin-bottom:8px">Vegas points to roughly <b>${teamTDs(g.away)}</b> TDs for ${g.away} and <b>${teamTDs(g.home)}</b> for ${g.home}.</div>` : "";
     const why = ({ pl, m }) => {
       const bits = [], rp = m.rp;
       if (rp && rp.i5 >= 2) bits.push(`${rp.i5} carries inside the 5`);
@@ -8342,11 +8307,6 @@
       return `<div class="row"><span>${m.season === DATA.season ? `Week ${m.week}` : `${m.season}, Wk ${m.week}`}</span><span>${m.away} ${m.awayScore} @ ${m.home} ${m.homeScore} · <b>${win}</b></span></div>`;
     }).join("") || `<div class="muted small">They haven't played recently.</div>`;
 
-    const outs = t => teamInjuryList(t).filter(i => /^(Out|IR|Doubtful)$/.test(i.status) && (NBA || /^(QB|RB|WR|TE|T|G|C|CB|S|DE|DT|LB|EDGE)$/.test(i.pos))).slice(0, NBA ? 6 : 4);
-    const absences = [g.away, g.home].map(t => {
-      const list = outs(t);
-      return `<div class="small"><b>${t}:</b> ${list.length ? list.map(i => `${i.name} (${i.pos}, ${i.status})`).join(", ") : "nobody key"}</div>`;
-    }).join("");
 
     // Player angles for the key players in this game
     const angles = [g.away, g.home].flatMap(t => DATA.featured[t] || [])
@@ -8407,7 +8367,6 @@
         <div class="mb-sec"><div class="mb-h">🏈 Likely scorers</div>${scorersHtml}</div>`}
         <div class="mb-sec"><div class="mb-h">🎯 Player angles</div>${anglesHtml}</div>
         <div class="mb-sec"><div class="mb-h">📰 Latest news</div><div data-newsfor="game:${g.away},${g.home}">${newsSlotHtml("game:" + g.away + "," + g.home)}</div></div>
-        <div class="mb-sec"><div class="mb-h">🩹 Key absences</div>${absences}</div>
         <div class="mb-sec"><div class="mb-h">🤝 Last meetings</div>${h2h}</div>
         <div class="muted small" style="margin-top:8px">Trends and storylines, not guarantees. Revenge and birthday games are fun angles; usage and game script carry more weight.</div>
         <button class="jump-btn mb-toggle" data-togglebreakdown data-bottom>Hide breakdown ↑</button>
@@ -8415,7 +8374,7 @@
       </div>`;
   }
   // Odds/weather/injuries/leans and (live) the player board: open in place, no jumping
-  const GP_LABELS = { info: "📊 Odds, weather, injuries and leans", board: "📋 Full player board" };
+  const GP_LABELS = { info: NBA ? "📊 Odds, injury reports and leans" : "📊 Odds, weather, injury reports and leans", board: "📋 Full player board" };
   function gpSection(g, kind, inner) {
     const open = openBreakdowns().has(g.id + "|" + kind);
     return `<div class="gp-sec" id="gpsec-${kind}">

@@ -1,7 +1,7 @@
 // SleeperBuild service worker: lets the app install on phones and open
 // even with a bad connection. Always tries the network first, so you get
 // fresh lines and data whenever you're online; the saved copy is only a backup.
-const CACHE = "sleeperbuild-v1";
+const CACHE = "sleeperbuild-v1";   // saved copies (the app falls back to these offline or on a slow connection)
 const SHELL = ["./", "index.html", "data.js", "nba.js", "manifest.json", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", e => {
@@ -20,14 +20,20 @@ self.addEventListener("fetch", e => {
   // Only our own files. ESPN, PrizePicks data and fonts go straight to the network.
   if (req.method !== "GET" || url.origin !== self.location.origin) return;
   if (url.pathname.endsWith("version.txt")) return;          // the update check must never be cached
-  e.respondWith(
-    fetch(req)
-      .then(res => {
-        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
-        return res;
-      })
-      .catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match("index.html")))
-  );
+  // Network first, but a slow connection only gets 6 seconds: then the saved copy is used
+  // (and the network answer still updates the saved copy for next time).
+  const net = fetch(req).then(res => {
+    if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+    return res;
+  });
+  const saved = () => caches.match(req, { ignoreSearch: true });
+  e.respondWith(new Promise(resolve => {
+    let done = false;
+    const finish = r => { if (!done && r) { done = true; resolve(r); } };
+    const timer = setTimeout(() => saved().then(finish), 6000);
+    net.then(r => { clearTimeout(timer); finish(r); })
+      .catch(() => { clearTimeout(timer); saved().then(r => r || caches.match("index.html")).then(r => finish(r || Response.error())); });
+  }));
 });
 
 // ---------- Phone alerts ----------

@@ -715,6 +715,10 @@ def main():
         "ppLines": pp_lines, "ppHistory": pp_hist, "ppNote": pp_note, "ppUpdated": pp_updated,
         "hub": hub,
     }
+    # Smaller file: combo stats (PRA, Pts+Rebs...) are added back by the app, and fields it never reads are dropped
+    DROP = {"day", "Pts+Rebs+Asts", "Pts+Rebs", "Pts+Asts", "Rebs+Asts", "Blks+Stls", "Touches", "fga", "3a", "fta", "pm"}
+    for p in data["players"]:
+        p["games"] = [{k: v for k, v in g.items() if k not in DROP} for g in p["games"]]
     with open(os.path.join(HERE, "nba.js"), "w", encoding="utf-8") as f:
         f.write("window.NBA_DATA = ")
         json.dump(data, f, separators=(",", ":"))
