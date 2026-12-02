@@ -4,3 +4,5 @@ push_state.json
 notify_sent.json
 nba.js
 nba_cache.json
+nba_odds_cache.json
+nba_line_history.json

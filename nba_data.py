@@ -17,6 +17,7 @@ import json
 import os
 import re
 import time
+import urllib.parse
 import urllib.request
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -269,6 +270,199 @@ def nba_news():
 
 
 # ---------------------------------------------------------------------------
+# 5. PrizePicks lines (OddsPapi). Shares the monthly request count with the
+#    NFL side (prizepicks_cache.json), so both stay under the plan together.
+# ---------------------------------------------------------------------------
+ODDS = "https://api.oddspapi.io/v4"
+NBA_SPORT, NBA_TOURNAMENT = 11, 132
+MONTHLY_BUDGET = 4500                    # same cap as the NFL side (plan: ~5,000)
+NBA_PULLS_AT_HOURS = [30, 12, 6, 3, 1.5, 0.75]   # each game's lines, this many hours before tip-off
+PP_NBA = [                               # OddsPapi market name -> our stat (order matters: combos first)
+    (r"points \+ assists \+ rebounds|points \+ rebounds \+ assists", "Pts+Rebs+Asts"),
+    (r"points \+ rebounds", "Pts+Rebs"),
+    (r"points \+ assists", "Pts+Asts"),
+    (r"assists \+ rebounds|rebounds \+ assists", "Rebs+Asts"),
+    (r"steals \+ blocks|blocks \+ steals", "Blks+Stls"),
+    (r"3 point fg|three point|3-pt", "3-PT Made"),
+    (r"player points", "Points"), (r"player rebounds", "Rebounds"), (r"player assists", "Assists"),
+    (r"player steals", "Steals"), (r"player blocks", "Blocked Shots"), (r"player turnovers", "Turnovers"),
+]
+
+
+def _pp_stat(name):
+    n = (name or "").lower()
+    if "quarter" in n or "half" in n:
+        return None                      # 1st-quarter props aren't on the board
+    return next((st for pat, st in PP_NBA if re.search(pat, n)), None)
+
+
+def _key_name(n):
+    n = n or ""
+    if "," in n:
+        last, first = n.split(",", 1)
+        n = f"{first.strip()} {last.strip()}"
+    n = re.sub(r"[.'’]", "", n.lower())
+    return re.sub(r"\s+(jr|sr|ii|iii|iv)$", "", n).strip()
+
+
+def _pick_standard(vals, player, stat):
+    """Goblin / standard / demon: the standard sits closest to his last-10 average."""
+    vals = sorted(set(v for v in vals if v is not None))
+    if len(vals) <= 1:
+        return vals[0] if vals else None
+    nums = [g.get(stat) for g in (player or {}).get("games", [])[:10] if isinstance(g.get(stat), (int, float))]
+    if len(nums) >= 3:
+        avg = sum(nums) / len(nums)
+        return min(vals, key=lambda v: (abs(v - avg), v))
+    return vals[len(vals) // 2]
+
+
+def prizepicks_nba(players, dnum):
+    key = os.environ.get("ODDSPAPI_KEY", "").strip()
+    if not key:
+        try:
+            key = open(os.path.join(HERE, "oddspapi_key.txt")).read().strip()
+        except Exception:
+            key = ""
+    if not key:
+        return {}, {}, "", ""
+    shared_path = os.path.join(HERE, "prizepicks_cache.json")
+    try:
+        shared = json.load(open(shared_path, encoding="utf-8"))
+    except Exception:
+        shared = {}
+    month = datetime.now().strftime("%Y-%m")
+    shared.setdefault("usage", {})
+    path = os.path.join(HERE, "nba_odds_cache.json")
+    try:
+        c = json.load(open(path, encoding="utf-8"))
+    except Exception:
+        c = {}
+    c.setdefault("fixtures", {"at": 0, "list": []})
+    c.setdefault("lines", {})
+    c.setdefault("markets", {"at": 0, "map": {}})
+    made = 0
+
+    def call(p, **params):
+        nonlocal made
+        if shared["usage"].get(month, 0) >= MONTHLY_BUDGET:
+            raise RuntimeError("monthly budget reached")
+        params["apiKey"] = key
+        url = f"{ODDS}{p}?{urllib.parse.urlencode(params)}"
+        shared["usage"][month] = shared["usage"].get(month, 0) + 1
+        made += 1
+        time.sleep(1.2)
+        req = urllib.request.Request(url, headers={"User-Agent": "sleeperbuild"})
+        with urllib.request.urlopen(req, timeout=40) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    now = time.time()
+    note = ""
+    try:
+        mmap = (shared.get("markets") or {}).get("map") or c["markets"]["map"]
+        if not mmap or not any(_pp_stat(m.get("name")) for m in mmap.values()):     # the NFL side keeps the full catalog
+            cat = call("/markets")
+            items = cat if isinstance(cat, list) else cat.get("markets", cat.get("data", []))
+            mmap = {}
+            for m in items or []:
+                outs = {str(o.get("outcomeId", o.get("id"))): (o.get("outcomeName") or o.get("name") or "") for o in (m.get("outcomes") or [])}
+                mmap[str(m.get("marketId", m.get("id", "")))] = {"name": m.get("marketName") or m.get("name") or "", "line": m.get("handicap"), "outcomes": outs}
+            c["markets"] = {"at": now, "map": mmap}
+        if now - c["fixtures"]["at"] > 12 * 3600:
+            start = datetime.now(timezone.utc)
+            fx = call("/fixtures", sportId=NBA_SPORT, tournamentId=NBA_TOURNAMENT,
+                      **{"from": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "to": (start + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")})
+            items = fx if isinstance(fx, list) else fx.get("fixtures", fx.get("data", []))
+            c["fixtures"] = {"at": now, "list": [{"id": f.get("fixtureId"), "start": f.get("startTime"), "hasOdds": f.get("hasOdds", True)} for f in items or []]}
+        for f in c["fixtures"]["list"]:
+            if not f.get("id") or not f.get("hasOdds", True):
+                continue
+            try:
+                ks = datetime.fromisoformat(str(f["start"]).replace("Z", "+00:00")).timestamp()
+            except Exception:
+                continue
+            hours = (ks - now) / 3600
+            prev = c["lines"].get(f["id"], {})
+            due = [h for h in NBA_PULLS_AT_HOURS if hours <= h]
+            stage = min(due) if due else None
+            if not (0 < hours and stage is not None and stage < prev.get("stage", 10 ** 6)):
+                continue
+            odds = call("/odds", fixtureId=f["id"], bookmakers="prizepicks")
+            pp = ((odds.get("bookmakerOdds") or {}).get("prizepicks") or {}).get("markets") or {}
+            props = []
+            for mid, market in pp.items():
+                info = mmap.get(str(mid), {})
+                stat = _pp_stat(info.get("name"))
+                if not stat or info.get("line") is None:
+                    continue
+                for oid, outcome in (market.get("outcomes") or {}).items():
+                    side = info.get("outcomes", {}).get(str(oid), "")
+                    if side and not side.lower().startswith("over"):
+                        continue
+                    for plid, leg in (outcome.get("players") or {}).items():
+                        if str(plid) == "0" or not leg.get("playerName"):
+                            continue
+                        props.append({"name": leg["playerName"], "stat": stat, "line": info["line"], "active": bool(leg.get("active", True))})
+            if not props and prev.get("props"):
+                props = prev["props"]
+            c["lines"][f["id"]] = {"at": now, "start": f["start"], "stage": stage, "props": props}
+            print(f"  PrizePicks NBA: {sum(1 for p in props if p['active'])} live lines for game {f['id']} ({hours:.1f}h out)")
+    except Exception as err:
+        note = f"stopped early: {err}"
+        print(f"  PrizePicks NBA {note}")
+
+    # forget games that started over a day ago
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+    c["lines"] = {k: v for k, v in c["lines"].items() if str(v.get("start", "")) >= cutoff}
+    json.dump(c, open(path, "w", encoding="utf-8"))
+    json.dump(shared, open(shared_path, "w", encoding="utf-8"))
+
+    # match to our players and pick the standard line
+    by_name = defaultdict(list)
+    for p in players.values():
+        by_name[_key_name(p["name"])].append(p)
+    cands, starts = defaultdict(list), {}
+    for fid, v in c["lines"].items():
+        try:
+            if datetime.fromisoformat(str(v["start"]).replace("Z", "+00:00")).timestamp() < now:
+                continue                                    # already started
+        except Exception:
+            continue
+        for pr in v["props"]:
+            m = by_name.get(_key_name(pr["name"]), [])
+            if len(m) != 1 or not pr["active"]:
+                continue
+            k = f"{m[0]['id']}|{pr['stat']}"
+            cands[k].append(pr["line"])
+            starts[k] = v["start"]
+    lines = {}
+    for k, vals in cands.items():
+        pid, stat = k.split("|", 1)
+        lines[k] = _pick_standard(vals, players.get(pid), stat)
+    used = shared["usage"].get(month, 0)
+    print(f"  PrizePicks NBA: {len(lines)} lines · {made} requests this run · {used}/{MONTHLY_BUDGET} used this month (NFL + NBA)")
+    updated = datetime.now(timezone.utc).isoformat(timespec="seconds") if lines else ""
+    return lines, starts, note or f"{len(lines)} lines · {used}/{MONTHLY_BUDGET} requests used this month", updated
+
+
+def nba_line_history(lines, starts, players, dnum):
+    """Every PrizePicks NBA line by game day: {"playerId|stat": {"62": [opening, latest]}}."""
+    path = os.path.join(HERE, "nba_line_history.json")
+    try:
+        hist = json.load(open(path, encoding="utf-8"))
+    except Exception:
+        hist = {}
+    for k, line in lines.items():
+        day = str(dnum(et_parts(starts[k])[0]))
+        cur = hist.setdefault(k, {}).get(day)
+        hist[k][day] = [cur[0] if cur else line, line]
+    json.dump(hist, open(path, "w", encoding="utf-8"))
+    days = sorted({d for v in hist.values() for d in v}, key=int)
+    print(f"  NBA line history: {len(hist)} props over {len(days)} game days")
+    return hist
+
+
+# ---------------------------------------------------------------------------
 def main():
     today = datetime.now(ET).date()
     start = season_start(today)
@@ -483,6 +677,14 @@ def main():
     except Exception:
         pass
 
+    print("NBA 5) PrizePicks lines")
+    try:
+        pp_lines, pp_starts, pp_note, pp_updated = prizepicks_nba(players, dnum)
+        pp_hist = nba_line_history(pp_lines, pp_starts, players, dnum)
+    except Exception as err:
+        print(f"  PrizePicks NBA didn't work ({err})")
+        pp_lines, pp_hist, pp_note, pp_updated = {}, {}, "", ""
+
     sched = [[dnum(g["day"]), g["away"], g["home"], g["start"]] for g in games]
     data = {
         "sport": "nba",
@@ -501,7 +703,7 @@ def main():
         "featured": featured,
         "teamInjuries": team_injuries,
         "teamRz": {},
-        "ppLines": {}, "ppHistory": {}, "ppNote": "", "ppUpdated": "",
+        "ppLines": pp_lines, "ppHistory": pp_hist, "ppNote": pp_note, "ppUpdated": pp_updated,
         "hub": hub,
     }
     with open(os.path.join(HERE, "nba.js"), "w", encoding="utf-8") as f:

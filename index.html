@@ -2058,6 +2058,9 @@
   const HIGH_TOTAL = NBA ? 234 : 48, LOW_TOTAL = NBA ? 218 : 40;
   const HIGH_TEAM = NBA ? 119 : 26, LOW_TEAM = NBA ? 108 : 18;
   const BIG_SPREAD = NBA ? 9.5 : 6.5;
+  // Words for line history: NFL lines are weekly, NBA lines are per game
+  const U = NBA ? { one: "game", many: "games", now: "Tonight", nowL: "tonight", last: "Last game", wks: "games", mid: "since it opened" }
+                : { one: "week", many: "weeks", now: "This week", nowL: "this week", last: "Last week", wks: "wks", mid: "mid-week" };
   const wkLabel = w => NBA ? dayDate(w).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "Wk " + w;
   const PAYOUTS = [3, 5, 6, 10, 20, 37.5];
 
@@ -2498,6 +2501,7 @@
   }
   // How big a move has to be to matter, by stat
   function bigMove(stat, from, diff) {
+    if (NBA) return from < 6 ? Math.abs(diff) >= 1 : Math.abs(diff) >= Math.max(1.5, from * 0.08);
     if (/Yds/.test(stat)) return Math.abs(diff) >= Math.max(5, from * 0.08);
     if (stat === "Receptions") return Math.abs(diff) >= 1;
     if (stat === "Pass TDs") return Math.abs(diff) >= 0.5;
@@ -2560,6 +2564,7 @@
     }
 
     const pl = playerById(p.playerId);
+    if (NBA) nbaFactors(p, pl).filter(x => x.lean).forEach(x => reasons.push(`${x.icon} <b>${stripTags(x.title)}.</b> ${stripTags(x.text)}`));
     // a teammate coming back is usually THE reason: put it first
     returnFacts(pl, p.stat).reverse().forEach(f => reasons.unshift(`${f.icon} ${f.text}`));
     if (returning(pl)) reasons.unshift(`🔙 He's back after missing ${missedRecent(pl)} game${missedRecent(pl) > 1 ? "s" : ""}. Books often shade a returning player's line down.`);
@@ -2602,10 +2607,10 @@
   function moveBoxHtml(p, move) {
     const reasons = whatChanged(p);
     const tail = move.dir === "down" ? "Under" : "Over";
-    const sat = move.weeksAt >= 2 ? `had been sitting at <b>${move.prev}</b> for ${move.weeksAt} straight weeks` : `was <b>${move.prev}</b> in week ${move.prevWeek}`;
+    const sat = move.weeksAt >= 2 ? `had been sitting at <b>${move.prev}</b> for ${move.weeksAt} straight ${U.many}` : `was <b>${move.prev}</b> ${NBA ? "on " + wkLabel(move.prevWeek) : "in week " + move.prevWeek}`;
     return `
       <div class="move-box big">
-        <div class="small">His ${p.stat} line ${sat}. This week it's <b>${move.now}</b> (${move.diff > 0 ? "+" : ""}${move.diff}, ${move.diff > 0 ? "+" : ""}${(move.pct * 100).toFixed(0)}%).${move.open != null && move.weekDiff ? ` It opened at ${move.open} this week and has moved ${move.weekDiff > 0 ? "up" : "down"} since.` : ""}</div>
+        <div class="small">His ${p.stat} line ${sat}. ${U.now} it's <b>${move.now}</b> (${move.diff > 0 ? "+" : ""}${move.diff}, ${move.diff > 0 ? "+" : ""}${(move.pct * 100).toFixed(0)}%).${move.open != null && move.weekDiff ? ` It opened at ${move.open} ${U.nowL} and has moved ${move.weekDiff > 0 ? "up" : "down"} since.` : ""}</div>
         <div class="sub-head" style="margin-top:10px">What's moving it?</div>
         ${reasons.length ? reasons.map(r => `<div class="small" style="margin-top:5px">${r}</div>`).join("")
           : `<div class="small" style="margin-top:5px">🤔 Nothing obvious: no injury, weather, workload, form or Vegas change we can see.</div>`}
@@ -2622,7 +2627,6 @@
   const moveOpen = new Set();        // which line-dip alerts are open
 
   function lineHistoryHtml(p) {
-    if (NBA) return "";              // football-only (for now)
     const hist = pastLines(p.id);
     const thisWeek = p.next ? Number(p.next.week) : null;
     const weeks = Object.keys(hist).map(Number).filter(w => w !== thisWeek).sort((a, b) => b - a);
@@ -2635,17 +2639,17 @@
     const tile = wk => {
       const L = hist[wk].close, a = actual(wk);
       const res = a === null ? `<span class="lh-res muted">no game</span>` : a > L ? `<span class="lh-res hit">✅ ${a}</span>` : a < L ? `<span class="lh-res miss">❌ ${a}</span>` : `<span class="lh-res">push ${a}</span>`;
-      return `<div class="lh-chip"><span class="muted">Wk ${wk}</span><b>${L}</b>${res}${hist[wk].open !== L ? `<span class="muted lh-open">opened ${hist[wk].open}</span>` : ""}</div>`;
+      return `<div class="lh-chip"><span class="muted">${wkLabel(wk)}</span><b>${L}</b>${res}${hist[wk].open !== L ? `<span class="muted lh-open">opened ${hist[wk].open}</span>` : ""}</div>`;
     };
-    const nowTile = thisWeek && nowLine != null ? `<div class="lh-chip now ${move && move.big ? move.dir : ""}"><span>Wk ${thisWeek} · now</span><b>${nowLine}</b>${move && move.diff ? `<span class="lh-res">${move.diff > 0 ? "▲ +" : "▼ "}${move.diff}</span>` : `<span class="lh-res muted">this week</span>`}${move && move.open != null && move.weekDiff ? `<span class="muted lh-open">opened ${move.open}</span>` : ""}</div>` : "";
+    const nowTile = thisWeek && nowLine != null ? `<div class="lh-chip now ${move && move.big ? move.dir : ""}"><span>${wkLabel(thisWeek)} · now</span><b>${nowLine}</b>${move && move.diff ? `<span class="lh-res">${move.diff > 0 ? "▲ +" : "▼ "}${move.diff}</span>` : `<span class="lh-res muted">this week</span>`}${move && move.open != null && move.weekDiff ? `<span class="muted lh-open">opened ${move.open}</span>` : ""}</div>` : "";
 
     const graded = weeks.filter(w => actual(w) !== null);
     const overs = graded.filter(w => actual(w) > hist[w].close).length;
     const rec = graded.length >= 2 ? ` · over in ${overs} of ${graded.length}` : "";
-    const summary = !weeks.length ? `No past lines yet. They fill in every week.`
-      : move && move.big ? `${move.dir === "down" ? "📉" : "📈"} <b>${move.prev} → ${move.now}</b> this week${move.weeksAt >= 2 ? ` after ${move.weeksAt} weeks at ${move.prev}` : ""}${rec}`
-      : move && move.dir === "same" && move.weeksAt >= 2 ? `📌 Steady at <b>${move.now}</b> for ${move.weeksAt + 1} weeks${rec}`
-      : `Last week <b>${hist[weeks[0]].close}</b>${nowLine != null ? `, now <b>${nowLine}</b>` : ""}${rec}`;
+    const summary = !weeks.length ? `No past lines yet. They fill in every ${U.one}.`
+      : move && move.big ? `${move.dir === "down" ? "📉" : "📈"} <b>${move.prev} → ${move.now}</b> ${U.nowL}${move.weeksAt >= 2 ? ` after ${move.weeksAt} ${U.many} at ${move.prev}` : ""}${rec}`
+      : move && move.dir === "same" && move.weeksAt >= 2 ? `📌 Steady at <b>${move.now}</b> for ${move.weeksAt + 1} ${U.many}${rec}`
+      : `${U.last} <b>${hist[weeks[0]].close}</b>${nowLine != null ? `, now <b>${nowLine}</b>` : ""}${rec}`;
     const open = lhOpen.has(p.id);
 
     return `
@@ -2656,7 +2660,7 @@
         </button>
         <div class="lh-body ${open ? "" : "hidden"}">
           ${weeks.length || nowTile ? `<div class="lh-grid">${nowTile}${weeks.map(tile).join("")}</div>` : ""}
-          <div class="add-past">
+          <div class="add-past" ${NBA ? 'style="display:none"' : ""}>
             <span class="muted small">Add a past line:</span>
             Wk <input type="number" id="pastWeek" min="1" max="22" placeholder="11">
             Line <input type="number" id="pastLine" step="0.5" placeholder="31.5">
@@ -2903,7 +2907,7 @@
         </div>
         <div class="c-tags">${(() => {
           const m = lineMove(p);
-          if (m && m.big) return `<div class="move-tag">${m.dir === "down" ? "📉 Line dip" : "📈 Line jump"} ${m.prev} → ${m.now}${m.weeksAt >= 2 ? ` (was ${m.prev} for ${m.weeksAt} wks)` : ""}</div>`;
+          if (m && m.big) return `<div class="move-tag">${m.dir === "down" ? "📉 Line dip" : "📈 Line jump"} ${m.prev} → ${m.now}${m.weeksAt >= 2 ? ` (was ${m.prev} for ${m.weeksAt} ${U.wks})` : ""}</div>`;
           const w = weekMove(p);
           return w ? `<div class="move-tag wk-${w.dir}">${w.dir === "down" ? "📉" : "📈"} ${w.diff > 0 ? "Bumped" : "Dropped"} ${w.open} → ${w.now} since open</div>` : "";
         })()}${(() => {
@@ -2953,7 +2957,7 @@
       if (players.length) groups[status.key].push({ g, status, players });
     });
 
-    const titles = { live: "🔴 Live now", today: "Later today", upcoming: "Coming up this week", final: "Final" };
+    const titles = { live: "🔴 Live now", today: "Later today", upcoming: NBA ? "Coming up" : "Coming up this week", final: "Final" };
     for (const key of ["live", "today", "upcoming", "final"]) {
       if (!groups[key].length) continue;
       html += `<div class="section-title">${titles[key]}</div>`;
@@ -3344,7 +3348,7 @@
     const movesHtml = moves.length ? moves.map(({ p, m }) => `
       <div class="row" style="align-items:center">
         <span><b>${p.name}</b> <span class="muted small">${p.stat}</span><br>
-        <span class="small">${m.dir === "down" ? "📉" : "📈"} ${m.prev} → ${m.now} (${m.diff > 0 ? "+" : ""}${m.diff})${m.weeksAt >= 2 ? ` · was ${m.prev} for ${m.weeksAt} weeks` : ""}
+        <span class="small">${m.dir === "down" ? "📉" : "📈"} ${m.prev} → ${m.now} (${m.diff > 0 ? "+" : ""}${m.diff})${m.weeksAt >= 2 ? ` · was ${m.prev} for ${m.weeksAt} ${U.many}` : ""}
         · ${(() => { const r = whatChanged(p); return r.length ? stripTags(r[0]).slice(0, 90) : "no obvious reason"; })()}</span></span>
         <button class="lean-add" data-add="${p.id}" data-side="${m.dir === "down" ? "Under" : "Over"}" data-line="${p.line}">Tail ${m.dir === "down" ? "Under" : "Over"}</button>
       </div>`).join("") : `<div class="muted small">No big line moves in this game.</div>`;
@@ -6071,7 +6075,7 @@
         const m = lineMove(p);
         if (!m || !m.big) return "";
         const open = moveOpen.has(p.id);
-        return `<button class="move-alert ${m.dir}" data-movewhy="${p.id}">${m.dir === "down" ? "📉 Line dip" : "📈 Line jump"}: <b>${m.prev} → ${m.now}</b>${m.weeksAt >= 2 ? ` after ${m.weeksAt} weeks at ${m.prev}` : ` since week ${m.prevWeek}`} <span>${open ? "Hide ▲" : "Why? ▼"}</span></button>
+        return `<button class="move-alert ${m.dir}" data-movewhy="${p.id}">${m.dir === "down" ? "📉 Line dip" : "📈 Line jump"}: <b>${m.prev} → ${m.now}</b>${m.weeksAt >= 2 ? ` after ${m.weeksAt} ${U.many} at ${m.prev}` : NBA ? ` since ${wkLabel(m.prevWeek)}` : ` since week ${m.prevWeek}`} <span>${open ? "Hide ▲" : "Why? ▼"}</span></button>
           <div class="move-why ${open ? "" : "hidden"}">${moveBoxHtml(p, m)}</div>`;
       })()}
       <div class="detail-body">
@@ -8277,7 +8281,7 @@
       const wk = m && m.big;
       const dir = wk ? m.dir : w.dir;
       return `<div class="ang ${dir === "down" ? "down" : "up"}" data-openprop="${p.id}" style="cursor:pointer">
-        <div><b>${dir === "down" ? "📉" : "📈"} ${p.name}</b> <span class="muted small">${p.stat}: ${wk ? `${m.prev} → <b>${m.now}</b>${m.weeksAt >= 2 ? ` (was ${m.prev} for ${m.weeksAt} weeks)` : " vs last week"}` : `opened ${w.open} → <b>${w.now}</b> this week`}</span></div>
+        <div><b>${dir === "down" ? "📉" : "📈"} ${p.name}</b> <span class="muted small">${p.stat}: ${wk ? `${m.prev} → <b>${m.now}</b>${m.weeksAt >= 2 ? ` (was ${m.prev} for ${m.weeksAt} ${U.many})` : ` vs last ${U.one}`}` : `opened ${w.open} → <b>${w.now}</b> this week`}</span></div>
         <div class="small">${wk && w ? `${weekMoveText(w)}. ` : ""}${why.length ? stripTags(why[0]) : "No obvious reason. The book may know something."}</div>
       </div>`; }).join("") : `<div class="muted small">No big line moves in this game${Object.keys(DATA.ppHistory || {}).length ? "" : " yet. Past lines fill in over the next few days"}.</div>`;
     const take = bettorsTake(g);
@@ -8459,12 +8463,12 @@
     // 4a. Line moved during this week (opening line -> now): books reacting to bets or news
     const wm = weekMove(p);
     if (wm && wm.big && leg.line == null) add((wm.dir === "up" ? -1 : 1) * sign, wm.dir === "up" ? "📈" : "📉",
-      `<b>${wm.dir === "down" ? "Dropped" : "Bumped"} since it opened:</b> ${wm.open} → ${wm.now}. Lines move mid-week when money or news comes in.`, 0.5, `the line ${wm.dir === "down" ? "dropped" : "rose"} ${wm.open} → ${wm.now} this week`);
+      `<b>${wm.dir === "down" ? "Dropped" : "Bumped"} since it opened:</b> ${wm.open} → ${wm.now}. ${NBA ? "Lines move during the day when money or news comes in." : "Lines move mid-week when money or news comes in."}`, 0.5, `the line ${wm.dir === "down" ? "dropped" : "rose"} ${wm.open} → ${wm.now} this week`);
 
     // 4. Line moved since last week (only when we saw both lines)
     const mv = lineMove(p);
     if (mv && mv.big) add((mv.dir === "up" ? -1 : 1) * sign, mv.dir === "up" ? "📈" : "📉",
-      `Line ${mv.dir === "down" ? "dropped" : "jumped"} ${mv.prev} → ${mv.now}${mv.weeksAt >= 2 ? ` after ${mv.weeksAt} weeks at ${mv.prev}` : ` since week ${mv.prevWeek}`}. The book has adjusted, so ask why.`, 0.8, `the line moved ${mv.prev} → ${mv.now}`);
+      `Line ${mv.dir === "down" ? "dropped" : "jumped"} ${mv.prev} → ${mv.now}${mv.weeksAt >= 2 ? ` after ${mv.weeksAt} ${U.many} at ${mv.prev}` : NBA ? ` since ${wkLabel(mv.prevWeek)}` : ` since week ${mv.prevWeek}`}. The book has adjusted, so ask why.`, 0.8, `the line moved ${mv.prev} → ${mv.now}`);
 
     pros.sort((a, b) => b.weight - a.weight);
     cons.sort((a, b) => b.weight - a.weight);

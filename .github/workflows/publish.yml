@@ -56,6 +56,8 @@ jobs:
             notify_sent.json
             line_history.json
             nba_cache.json
+            nba_odds_cache.json
+            nba_line_history.json
             stats_*.csv
           key: sleeperbuild-cache-${{ github.run_id }}
           restore-keys: sleeperbuild-cache-
@@ -68,6 +70,8 @@ jobs:
       # NBA side: ESPN schedule, box scores and injuries -> nba.js.
       # If it ever fails, the NFL side still publishes.
       - name: Download fresh NBA data
+        env:
+          ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
         run: python nba_data.py || echo "NBA data didn't work this run"
 
       # Phone alerts: set up the small alerts server on Cloudflare (first time
