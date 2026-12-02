@@ -1,8 +1,8 @@
 // CrazyBuild service worker: lets the app install on phones and open
 // even with a bad connection. Always tries the network first, so you get
 // fresh lines and data whenever you're online; the saved copy is only a backup.
-const CACHE = "sleeperbuild-v1";   // saved copies (the app falls back to these offline or on a slow connection)
-const SHELL = ["./", "index.html", "data.js", "nba.js", "manifest.json", "icons/icon-192.png", "icons/icon-512.png"];
+const CACHE = "crazybuild-v2";   // saved copies (the app falls back to these offline or on a slow connection)
+const SHELL = ["./", "index.html", "data.js", "nba.js", "manifest.json", "icons/icon-192.png", "icons/icon-512.png", "images/head.png", "images/logo.jpg"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {}));
