@@ -295,6 +295,7 @@ def main():
 
     # ---- players + game logs ----
     finals = {g["id"]: g for g in games if g["done"]}
+    lineups = defaultdict(dict)                              # team -> {day: [espn ids who played]}
     players = {}
     def_totals = defaultdict(lambda: defaultdict(float))     # (opp, pos) -> totals
     def_games = defaultdict(set)
@@ -311,6 +312,7 @@ def main():
             home = 1 if team == g["home"] else 0
             margin = (g["hs"] - g["as"]) * (1 if home else -1)
             pid = "nba" + r["id"]
+            lineups[team].setdefault(str(wk), []).append(r["id"])
             p = players.setdefault(pid, {"id": pid, "espn": r["id"], "name": r["name"], "sport": "nba",
                                          "pos": pos_group(r["pos"]), "team": team, "games": []})
             p["team"] = team                                  # latest team wins (trades)
@@ -491,6 +493,7 @@ def main():
         "players": sorted(players.values(), key=lambda p: p["name"] or ""),
         "defRanks": def_ranks,
         "defAvg": def_avg,
+        "lineups": lineups,
         "nextGame": next_game,
         "weekGames": week_games,
         "schedule": sched,
