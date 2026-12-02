@@ -3007,6 +3007,16 @@
   });
 
   document.getElementById("detail").addEventListener("click", e => {
+    const at = e.target.closest("[data-alltoggle]");
+    if (at) {
+      const body = at.nextElementSibling, opening = body.classList.contains("hidden");
+      body.classList.toggle("hidden", !opening);
+      at.querySelector(".lh-arrow").textContent = opening ? "▲" : "▼";
+      const sum = at.querySelector(".lh-sum");
+      if (sum) sum.innerHTML = sum.innerHTML.replace(/tap to (hide|see them all)/, opening ? "tap to hide" : "tap to see them all");
+      save("allLinesOpen", opening);
+      return;
+    }
     const la = e.target.closest("[data-lineadd]");
     if (la) { addLeg(la.dataset.lineadd, la.dataset.side); return; }
     const sw = e.target.closest("[data-statswitch]");
@@ -5800,8 +5810,15 @@
         </div>
       </div>`;
     }).join("");
-    return `<div class="all-lines"><h4 class="sub-head">📋 All his lines</h4>${rows}
-      <div class="muted small" style="margin-top:6px">Tap a stat to see its chart and breakdown.</div></div>`;
+    const open = load("allLinesOpen", false);
+    const onSlip = stats.filter(st => slip.some(l => l.id === propId(pl.id, st))).length;
+    return `<div class="all-lines">
+      <button class="lh-toggle" data-alltoggle>
+        <span>📋 All his lines<br><span class="small lh-sum">${stats.length} props${onSlip ? ` · <b>${onSlip}</b> on your slip` : ""} · tap to ${open ? "hide" : "see them all"}</span></span>
+        <span class="lh-arrow">${open ? "▲" : "▼"}</span>
+      </button>
+      <div class="al-body ${open ? "" : "hidden"}">${rows}
+        <div class="muted small" style="margin-top:6px">Tap a stat to see its chart and breakdown.</div></div></div>`;
   }
 
   function selectPlayer(id, scroll = true) {
