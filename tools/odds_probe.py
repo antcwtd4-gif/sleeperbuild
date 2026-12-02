@@ -33,3 +33,15 @@ print("players with lines:", len(players), sorted(p for p in players if p)[:12])
 print("market ids sample:", mids[:15])
 sample = next(iter(pp.values()), {})
 print("sample market:", json.dumps(sample)[:600])
+cat = items(call("/markets"), "markets")
+byid = {str(m.get("marketId", m.get("id"))): m for m in cat}
+names = {}
+for mid in pp:
+    m = byid.get(str(mid), {})
+    nm = m.get("marketName") or m.get("name")
+    names.setdefault(nm, []).append(m.get("handicap"))
+for nm, hs in sorted(names.items(), key=lambda x: str(x[0])):
+    print("MARKET:", nm, "| lines:", sorted(h for h in hs if h is not None)[:8])
+# mainLine flag: how many legs are marked main
+mains = sum(1 for m in pp.values() for o in (m.get("outcomes") or {}).values() for l in (o.get("players") or {}).values() if l.get("mainLine"))
+print("legs marked mainLine:", mains)
