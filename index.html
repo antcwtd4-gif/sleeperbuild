@@ -7430,8 +7430,8 @@
     else if (/\bhawks\b/.test(t)) out.nfl = out.nfl.filter(a => a !== "SEA");
     return out;
   }
-  const SCORE_Q = /\bwho\b.*\b(score|scores|scoring|scorer|td|tds|touchdowns?|end ?zone|pay ?dirt)\b|\b(td|touchdown|anytime) (scorers?|picks?|plays?|bets?)\b/;
-  const LEAD_Q = /\bwho\b.*\b(most|lead|leads|top|gonna|going to|will|likely|best|biggest|more)\b/;
+  const SCORE_Q = /\bwho(s|se)?\b.*\b(score|scores|scoring|scorer|td|tds|touchdowns?|end ?zone|pay ?dirt)\b|\b(td|touchdown|anytime) (scorers?|picks?|plays?|bets?)\b/;
+  const LEAD_Q = /\bwho(s|se)?\b.*\b(most|lead|leads|top|gonna|going to|will|likely|best|biggest|more)\b/;
 
   async function gameLeaders(t, sp, teams) {
     botAwake(true, "running the numbers…");
