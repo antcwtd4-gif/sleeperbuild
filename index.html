@@ -3024,7 +3024,7 @@
       statChoice[pid] = stat; save("statChoice", statChoice);
       const d = document.getElementById("detail");
       selectPlayer(sw.dataset.statswitch, false);
-      (d.querySelector(".detail-top") || d).scrollIntoView({ behavior: "smooth", block: "start" });
+      (d.querySelector(".detail-top") || d).scrollIntoView({ behavior: "instant", block: "start" });
       renderGrid();
       return;
     }
