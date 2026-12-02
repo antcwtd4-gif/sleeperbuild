@@ -7363,16 +7363,24 @@
     }
     // No stat named: show his best looks, then the full read on the top one
     if (!sm) {
-      const looks = [...new Set([mainStatFor(pl), ...statsWithLines(pl)])].map(st => propId(pl.id, st)).filter(hasLogs).map(id => bestSide(id)).sort((a, b) => b.pct - a.pct);
+      const core = sportOf(pl.id) === "nba" ? ["Points", "Rebounds", "Assists", "Pts+Rebs+Asts", "3-PT Made"]
+        : ({ QB: ["Pass Yds", "Pass TDs", "Rush Yds"], RB: ["Rush Yds", "Rush + Rec Yds", "Receptions", "Anytime TD"], WR: ["Rec Yds", "Receptions", "Anytime TD"], TE: ["Rec Yds", "Receptions", "Anytime TD"] })[pl.pos] || ["Sacks"];
+      const looks = [...new Set([...statsWithLines(pl), ...core])].map(st => propId(pl.id, st)).filter(hasLogs).map(id => {
+        const fl = fairLine(byId(id));
+        if (!fl.real && fl.avg != null && fl.avg < (MIN_AVG[id.split("|")[1]] || 0)) return null;
+        return { ...bestSide(id, fl.line), line: fl.line };
+      }).filter(Boolean).sort((a, b) => b.pct - a.pct);
       if (!looks.length) return say(`I don't have enough games on <b>${pl.name}</b> to say much yet.`);
       if (looks.length > 1) await say(`🔎 <b>${pl.name}</b>'s props by my numbers:<br>${looks.slice(0, 4).map(pickText).join("<br>")}<br>Here's the full read on the best one:`, [], 300);
-      return playerTake(pl, t, { stat: byId(looks[0].id).stat, side: looks[0].side });
+      return playerTake(pl, t, { stat: byId(looks[0].id).stat, side: looks[0].side, line: looks[0].line, fair: true });
     }
     const stat = sm.stat;
     const id = propId(pl.id, stat);
     if (!hasLogs(id)) return say(`I don't have enough ${stat} games on <b>${pl.name}</b> to grade that.`);
-    const typedLine = line != null;
+    const typedLine = line != null && !force.fair;
     if (/TD/.test(stat) && stat !== "Pass TDs" && line == null) line = 0.5;
+    let fair = !!force.fair;
+    if (line == null) { const fl = fairLine(byId(id)); if (!fl.real) { line = fl.line; fair = true; } }
     if (!side) side = bestSide(id, line ?? undefined).side;
     const leg = { id, side, line: line ?? undefined };
     const est = estimateDetail(id, side, line ?? undefined);
@@ -7381,7 +7389,7 @@
     const p = byId(id);
     if (line != null) p.line = line;
     const verdict = { "🟢": "I like it.", "🟡": "Playable.", "🟠": "Coin flip.", "🔴": "I'd stay away.", "🚫": "He's out." }[bl.tier] || "";
-    const src = /TD/.test(stat) && line === 0.5 && !typedLine ? "yes/no bet" : typedLine ? "your line" : p.pp != null ? "PrizePicks line" : "no PrizePicks line yet, so I used his recent average";
+    const src = /TD/.test(stat) && line === 0.5 && !typedLine ? "yes/no bet" : typedLine ? "your line" : p.pp != null && !fair ? "PrizePicks line" : p.pp != null ? "PrizePicks line" : "no PrizePicks line yet, so I used the number closest to his last-10 average";
     const yes = /TD/.test(stat) && line === 0.5 && side === "Over";
     const when = p.next ? `${p.next.home ? "vs" : "@"} ${p.next.opp} ${niceTime(p.next.day, p.next.time)}` : "no game on the schedule yet";
     await say(`${bl.tier} <b>${verdict}</b> ${pl.name} ${yes ? "to score a TD" : `${sideWord(side)} ${p.line} ${stat}`}: about <b>${est.pct}%</b> by my numbers.<br><span class="muted">${when} · ${src}</span>`, [], 350);
@@ -7394,7 +7402,7 @@
       } },
       { label: "📋 His page", style: "cyan", do: () => { closeBot(); openLeg(id); } },
     ];
-    if (!yes && !/Sacks/.test(stat)) btns.splice(1, 0, { label: `🔄 What about ${sideWord(other)}?`, style: "pink", do: () => playerTake(pl, t, { stat, side: other, line: line ?? undefined }) });
+    if (!yes && !/Sacks/.test(stat)) btns.splice(1, 0, { label: `🔄 What about ${sideWord(other)}?`, style: "pink", do: () => playerTake(pl, t, { stat, side: other, line: line ?? undefined, fair: !typedLine }) });
     await say(`${sp !== CUR ? `${SPORT_ICON[sp]} Switch to ${sp.toUpperCase()} up top for the full matchup read. ` : ""}Want it on your slip?`, btns, 250);
   }
 
@@ -7447,10 +7455,15 @@
         const D = dataOf(p.id);
         return D && D.nextGame && D.nextGame[p.team];
       });
-      const main = pool.filter(p => (dataOf(p.id).featured[p.team] || []).includes(p.id));
-      const pick = main.length === 1 ? main[0] : pool.length === 1 ? pool[0] : null;
+      // the guy who actually gets the ball wins the tie (Kenneth Walker over a backup WR)
+      const usage = p => { const g = (p.games || []).slice(0, 8); if (!g.length) return 0;
+        const v = x => typeof x === "number" ? x : 0;
+        return g.reduce((t, x) => t + (sportOf(p.id) === "nba" ? v(x["Points"]) : v(x["Rush Yds"]) + v(x["Rec Yds"]) + v(x["Pass Yds"]) / 3), 0) / g.length; };
+      const ranked = pool.map(p => ({ p, u: usage(p) })).sort((a, b) => b.u - a.u);
+      const main = ranked.length > 1 && ranked[0].u >= 1.8 * Math.max(1, ranked[1].u) ? [ranked[0].p] : pool;
+      const pick = main.length === 1 ? main[0] : null;
       if (pick) hit = { p: pick, score: 0.9 };
-      else if (pool.length > 1) hit = { ambiguous: (main.length > 1 ? main : pool).slice(0, 4) };
+      else if (pool.length > 1) hit = { ambiguous: ranked.map(x => x.p).slice(0, 4) };
     }
     if (hit.ambiguous) {
       if (!asking) return false;
