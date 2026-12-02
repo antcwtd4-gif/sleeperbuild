@@ -16,6 +16,8 @@ on:
     - cron: "3,23,33,53 0-5 * * 1"
     - cron: "3,23,33,53 23 * * 1,4"
     - cron: "3,23,33,53 0-5 * * 2,5"
+    # NBA nights (4-11 PM Pacific = 0-7 UTC): every 10 minutes, for live slip alerts
+    - cron: "3,23,33,53 0-6 * * *"
   push:
     branches: [main]
   workflow_dispatch:

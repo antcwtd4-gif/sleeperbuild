@@ -57,6 +57,11 @@
     .sport-sw { display: flex; background: var(--panel, #161a21); border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 2px; flex-shrink: 0; }
     .sport-sw button { background: none; border: 0; color: var(--muted, #9aa3b2); font-weight: 800; font-size: 13px; padding: 6px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
     .upcoming-btn { width: 100%; margin: 4px 0 14px; }
+    .live-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 18px; padding: 10px 12px; border-radius: 14px; background: rgba(255,77,94,.07); border: 1px solid rgba(255,77,94,.3); }
+    .lr-title { font-weight: 900; font-size: 14px; margin-right: 2px; }
+    .lr-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font-weight: 800; font-size: 13px; cursor: pointer; }
+    .lr-chip span { font-size: 11px; font-weight: 600; color: var(--red); }
+    .lr-hint { flex-basis: 100%; font-size: 11.5px; color: var(--muted); }
     .sport-sw button.on { background: var(--green); color: #0b0d10; box-shadow: 0 0 12px rgba(124,255,79,.45); }
     .logo-icon { width: 58px; height: 58px; margin: -8px 0; overflow: visible; }
     .logo-text { font-weight: 900; font-size: 22px; letter-spacing: -.5px; }
@@ -2996,6 +3001,22 @@
   }
 
   let showUpcoming = false;
+  function liveRowInner(games) {
+    return `<span class="lr-title">🔴 Live now</span>${games.map(g => {
+      const L = liveFor(g);
+      const score = L && L.state !== "pre" ? `${g.away} ${L.awayScore}–${L.homeScore} ${g.home}` : `${g.away} @ ${g.home}`;
+      return `<button class="lr-chip" data-opengame="${g.id}">${score}${L && L.detail ? `<span>${esc(L.detail)}</span>` : ""}</button>`;
+    }).join("")}<span class="lr-hint">Tap a game to watch it, or to track a bet you placed in another app.</span>`;
+  }
+  // which games are live / later / final: when that changes the board re-sorts, otherwise only the scores update
+  let boardSig = "";
+  const statusSig = () => (DATA && DATA.weekGames || []).map(g => gameStatus(g).key).join(",");
+  function refreshBoardLive() {
+    if (!DATA) return;
+    if (statusSig() !== boardSig) return renderGrid();
+    const row = document.querySelector("#grid .live-row");
+    if (row) row.innerHTML = liveRowInner(DATA.weekGames.filter(g => gameStatus(g).key === "live"));
+  }
   const searchActive = () => { const el = document.getElementById("search"); return !!(el && el.value.trim()); };
   function renderGrid() {
     const grid = document.getElementById("grid");
@@ -3021,10 +3042,17 @@
     });
 
     const titles = { live: "🔴 Live now", today: "Later today", upcoming: NBA ? "Coming up" : "Coming up this week", final: "Final" };
+    // Games already underway can't be built on PrizePicks anymore: one slim row of live
+    // games (tap one for the gamecast, and to track a bet you placed elsewhere); finished
+    // games leave the board. Searching still shows everyone.
+    const searching = searchActive();
+    if (!searching && groups.live.length) html += `<div class="live-row">${liveRowInner(groups.live.map(x => x.g))}</div>`;
+    boardSig = statusSig();
     for (const key of ["live", "today", "upcoming", "final"]) {
       if (!groups[key].length) continue;
+      if (!searching && (key === "live" || key === "final")) continue;
       // NBA: tonight first. Tomorrow's games stay folded (the games strip up top still opens any of them).
-      if (NBA && key === "upcoming" && (groups.live.length || groups.today.length) && !showUpcoming && !searchActive()) {
+      if (NBA && key === "upcoming" && groups.today.length && !showUpcoming && !searching) {
         const n = groups[key].length, cards = groups[key].reduce((t, x) => t + x.players.length, 0);
         const day = kickoff(groups[key][0].g.day, groups[key][0].g.time).toLocaleDateString("en-US", { weekday: "long" });
         html += `<div class="section-title">Coming up</div>
@@ -3051,6 +3079,8 @@
   // Clicks anywhere on the board
   document.getElementById("grid").addEventListener("click", e => {
     if (e.target.closest("[data-showupcoming]")) { showUpcoming = !showUpcoming; renderGrid(); return; }
+    const og = e.target.closest("[data-opengame]");
+    if (og) { openGame(og.dataset.opengame); return; }
     if (e.target.closest("input, select")) return;
     if (e.target.dataset.delete) {
       custom = custom.filter(id => id !== e.target.dataset.delete);
@@ -3439,7 +3469,7 @@
         <div class="muted small" style="margin-top:8px">Fair odds = what his last-10 hit rate implies. A book paying better than that is value.</div>
       </div>
       </div>`)}
-      ${preGame ? "" : gpSection(g, "board", gameBoardHtml(g))}
+      ${preGame ? "" : gpSection(g, "board", `<div class="muted small" style="margin:2px 0 10px">Bet a leg in this game on PrizePicks or another app? Add it here with your line, then 📌 track the slip. You'll get live chances here and alerts on your phone, even with the app closed.</div>${gameBoardHtml(g)}`)}
       <div class="muted small" style="margin-top:10px">${INACTIVES}. Check them before you lock a slip.</div>
     `;
     renderGamecast();
@@ -3739,6 +3769,7 @@
       liveError = true;
     }
     renderStrip();
+    refreshBoardLive();
     if (selectedGame) renderGamecast();
     renderLiveTracker();
     renderMySlips();
@@ -8374,7 +8405,7 @@
       </div>`;
   }
   // Odds/weather/injuries/leans and (live) the player board: open in place, no jumping
-  const GP_LABELS = { info: NBA ? "📊 Odds, injury reports and leans" : "📊 Odds, weather, injury reports and leans", board: "📋 Full player board" };
+  const GP_LABELS = { info: NBA ? "📊 Odds, injury reports and leans" : "📊 Odds, weather, injury reports and leans", board: "📋 Player board · track a bet you placed" };
   function gpSection(g, kind, inner) {
     const open = openBreakdowns().has(g.id + "|" + kind);
     return `<div class="gp-sec" id="gpsec-${kind}">
