@@ -1892,7 +1892,7 @@
       <button class="bot-icon-btn" id="botBreak" title="Break down one of my slips">🔍</button>
       <button class="bot-icon-btn" id="botAttach" title="Upload a screenshot">📸</button>
       <input type="file" id="botFile" accept="image/*" hidden>
-      <textarea id="botText" placeholder="Type your picks…"></textarea>
+      <textarea id="botText" placeholder="Ask me anything or type picks…"></textarea>
       <button class="bot-icon-btn" id="botSend" title="Send">➤</button>
     </div>
   </section>
@@ -7084,7 +7084,8 @@
     { label: "🔍 Break down a slip", do: pickSlipToBreak },
     { label: "📸 Upload screenshot", do: () => $("botFile").click() },
     { label: "⌨️ Type my picks", style: "cyan", do: typeHelp },
-    { label: "❓ What can you do?", style: "pink", do: about },
+    { label: "🏟️ Best games", do: () => gamesAnswer(CUR) },
+    { label: "💬 Ask me anything", style: "pink", do: helpAnswer },
   ];
 
   async function boot() {
@@ -7097,7 +7098,8 @@
     botAwake(false, "standing by");
     await say(`Yo! I'm <b>J4-B4</b> 🤖 but everybody calls me <b>Jim Bot</b>.<br><br>Show me a slip from <b>PrizePicks</b>, <b>Kalshi</b> or any app.
       I'll pull it into CrazyBuild and show you what the app doesn't: real hit rates on your exact lines, streaks,
-      matchups and injuries. NFL, NBA, or both on one slip.`, menuButtons());
+      matchups and injuries. NFL, NBA, or both on one slip.<br><br>
+      Or just ask me: <b>"best games tonight?"</b>, <b>"what do you think of ${NBA ? "Brunson over 26.5 points" : "Walker anytime TD"}?"</b>, <b>"who's out?"</b>`, menuButtons());
   }
 
   function typeHelp() {
@@ -7139,6 +7141,288 @@
   }
   $("botBreak").addEventListener("click", () => { if (!bot.booted) bot.booted = true; addMsg("user", "🔍 Break down a slip"); pickSlipToBreak(); });
 
+  // =========================================================
+  // JIM BOT Q&A: plain-English questions
+  //   "best games tonight?"            -> ranks the slate (totals, close spreads, pace, offenses)
+  //   "what do you think of Walker anytime TD" -> his take on one prop
+  //   "best rebounds plays tonight"    -> top props by my estimate
+  //   "who's out tonight?"             -> notable players out or questionable
+  // =========================================================
+  const Q_WORDS = /\?|\b(think|thoughts?|feel|feeling|worth|should|would|opinion|smash|fade|lock|safe|trust|chances?|odds|what about|how about|you like|rate|grade|good|bad|legit|hitting|cash)\b/;
+  const GAMES_Q = /\b(best|top|which|what|good|fun|high|watch|look|juiciest|spicy)\b.*\b(games?|matchups?)\b|\bslate\b|shoot\s?outs?|high[\s-]*scor\w*|\bover\s?unders?\b/;
+  const PLAYS_Q = /\b(best|top|safest|safe|strongest|favorite|fav|good|great|easy|any|sharpest)\b.*\b(plays?|picks?|props?|legs?|bets?|locks?|overs?|unders?)\b/;
+  const OUT_Q = /\b(who'?s|whos|who is|who all)\s+(out|hurt|injured|sitting|questionable)\b|\binjur(y|ies)\b|\binjury report\b/;
+  const sportData = sp => sp === "nba" ? window.NBA_DATA : window.NFL_DATA;
+  const wantSport = t => /\b(nba|basketball|hoops)\b/.test(t) ? "nba" : /\b(nfl|football)\b/.test(t) ? "nfl" : CUR;
+  async function ensureSport(sp) {
+    if (sp !== CUR && !sportData(sp)) await loadOtherSport();
+    return sportData(sp) || (sp === CUR ? DATA : null);
+  }
+  const tName = (t, sp) => sp === CUR ? teamName(t) : t;
+  const sideWord = s => s === "Over" ? "More" : "Less";
+
+  // The games still to come on the next slate (NBA: the next day with games; NFL: the rest of the week)
+  function slateGames(D, sp) {
+    const open = (D.weekGames || []).filter(g => ["today", "upcoming"].includes(gameStatus(g).key));
+    if (sp !== "nba" || !open.length) return open;
+    const first = open.map(g => g.day).sort()[0];
+    return open.filter(g => g.day === first);
+  }
+  const perGame = (D, t) => { const r = D.teams && D.teams[t]; const n = r ? r.w + r.l + (r.t || 0) : 0; return n ? { pf: r.pf / n, pa: r.pa / n, r } : null; };
+  const half = x => Math.round(x * 2) / 2;
+
+  // One game, sized up for props
+  function gameLook(g, D, sp) {
+    const o = g.odds || {};
+    const A = perGame(D, g.away), H = perGame(D, g.home);
+    const proj = A && H ? half((A.pf + H.pa) / 2 + (H.pf + A.pa) / 2) : null;
+    const total = o.total ?? proj;
+    let spread = o.spread;
+    if (spread == null && A && H) spread = half(((H.pf - H.pa) - (A.pf - A.pa)) / 2 + (sp === "nba" ? 2.5 : 1.5));
+    return { g, total, projected: o.total == null, spread, A, H };
+  }
+
+  function mainStatFor(pl) {
+    if (sportOf(pl.id) === "nba") return pl.pos === "C" ? "Pts+Rebs" : "Points";
+    return ({ QB: "Pass Yds", RB: "Rush Yds", WR: "Rec Yds", TE: "Rec Yds" })[pl.pos] || "Sacks";
+  }
+  // Stats PrizePicks has posted for him (else his main stat)
+  function statsWithLines(pl) {
+    const D = dataOf(pl.id), pre = pl.id + "|";
+    const pp = Object.keys((D && D.ppLines) || {}).filter(k => k.startsWith(pre)).map(k => k.slice(pre.length));
+    return pp.length ? pp : [mainStatFor(pl)];
+  }
+  // His better side on a prop, by my estimate
+  function bestSide(id, line) {
+    const st = id.split("|")[1];
+    const o = { side: "Over", ...estimateDetail(id, "Over", line) };
+    if (/TD|Sacks/.test(st)) return { id, ...o };
+    const u = { side: "Under", ...estimateDetail(id, "Under", line) };
+    return { id, ...(u.pct > o.pct ? u : o) };
+  }
+  const hasLogs = id => { const p = byId(id); return p && p.logs.filter(v => typeof v === "number").length >= 5; };
+  const pickText = x => { const p = byId(x.id); return `<b>${shortName(p.name)}</b> ${sideWord(x.side)} ${p.line} ${p.stat} <span class="muted">(${x.pct}% · ${x.hits}/${x.n})</span>`; };
+
+  // The top props in one game (or a list of teams)
+  function topProps(D, teams, statWanted, limit = 3) {
+    const out = [];
+    teams.forEach(t => (D.featured[t] || []).forEach(pid => {
+      const pl = playerById(pid);
+      if (!pl || isOut(pl)) return;
+      const stats = statWanted ? [statWanted] : statsWithLines(pl);
+      let best = null;
+      stats.forEach(st => {
+        const id = propId(pid, st);
+        if (!hasLogs(id)) return;
+        const b = bestSide(id);
+        if (b.n >= 5 && (!best || b.pct > best.pct)) best = b;
+      });
+      if (best) out.push(best);
+    }));
+    return out.sort((a, b) => b.pct - a.pct).slice(0, limit);
+  }
+
+  // ---------- "Best games tonight?" ----------
+  async function gamesAnswer(sp) {
+    botAwake(true, "scouting the slate…");
+    const D = await ensureSport(sp);
+    if (!D) { botAwake(false, "standing by"); return say(`I couldn't load the ${sp.toUpperCase()} data. Refresh and ask again.`); }
+    const games = slateGames(D, sp);
+    if (!games.length) { botAwake(false, "standing by"); return say(`No ${sp.toUpperCase()} games left on the slate right now. Check back when the next one's posted. 📅`); }
+    const looks = games.map(g => gameLook(g, D, sp));
+    const totals = looks.map(x => x.total).filter(v => v != null);
+    const avgT = totals.length ? totals.reduce((a, b) => a + b, 0) / totals.length : 0;
+    const maxT = Math.max(...totals);
+    const lg = Object.values(D.teams || {}).map(r => { const n = r.w + r.l + (r.t || 0); return n ? r.pf / n : null; }).filter(Boolean);
+    const lgPf = lg.length ? lg.reduce((a, b) => a + b, 0) / lg.length : 0;
+    const close = sp === "nba" ? 4.5 : 3.5, wide = sp === "nba" ? 10 : 9;
+    looks.forEach(x => {
+      const why = [];
+      let s = 0;
+      if (x.total != null) {
+        s += (x.total - avgT) / (sp === "nba" ? 5 : 3);
+        why.push(`📈 O/U <b>${x.total}</b>${x.projected ? " (my projection, no book line yet)" : ""}${x.total === maxT && looks.length > 2 ? " · <b>highest on the slate</b>" : x.total >= avgT + (sp === "nba" ? 4 : 2) ? " · well above the slate average" : ""}`);
+      }
+      if (x.spread != null) {
+        const sAbs = Math.abs(x.spread), fav = x.spread > 0 ? x.g.home : x.g.away;
+        if (sAbs <= close) { s += 1; why.push(`⚖️ Spread ${sAbs}: should stay close, so starters play ${sp === "nba" ? "heavy minutes to the end" : "the whole game"}`); }
+        else if (sAbs >= wide) { s -= 1.3; why.push(`💥 ${tName(fav, sp)} by ${sAbs}: blowout risk, ${sp === "nba" ? "starters could sit the 4th" : "the winner may run the ball late"}`); }
+      }
+      if (sp === "nba" && x.A && x.H && x.A.r.paceRank && x.H.r.paceRank) {
+        const pr = (x.A.r.paceRank + x.H.r.paceRank) / 2, or = (x.A.r.ortgRank + x.H.r.ortgRank) / 2;
+        s += (15.5 - pr) / 12 + (15.5 - or) / 18;
+        if (x.A.r.paceRank <= 12 && x.H.r.paceRank <= 12) why.push(`🏃 Both teams play fast (#${x.A.r.paceRank} and #${x.H.r.paceRank} in pace): more possessions, more stats`);
+        else if (pr >= 22) why.push(`🐢 Two slow teams (#${x.A.r.paceRank}, #${x.H.r.paceRank} in pace): fewer possessions`);
+        const soft = [[x.g.away, x.A], [x.g.home, x.H]].filter(([, T]) => T.r.drtgRank >= 22).map(([t, T]) => `${tName(t, sp)} (#${T.r.drtgRank})`);
+        if (soft.length) { s += 0.4 * soft.length; why.push(`🧈 Soft defense: ${soft.join(", ")}`); }
+      }
+      if (sp === "nfl" && x.A && x.H) {
+        s += ((x.A.pf + x.H.pf) / 2 - lgPf) / 4;
+        if (x.A.pf >= 24 && x.H.pf >= 24) why.push(`🔥 Both offenses put up 24+ a game`);
+        const soft = [[x.g.away, x.A], [x.g.home, x.H]].filter(([, T]) => T.pa >= 25).map(([t, T]) => `${tName(t, sp)} (${T.pa.toFixed(1)} a game)`);
+        if (soft.length) { s += 0.4 * soft.length; why.push(`🧈 Leaky defense: ${soft.join(", ")} allowed`); }
+        const wx = x.g.weather;
+        if (wx && wx.kind !== "dome" && (wx.wind >= 15 || /snow|rain/i.test(wx.desc || ""))) { s -= 0.8; why.push(`🌧️ Weather could slow the passing game`); }
+      }
+      x.score = s; x.why = why;
+    });
+    looks.sort((a, b) => b.score - a.score);
+    const top = looks.slice(0, 3);
+    const when = top[0].g.day ? new Date(top[0].g.day + "T12:00:00").toDateString() === new Date().toDateString() ? "tonight" : "on the next slate" : "this week";
+    const blocks = top.map((x, i) => {
+      const props = topProps(D, [x.g.away, x.g.home], null, 3);
+      return `<div class="leg-card"><div class="line"><span>${["🥇", "🥈", "🥉"][i]} <b>${tName(x.g.away, sp)} @ ${tName(x.g.home, sp)}</b></span><span class="muted">${niceTime(x.g.day, x.g.time)}</span></div>
+        <div>${x.why.slice(0, 4).join("<br>") || "Solid all-around matchup."}</div>
+        ${props.length ? `<div class="an-sec an-pro"><span class="an-h">👀 PROPS I'D LOOK AT</span><div>${props.map(pickText).join("<br>")}</div></div>` : ""}</div>`;
+    });
+    const worst = looks.length >= 5 ? looks[looks.length - 1] : null;
+    botAwake(false, "standing by");
+    await say(`${SPORT_ICON[sp]} Best spots to build slips ${when} (${games.length} game${games.length > 1 ? "s" : ""} on the slate). High totals, close games and fast, soft matchups go up top:`, [], 400);
+    for (const b of blocks) await say(b, [], 250);
+    const btns = [];
+    if (sp === CUR) btns.push({ label: `🏟️ Open ${top[0].g.away} @ ${top[0].g.home}`, do: () => { closeBot(); openGame(top[0].g.id); } });
+    btns.push({ label: "🔥 Best plays overall", style: "cyan", do: () => bestPlays("", sp) });
+    await say(`${worst ? `🧊 Least props-friendly: <b>${tName(worst.g.away, sp)} @ ${tName(worst.g.home, sp)}</b>${worst.total != null ? ` (O/U ${worst.total}${worst.spread != null && Math.abs(worst.spread) >= wide ? `, ${Math.abs(worst.spread)}-point spread` : ""})` : ""}.<br>` : ""}<span class="muted">Percentages are my estimate on each line (PrizePicks when posted). Ask me about any player for the full read.</span>`, btns, 300);
+  }
+
+  // ---------- "Best rebounds plays tonight" ----------
+  async function bestPlays(t, sp) {
+    botAwake(true, "ranking props…");
+    const D = await ensureSport(sp);
+    const games = D ? slateGames(D, sp) : [];
+    if (!games.length) { botAwake(false, "standing by"); return say(`No ${sp.toUpperCase()} games left on the slate to rank. 📅`); }
+    const sm = (sp === "nba" ? NBA_STAT_PATTERNS : NFL_STAT_PATTERNS).find(s => s.stat && s.re.test(fixStatWords(t || "")));
+    const stat = sm ? sm.stat : null;
+    const wantUnder = /\b(unders?|less)\b/.test(t || ""), wantOver = /\b(overs?|more)\b/.test(t || "");
+    let list = topProps(D, [...new Set(games.flatMap(g => [g.away, g.home]))], stat, 40);
+    if (wantUnder || wantOver) list = list.filter(x => x.side === (wantUnder ? "Under" : "Over"));
+    // one leg per game at most twice, so the list isn't one game
+    const perGameCount = {};
+    list = list.filter(x => { const k = byId(x.id).game; perGameCount[k] = (perGameCount[k] || 0) + 1; return perGameCount[k] <= 2; }).slice(0, 5);
+    botAwake(false, "standing by");
+    if (!list.length) return say(`Nothing stands out${stat ? ` for ${stat}` : ""} right now. Lines may not be posted yet. Try again closer to game time.`);
+    const rows = list.map((x, i) => {
+      const p = byId(x.id);
+      let why = "";
+      if (!isForeign(x.id)) { try { const a = analyzeLeg({ id: x.id, side: x.side }); why = a.pros[0] ? a.pros[0].short : ""; } catch {} }
+      return `${i + 1}. ${pickText(x)}<br><span class="muted">&nbsp;&nbsp;&nbsp;${p.team} ${p.next ? (p.next.home ? "vs " : "@ ") + p.next.opp : ""}${why ? " · " + why : ""}</span>`;
+    });
+    const addAll = () => {
+      buildSlipFrom(list.slice(0, 3).map(x => { const p = byId(x.id); return { player: playerById(p.playerId), stat: p.stat, line: p.line, side: x.side }; }), false);
+      report({ intro: `Added the top 3 to your slip. 🧾 Here's the full homework:` });
+    };
+    await say(`🔥 <b>My top ${stat ? stat + " " : ""}${wantUnder ? "unders" : wantOver ? "overs" : "plays"}</b> on the ${sp.toUpperCase()} slate, by my estimate:<br>${rows.join("<br>")}<br><span class="muted">Estimates from the last 10 games plus matchup and injuries. Still no locks.</span>`,
+      [{ label: "➕ Add the top 3 + break it down", do: addAll }, { label: "🏟️ Best games", style: "cyan", do: () => gamesAnswer(sp) }]);
+  }
+
+  // ---------- "Who's out tonight?" ----------
+  async function whoIsOut(t, sp) {
+    const D = await ensureSport(sp);
+    if (!D) return say(`I couldn't load the ${sp.toUpperCase()} data.`);
+    const T = (t || "").toUpperCase().split(/\s+/);
+    let team = Object.keys(D.teams || {}).find(a => T.includes(a));
+    if (!team && sp === CUR) team = Object.entries(TEAM_NAMES).find(([, n]) => new RegExp(`\\b${n.toLowerCase()}\\b`).test(t))?.[0];
+    const teams = team ? [team] : [...new Set(slateGames(D, sp).flatMap(g => [g.away, g.home]))];
+    const big = pl => { const st = mainStatFor(pl); const v = (pl.games || []).slice(0, 10).map(g => g[st]).filter(x => typeof x === "number"); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; };
+    const hurt = D.players.filter(pl => teams.includes(pl.team) && (pl.games || []).length >= 3 && injuryOf(pl) && !/probable/i.test(injuryOf(pl)))
+      .map(pl => ({ pl, v: big(pl), out: isOut(pl) })).sort((a, b) => (b.out - a.out) || (b.v - a.v)).slice(0, 10);
+    if (!hurt.length) return say(team ? `${tName(team, sp)}: nobody notable on the injury report. 🙌` : `Nobody notable on the injury report for the slate. 🙌`);
+    await say(`🚑 <b>${team ? tName(team, sp) + " injury report" : "Notable injuries on the slate"}</b>:<br>` + hurt.map(h =>
+      `${h.out ? "🚫" : "🩹"} <b>${h.pl.name}</b> <span class="muted">${h.pl.team} ${h.pl.pos}</span> · ${injuryOf(h.pl)}`).join("<br>") +
+      `<br><span class="muted">${sp === "nba" ? "Lineups lock about 30 minutes before tip-off. Ask me about a teammate and I'll tell you who eats." : "Inactives drop about 90 minutes before kickoff."}</span>`);
+  }
+
+  // ---------- "What do you think about Walker anytime TD?" ----------
+  async function playerTake(pl, t, force = {}) {
+    const sp = sportOf(pl.id);
+    const ft = fixStatWords(t);
+    const sm = force.stat ? { stat: force.stat } : patternsFor(pl).find(s => s.stat && s.re.test(ft));
+    let side = force.side || (/\b(under|less|lower|fade|no)\b/.test(t) ? "Under" : /\b(over|more|higher|smash|yes)\b/.test(t) ? "Over" : null);
+    let line = force.line ?? null;
+    if (line == null && !force.stat) {
+      const m = stripNoise(t).match(/(?:^|\s)[ou]?\s?(\d{1,3}(?:\.\d)?)\s*(\+)?(?=\s|$)/);
+      if (m) { line = Number(m[1]); if (m[2]) { line -= 0.5; side = side || "Over"; } }
+    }
+    // No stat named: show his best looks, then the full read on the top one
+    if (!sm) {
+      const looks = [...new Set([mainStatFor(pl), ...statsWithLines(pl)])].map(st => propId(pl.id, st)).filter(hasLogs).map(id => bestSide(id)).sort((a, b) => b.pct - a.pct);
+      if (!looks.length) return say(`I don't have enough games on <b>${pl.name}</b> to say much yet.`);
+      if (looks.length > 1) await say(`🔎 <b>${pl.name}</b>'s props by my numbers:<br>${looks.slice(0, 4).map(pickText).join("<br>")}<br>Here's the full read on the best one:`, [], 300);
+      return playerTake(pl, t, { stat: byId(looks[0].id).stat, side: looks[0].side });
+    }
+    const stat = sm.stat;
+    const id = propId(pl.id, stat);
+    if (!hasLogs(id)) return say(`I don't have enough ${stat} games on <b>${pl.name}</b> to grade that.`);
+    if (/TD/.test(stat) && stat !== "Pass TDs" && line == null) line = 0.5;
+    if (!side) side = bestSide(id, line ?? undefined).side;
+    const leg = { id, side, line: line ?? undefined };
+    const est = estimateDetail(id, side, line ?? undefined);
+    let bl = { tier: "🟡" };
+    try { bl = bottomLine(analyzeLeg({ ...leg }), leg); } catch {}
+    const p = byId(id);
+    if (line != null) p.line = line;
+    const verdict = { "🟢": "I like it.", "🟡": "Playable.", "🟠": "Coin flip.", "🔴": "I'd stay away.", "🚫": "He's out." }[bl.tier] || "";
+    const src = line != null ? "your line" : p.pp != null ? "PrizePicks line" : "no PrizePicks line yet, so I used his recent average";
+    const yes = /TD/.test(stat) && line === 0.5 && side === "Over";
+    const when = p.next ? `${p.next.home ? "vs" : "@"} ${p.next.opp} ${niceTime(p.next.day, p.next.time)}` : "no game on the schedule yet";
+    await say(`${bl.tier} <b>${verdict}</b> ${pl.name} ${yes ? "to score a TD" : `${sideWord(side)} ${p.line} ${stat}`}: about <b>${est.pct}%</b> by my numbers.<br><span class="muted">${when} · ${src}</span>`, [], 350);
+    await say(legReport({ ...leg, line: line ?? undefined }), [], 300);
+    const other = side === "Over" ? "Under" : "Over";
+    const btns = [
+      { label: `➕ Add to my slip`, do: async () => {
+        buildSlipFrom([{ player: pl, stat, line: p.line, side }], false);
+        await say(`Added <b>${pl.name} ${sideWord(side)} ${p.line} ${stat}</b>. Your slip has ${slip.length} leg${slip.length > 1 ? "s" : ""} now.`, [{ label: "🧾 Show my slip", do: showSlip }, { label: "🔍 Break it down", style: "cyan", do: () => report({ intro: "Here's the whole slip:" }) }]);
+      } },
+      { label: "📋 His page", style: "cyan", do: () => { closeBot(); openLeg(id); } },
+    ];
+    if (!yes && !/Sacks/.test(stat)) btns.splice(1, 0, { label: `🔄 What about ${sideWord(other)}?`, style: "pink", do: () => playerTake(pl, t, { stat, side: other, line: line ?? undefined }) });
+    await say(`${sp !== CUR ? `${SPORT_ICON[sp]} Switch to ${sp.toUpperCase()} up top for the full matchup read. ` : ""}Want it on your slip?`, btns, 250);
+  }
+
+  async function helpAnswer() {
+    await say(`I can answer stuff like:<br>
+      🏟️ <b>"Best games tonight?"</b> high totals, close spreads, fast teams<br>
+      🎯 <b>"What do you think of ${NBA ? "Jokic over 11.5 rebounds" : "Walker anytime TD"}?"</b> my full take on any prop<br>
+      🔥 <b>"Best ${NBA ? "rebounds" : "rec yards"} plays tonight"</b> my top picks for a stat<br>
+      🚑 <b>"Who's out tonight?"</b> or <b>"Lakers injuries"</b><br>
+      🧾 Or type picks / send a screenshot and I'll grade the slip.`,
+      [{ label: "🏟️ Best games", do: () => gamesAnswer(CUR) }, { label: "🔥 Best plays", style: "cyan", do: () => bestPlays("", CUR) }, { label: "🚑 Who's out?", style: "pink", do: () => whoIsOut("", CUR) }]);
+  }
+
+  // Returns true when the message was a question (and got answered)
+  async function answerQuestion(raw) {
+    if (!DATA) return false;
+    if (raw.split(/\n|;/).filter(s => s.trim()).length > 1) return false;           // a list of picks
+    const clean = raw.replace(/\b(jim\s*bot|jim|j4-?b4|bro|bruh|homie)\b/gi, " ");
+    const t = norm(clean);
+    if (!t) return false;
+    const sp = wantSport(t);
+    if (/^(hey|yo|hi|hello|sup|whats up|wassup|wsg)\b/.test(t) && t.split(" ").length <= 4) {
+      await say(`Yo! 🤖 What are we building? Ask me for the best games, a player's prop, or send me a slip.`, [{ label: "🏟️ Best games", do: () => gamesAnswer(CUR) }, { label: "🔥 Best plays", style: "cyan", do: () => bestPlays("", CUR) }]);
+      return true;
+    }
+    if (/^(help|what can you do|commands|menu)\b/.test(t)) { await helpAnswer(); return true; }
+    if (GAMES_Q.test(t)) { await gamesAnswer(sp); return true; }
+    if (OUT_Q.test(t)) { await whoIsOut(t, sp); return true; }
+    let hit = findPlayer(clean, true);
+    if (!hit && !(NBA ? window.NFL_DATA : window.NBA_DATA) && t.split(" ").length >= 2) { if (await loadOtherSport()) hit = findPlayer(clean, true); }
+    if (!hit) {
+      if (PLAYS_Q.test(t)) { await bestPlays(t, sp); return true; }
+      if (Q_WORDS.test(t) || raw.includes("?")) { await helpAnswer(); return true; }
+      return false;
+    }
+    const asking = Q_WORDS.test(t) || raw.includes("?");
+    if (hit.ambiguous) {
+      if (!asking) return false;
+      await say(`Which one? ${hit.ambiguous.map(p => `<b>${p.name}</b> (${p.team} ${p.pos})`).join(", ")}. Ask again with the full name.`);
+      return true;
+    }
+    const hasSide = /\b(over|under|more|less|higher|lower)\b|\b[ou]\s?\d|\d\s*\+/.test(t);
+    const hasLine = /\d/.test(t.replace(/\b\d{1,2}(st|nd|rd|th)\b/g, ""));
+    if (asking || !(hasSide && hasLine)) { await playerTake(hit.p, t); return true; }
+    return false;                                                                       // a normal pick: build the slip
+  }
+
   async function sendText() {
     const text = $("botText").value.trim();
     if (!text) return;
@@ -7146,6 +7430,7 @@
     addMsg("user", esc(text).replace(/\n/g, "<br>"));
     if (!bot.booted) bot.booted = true;
     if (/^\s*(break\s*(it\s*)?down|breakdown|analy[sz]e|check)\b.*\b(slip|slips|lineup|picks?)?\s*$/i.test(text) && text.length < 40) return pickSlipToBreak();
+    try { if (await answerQuestion(text)) return; } catch (e) { console.error(e); botAwake(false, "standing by"); }
     await handleParsed(await parseMixed(text, true), "typed");
   }
   $("botSend").addEventListener("click", sendText);
@@ -8680,7 +8965,7 @@
     if (!legs.length) return toast("Add some legs first, then I'll break them down.", "info");
     const pay = t ? t.payout : payout;
     const sheet = document.getElementById("bdSheet");
-    const face = (document.querySelector("#botFab svg") || {}).outerHTML || "🤖";
+    const face = (document.querySelector("#botFab .bot-svg") || {}).outerHTML || "🤖";
     sheet.innerHTML = `
       <div class="bd-grab"></div>
       <div class="bd-head">
