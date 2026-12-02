@@ -7405,7 +7405,10 @@
     if (GAMES_Q.test(t)) { await gamesAnswer(sp); return true; }
     if (OUT_Q.test(t)) { await whoIsOut(t, sp); return true; }
     let hit = findPlayer(clean, true);
-    if (!hit && !(NBA ? window.NFL_DATA : window.NBA_DATA) && t.split(" ").length >= 2) { if (await loadOtherSport()) hit = findPlayer(clean, true); }
+    // Not a clear match here: maybe he plays the other sport (Walker = Kenneth Walker, not a Pelican)
+    if ((!hit || hit.ambiguous || hit.score < 0.95) && !(NBA ? window.NFL_DATA : window.NBA_DATA) && t.split(" ").length >= 2) {
+      if (await loadOtherSport()) { const h2 = findPlayer(clean, true); if (h2) hit = h2; }
+    }
     if (!hit) {
       if (PLAYS_Q.test(t)) { await bestPlays(t, sp); return true; }
       if (Q_WORDS.test(t) || raw.includes("?")) { await helpAnswer(); return true; }
@@ -8812,8 +8815,8 @@
     let smooth = (hits + 2) / (n + 4) * 100;
     // TD props: blend in the red-zone model (usage near the goal line + this week's team total)
     const tp = byId(id);
-    if (tp && /TD/.test(tp.stat) && tp.stat !== "Pass TDs" && (line ?? tp.line) === 0.5) {
-      const m = tdModel(playerById(tp.playerId));
+    if (tp && /TD/.test(tp.stat) && tp.stat !== "Pass TDs" && (line ?? tp.line) === 0.5 && !isForeign(id)) {
+      let m = null; try { m = tdModel(playerById(tp.playerId)); } catch {}
       if (m) smooth = 0.5 * smooth + 0.5 * (side === "Over" ? m.prob : 1 - m.prob) * 100;
     }
     let adj = 0;
