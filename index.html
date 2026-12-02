@@ -798,6 +798,12 @@
     .sb-team.right { justify-content: flex-end; }
     .sb-mid { text-align: center; }
     .field { width: 100%; height: auto; border-radius: 10px; display: block; }
+    .court { width: 100%; height: auto; border-radius: 12px; display: block; }
+    .court-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; font-size: 12px; margin-top: 6px; }
+    .court-run { background: rgba(255,122,26,.16); color: #ffb36b; border: 1px solid rgba(255,122,26,.45); border-radius: 999px; padding: 2px 9px; font-weight: 800; }
+    .court-tog { background: none; border: 1px solid var(--line); color: var(--text, #e9edf5); border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .shot-pulse { animation: shotPulse 1.4s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+    @keyframes shotPulse { 0% { transform: scale(.6); opacity: 1; } 100% { transform: scale(2.2); opacity: 0; } }
     .last-play {
       margin-top: 10px;
       padding: 10px 12px;
@@ -3846,6 +3852,98 @@
     });
   }
 
+  // ---------- Basketball court: live shot chart ----------
+  // ESPN gives each shot's spot in feet on a half court (x 0-50 across, y = feet from
+  // the baseline; the rim is at 25, 5.25). Away team's shots go on the left basket,
+  // home team's on the right. Makes are filled, misses hollow; this quarter is bright,
+  // earlier quarters faded, the newest shot pulses, and your slip players get a gold ring.
+  let courtAll = false;                     // show the whole game, or just this quarter
+  function courtHtml(g, L) {
+    const sum = liveSummary[L.eventId];
+    const plays = (sum && sum.plays) || [];
+    if (!plays.length) return `<div class="muted small">Loading the court…</div>`;
+    const [awayMain, awayAcc] = TEAM_COLORS[g.away] || ["#4ea8ff", "#fff"];
+    const [homeMain, homeAcc] = TEAM_COLORS[g.home] || ["#ff7a1a", "#fff"];
+    const mine = new Set(allMyLegs().map(l => { const pl = playerById(l.id.split("|")[0]); return pl && pl.espn; }).filter(Boolean));
+    const isFT = p => /free throw/i.test((p.type && p.type.text) || p.text || "");
+    const shots = plays.filter(p => p.shootingPlay && !isFT(p) && p.coordinate && p.coordinate.x > -10 && p.coordinate.x < 60 && p.coordinate.y > -10 && p.coordinate.y < 60);
+    const period = (plays[plays.length - 1].period || {}).number || 1;
+    const sideOf = p => String(p.team && p.team.id) === String(L.homeId) ? "home" : "away";
+    const XY = p => {                                   // feet -> pixels (10 px a foot, 940 x 500)
+      const x = p.coordinate.x * 10, y = p.coordinate.y * 10;
+      return sideOf(p) === "away" ? [y, x] : [940 - y, 500 - x];
+    };
+    const shown = shots.filter(p => courtAll || (p.period && p.period.number) === period);
+    const last = shots[shots.length - 1];
+    const dots = shown.map((p, i) => {
+      const [cx, cy] = XY(p);
+      const home = sideOf(p) === "home", col = home ? homeMain : awayMain, acc = home ? homeAcc : awayAcc;
+      const recent = i >= shown.length - 8;
+      const who = (p.participants || [])[0], star = who && mine.has(String(who.athlete && who.athlete.id));
+      const op = recent ? 1 : .45;
+      const tip = `<title>${esc(p.text || "")}</title>`;
+      const ring = star ? `<circle cx="${cx}" cy="${cy}" r="22" fill="none" stroke="#ffd24f" stroke-width="5"/>` : "";
+      return p.scoringPlay
+        ? `<g opacity="${op}">${ring}<circle cx="${cx}" cy="${cy}" r="14" fill="${col}" stroke="${acc === "#000000" ? "#fff" : acc}" stroke-width="4"/>${tip}</g>`
+        : `<g opacity="${op * .85}">${ring}<path d="M${cx - 11} ${cy - 11}L${cx + 11} ${cy + 11}M${cx + 11} ${cy - 11}L${cx - 11} ${cy + 11}" stroke="${col === "#000000" ? "#fff" : col}" stroke-width="5.5" stroke-linecap="round"/>${tip}</g>`;
+    }).join("");
+    const pulse = last && L.state === "in" ? (() => { const [cx, cy] = XY(last); return `<circle class="shot-pulse" cx="${cx}" cy="${cy}" r="18" fill="none" stroke="#fff" stroke-width="4"/>`; })() : "";
+    // one half's lines (drawn for the left basket; the right one is the same turned around)
+    const half = (main) => `
+      <rect x="0" y="170" width="190" height="160" fill="${main}" opacity=".55"/>
+      <rect x="0" y="170" width="190" height="160" fill="none" stroke="#fff" stroke-width="3"/>
+      <circle cx="190" cy="250" r="60" fill="none" stroke="#fff" stroke-width="3"/>
+      <path d="M0 30 L142 30 A237.5 237.5 0 0 1 142 470 L0 470" fill="none" stroke="#fff" stroke-width="3"/>
+      <path d="M52.5 210 A40 40 0 0 1 52.5 290" fill="none" stroke="#fff" stroke-width="2.5"/>
+      <line x1="40" y1="220" x2="40" y2="280" stroke="#fff" stroke-width="4"/>
+      <circle cx="52.5" cy="250" r="8" fill="none" stroke="#ff7a1a" stroke-width="3.5"/>`;
+    let planks = "";
+    for (let i = 0; i < 20; i++) planks += `<rect x="0" y="${i * 25}" width="940" height="25" fill="${i % 2 ? "#d8a467" : "#cf9a5c"}"/>`;
+    // shooting by team this game (no free throws)
+    const line = side => {
+      const t = shots.filter(p => sideOf(p) === side), three = t.filter(p => /three point/i.test(p.text || ""));
+      const m = t.filter(p => p.scoringPlay).length, m3 = three.filter(p => p.scoringPlay).length;
+      return t.length ? `${m}/${t.length} FG (${Math.round(m / t.length * 100)}%) · ${m3}/${three.length} 3PT` : "";
+    };
+    // scoring run: points by one team since the other last scored
+    const scores = plays.filter(p => p.scoringPlay && p.scoreValue);
+    let runSide = null, run = 0, other = 0;
+    for (let i = scores.length - 1; i >= 0; i--) {
+      const sd = sideOf(scores[i]);
+      if (runSide === null) runSide = sd;
+      if (sd === runSide) run += scores[i].scoreValue; else { other += scores[i].scoreValue; if (other > 2) break; }
+    }
+    const runTxt = run >= 7 && other <= 2 ? `<span class="court-run">🔥 ${runSide === "home" ? g.home : g.away} on a ${run}-${other} run</span>` : "";
+    return `
+      <div class="court-wrap">
+        <svg class="court" viewBox="-6 -6 952 512">
+          <rect x="-6" y="-6" width="952" height="512" rx="14" fill="#2b2118"/>
+          ${planks}
+          <rect x="0" y="0" width="940" height="500" fill="none" stroke="#fff" stroke-width="4"/>
+          <line x1="470" y1="0" x2="470" y2="500" stroke="#fff" stroke-width="3"/>
+          <circle cx="470" cy="250" r="60" fill="none" stroke="#fff" stroke-width="3"/>
+          <circle cx="470" cy="250" r="20" fill="none" stroke="#fff" stroke-width="2"/>
+          ${half(awayMain)}
+          <g transform="translate(940 500) rotate(180)">${half(homeMain)}</g>
+          <text x="300" y="268" fill="rgba(255,255,255,.28)" font-size="64" font-weight="900" text-anchor="middle">${g.away}</text>
+          <text x="640" y="268" fill="rgba(255,255,255,.28)" font-size="64" font-weight="900" text-anchor="middle">${g.home}</text>
+          ${dots}${pulse}
+        </svg>
+        <div class="court-bar">
+          <span><b>${g.away}</b> ${line("away")}</span>
+          <span><b>${g.home}</b> ${line("home")}</span>
+        </div>
+        <div class="court-bar">
+          ${runTxt}
+          <span class="muted small">● make · ✕ miss${mine.size ? ` · <span style="color:#ffd24f">◯</span> your players` : ""}</span>
+          <button class="court-tog" data-courtall>${courtAll ? "This quarter" : "Whole game"}</button>
+        </div>
+      </div>`;
+  }
+  document.getElementById("gamePanel").addEventListener("click", e => {
+    if (e.target.closest("[data-courtall]")) { courtAll = !courtAll; renderGamecast(); }
+  });
+
   // Field drawing: away end zone on the left, home on the right
   function fieldSVG(g, L) {
     const s = L.situation;
@@ -4007,8 +4105,9 @@
         </div>
         <div class="gc-wrap">
           <div class="gc-main">
-            ${L.state === "in" && !NBA ? fieldSVG(g, L) : ""}
-            ${s.lastPlay && s.lastPlay.text ? `<div class="last-play"><b>Last play:</b> ${s.lastPlay.text}</div>` : ""}
+            ${NBA ? (() => { try { return courtHtml(g, L); } catch (err) { window.__report && window.__report("court", err.message, err.stack); return ""; } })() : L.state === "in" ? fieldSVG(g, L) : ""}
+            ${s.lastPlay && s.lastPlay.text ? `<div class="last-play"><b>Last play:</b> ${s.lastPlay.text}</div>`
+              : NBA && plays[0] && L.state === "in" ? `<div class="last-play"><b>Last play:</b> ${plays[0].text || ""}</div>` : ""}
             ${(() => { const inj = gameInjuries(L.eventId); return inj.length ? `<div class="gc-inj"><b>🚑 Injuries this game</b>${inj.map(h =>
               `<div><b>${h.name}</b> <span class="muted">${h.team} ${h.pos} · ${h.when}</span><div class="small muted">${h.text}</div></div>`).join("")}</div>` : ""; })()}
           </div>
