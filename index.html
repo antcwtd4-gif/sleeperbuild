@@ -7435,6 +7435,24 @@
     }
     const asking = Q_WORDS.test(t) || raw.includes("?");
     if (hit.ambiguous) {
+      // Use the stat to break the tie: "Walker anytime TD" = a football player, "Walker rebounds" = basketball
+      const nbaStat = NBA_STAT_PATTERNS.some(p => p.stat && p.re.test(fixStatWords(t))), nflStat = NFL_STAT_PATTERNS.some(p => p.stat && p.re.test(fixStatWords(t)));
+      const words = t.split(" ");
+      const pool = [window.NFL_DATA, window.NBA_DATA].filter(Boolean).flatMap(D => D.players).filter(p => {
+        const ln = nameKey(p.name).split(" ").pop();
+        if (!words.includes(ln) || ln.length < 3) return false;
+        const sp = sportOf(p.id);
+        if (nbaStat !== nflStat) { if (sp !== (nbaStat ? "nba" : "nfl")) return false; }
+        if (sp === "nfl" && /\b(td|touchdown|rush|rec|pass)/.test(t) && !["QB", "RB", "WR", "TE"].includes(p.pos)) return false;
+        const D = dataOf(p.id);
+        return D && D.nextGame && D.nextGame[p.team];
+      });
+      const main = pool.filter(p => (dataOf(p.id).featured[p.team] || []).includes(p.id));
+      const pick = main.length === 1 ? main[0] : pool.length === 1 ? pool[0] : null;
+      if (pick) hit = { p: pick, score: 0.9 };
+      else if (pool.length > 1) hit = { ambiguous: (main.length > 1 ? main : pool).slice(0, 4) };
+    }
+    if (hit.ambiguous) {
       if (!asking) return false;
       await say(`Which one? ${hit.ambiguous.map(p => `<b>${p.name}</b> (${p.team} ${p.pos})`).join(", ")}. Ask again with the full name.`);
       return true;
