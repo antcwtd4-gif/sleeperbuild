@@ -1,7 +1,7 @@
 // CrazyBuild service worker: lets the app install on phones and open
 // even with a bad connection. Always tries the network first, so you get
 // fresh lines and data whenever you're online; the saved copy is only a backup.
-const CACHE = "crazybuild-v16";   // saved copies (the app falls back to these offline or on a slow connection)
+const CACHE = "crazybuild-v17";   // saved copies (the app falls back to these offline or on a slow connection)
 const SHELL = ["./", "index.html", "data.js", "nba.js", "manifest.json", "icons/icon-192.png", "icons/icon-512.png", "images/head.png", "images/logo.jpg", "images/wordmark.png"];
 
 self.addEventListener("install", e => {
@@ -22,7 +22,9 @@ self.addEventListener("fetch", e => {
   if (url.pathname.endsWith("version.txt")) return;          // the update check must never be cached
   // Network first, but a slow connection only gets 6 seconds: then the saved copy is used
   // (and the network answer still updates the saved copy for next time).
-  const net = fetch(req).then(res => {
+  // Data and the page itself: always ask the server if there's a newer copy (cheap when nothing changed)
+  const fresh = /\/(data|nba)\.js$|\/$|index\.html$/.test(url.pathname);
+  const net = fetch(fresh ? new Request(req, { cache: "no-cache" }) : req).then(res => {
     if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
     return res;
   });
