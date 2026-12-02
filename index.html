@@ -7201,11 +7201,22 @@
     return { id, ...(u.pct > o.pct ? u : o) };
   }
   const hasLogs = id => { const p = byId(id); return p && p.logs.filter(v => typeof v === "number").length >= 5; };
-  const pickText = x => { const p = byId(x.id); return `<b>${shortName(p.name)}</b> ${sideWord(x.side)} ${p.line} ${p.stat} <span class="muted">(${x.pct}% · ${x.hits}/${x.n})</span>`; };
+  const pickText = x => { const p = byId(x.id); return `<b>${shortName(p.name)}</b> ${sideWord(x.side)} ${x.line ?? p.line} ${p.stat} <span class="muted">(${x.pct}% · ${x.hits}/${x.n})</span>`; };
+  // Skip bench guys' tiny lines when ranking
+  const MIN_AVG = { Points: 9, Rebounds: 3.5, Assists: 2.5, "3-PT Made": 1, "Pts+Rebs+Asts": 14, "Pts+Rebs": 12, "Pts+Asts": 12, "Rebs+Asts": 5,
+    "Blks+Stls": 1.5, Steals: 0.8, "Blocked Shots": 0.8, "Rec Yds": 25, "Rush Yds": 25, "Pass Yds": 150, Receptions: 2.5, "Rush + Rec Yds": 35 };
+  // No PrizePicks line yet: use the .5 number closest to his last-10 average (fair both ways)
+  function fairLine(p) {
+    if (p.pp != null) return { line: p.pp, real: true };
+    if (/TD|Sacks/.test(p.stat)) return { line: 0.5, real: false };
+    const v = p.logs.slice(0, 10).filter(x => typeof x === "number");
+    const m = v.reduce((a, b) => a + b, 0) / (v.length || 1);
+    return { line: Math.max(0.5, Math.round(m - 0.5) + 0.5), real: false, avg: m };
+  }
 
   // The top props in one game (or a list of teams)
   function topProps(D, teams, statWanted, limit = 3) {
-    const out = [];
+    let out = [];
     teams.forEach(t => (D.featured[t] || []).forEach(pid => {
       const pl = playerById(pid);
       if (!pl || isOut(pl)) return;
@@ -7214,12 +7225,18 @@
       stats.forEach(st => {
         const id = propId(pid, st);
         if (!hasLogs(id)) return;
-        const b = bestSide(id);
+        const p = byId(id), fl = fairLine(p);
+        if (!fl.real && fl.avg != null && fl.avg < (MIN_AVG[st] || 0)) return;
+        const b = { ...bestSide(id, fl.line), line: fl.line, real: fl.real };
         if (b.n >= 5 && (!best || b.pct > best.pct)) best = b;
       });
       if (best) out.push(best);
     }));
-    return out.sort((a, b) => b.pct - a.pct).slice(0, limit);
+    if (out.some(x => x.real)) out = out.filter(x => x.real);      // PrizePicks lines are up: rank only those
+    out.real = out.some(x => x.real);
+    const top = out.sort((a, b) => b.pct - a.pct).slice(0, limit);
+    top.real = out.real;
+    return top;
   }
 
   // ---------- "Best games tonight?" ----------
@@ -7282,7 +7299,7 @@
     const btns = [];
     if (sp === CUR) btns.push({ label: `🏟️ Open ${top[0].g.away} @ ${top[0].g.home}`, do: () => { closeBot(); openGame(top[0].g.id); } });
     btns.push({ label: "🔥 Best plays overall", style: "cyan", do: () => bestPlays("", sp) });
-    await say(`${worst ? `🧊 Least props-friendly: <b>${tName(worst.g.away, sp)} @ ${tName(worst.g.home, sp)}</b>${worst.total != null ? ` (O/U ${worst.total}${worst.spread != null && Math.abs(worst.spread) >= wide ? `, ${Math.abs(worst.spread)}-point spread` : ""})` : ""}.<br>` : ""}<span class="muted">Percentages are my estimate on each line (PrizePicks when posted). Ask me about any player for the full read.</span>`, btns, 300);
+    await say(`${worst ? `🧊 Least props-friendly: <b>${tName(worst.g.away, sp)} @ ${tName(worst.g.home, sp)}</b>${worst.total != null ? ` (O/U ${worst.total}${worst.spread != null && Math.abs(worst.spread) >= wide ? `, ${Math.abs(worst.spread)}-point spread` : ""})` : ""}.<br>` : ""}<span class="muted">Percentages are my estimate on each line: PrizePicks' line when it's posted, otherwise the number closest to his last-10 average. Ask me about any player for the full read.</span>`, btns, 300);
   }
 
   // ---------- "Best rebounds plays tonight" ----------
@@ -7295,6 +7312,7 @@
     const stat = sm ? sm.stat : null;
     const wantUnder = /\b(unders?|less)\b/.test(t || ""), wantOver = /\b(overs?|more)\b/.test(t || "");
     let list = topProps(D, [...new Set(games.flatMap(g => [g.away, g.home]))], stat, 40);
+    const realLines = list.real;
     if (wantUnder || wantOver) list = list.filter(x => x.side === (wantUnder ? "Under" : "Over"));
     // one leg per game at most twice, so the list isn't one game
     const perGameCount = {};
@@ -7308,10 +7326,10 @@
       return `${i + 1}. ${pickText(x)}<br><span class="muted">&nbsp;&nbsp;&nbsp;${p.team} ${p.next ? (p.next.home ? "vs " : "@ ") + p.next.opp : ""}${why ? " · " + why : ""}</span>`;
     });
     const addAll = () => {
-      buildSlipFrom(list.slice(0, 3).map(x => { const p = byId(x.id); return { player: playerById(p.playerId), stat: p.stat, line: p.line, side: x.side }; }), false);
+      buildSlipFrom(list.slice(0, 3).map(x => { const p = byId(x.id); return { player: playerById(p.playerId), stat: p.stat, line: x.line ?? p.line, side: x.side }; }), false);
       report({ intro: `Added the top 3 to your slip. 🧾 Here's the full homework:` });
     };
-    await say(`🔥 <b>My top ${stat ? stat + " " : ""}${wantUnder ? "unders" : wantOver ? "overs" : "plays"}</b> on the ${sp.toUpperCase()} slate, by my estimate:<br>${rows.join("<br>")}<br><span class="muted">Estimates from the last 10 games plus matchup and injuries. Still no locks.</span>`,
+    await say(`🔥 <b>My top ${stat ? stat + " " : ""}${wantUnder ? "unders" : wantOver ? "overs" : "plays"}</b> on the ${sp.toUpperCase()} slate, by my estimate:<br>${rows.join("<br>")}<br><span class="muted">${realLines ? "On PrizePicks' current lines." : "PrizePicks hasn't posted these lines yet, so I used the number closest to each guy's last-10 average. Re-ask once lines drop."} Estimates use the last 10 games plus matchup and injuries. Still no locks.</span>`,
       [{ label: "➕ Add the top 3 + break it down", do: addAll }, { label: "🏟️ Best games", style: "cyan", do: () => gamesAnswer(sp) }]);
   }
 
