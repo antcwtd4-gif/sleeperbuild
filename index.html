@@ -1747,6 +1747,15 @@
       box-shadow: 6px 0 14px rgba(0,0,0,.45);
     }
     .game-box.hub-tile .teams { color: var(--green); }
+    /* New stories: the tile glows and breathes instead of showing a number */
+    .game-box.hub-tile.hub-fresh { border-color: rgba(124,255,79,.75); animation: hubGlow 2.4s ease-in-out infinite; }
+    @keyframes hubGlow {
+      0%, 100% { box-shadow: 0 0 8px rgba(124,255,79,.25), inset 0 0 8px rgba(124,255,79,.06); }
+      50% { box-shadow: 0 0 22px rgba(124,255,79,.6), inset 0 0 14px rgba(124,255,79,.14); }
+    }
+    .hub-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--green); margin-left: 3px; vertical-align: 2px; box-shadow: 0 0 8px var(--green); animation: hubDot 1.2s ease-in-out infinite; }
+    @keyframes hubDot { 50% { opacity: .35; transform: scale(.75); } }
+    @media (prefers-reduced-motion: reduce) { .game-box.hub-tile.hub-fresh, .hub-dot { animation: none; box-shadow: 0 0 16px rgba(124,255,79,.45); } }
     .hub-count { background: var(--green); color: #0b0d12; border-radius: 999px; padding: 0 7px; font-size: 11px; font-weight: 900; margin-left: 4px; vertical-align: 1px; }
     #hubPanel.hub-in { animation: hubIn .25s ease-out; }
     @keyframes hubIn { from { transform: translateX(60%); opacity: .3; } }
@@ -5078,8 +5087,8 @@
     const all = [HUB_MAIN, "fantasy", "games"].flatMap(c => (DATA.hub && DATA.hub[c]) || []);
     const fresh = hubSeenAt ? all.filter(x => x.d && new Date(x.d).getTime() > hubSeenAt).length : 0;
     const open = !document.getElementById("hubPanel").classList.contains("hidden");
-    return `<button class="game-box hub-tile ${open ? "active" : ""}" data-hubtile title="The Hub: ${NBA ? "NBA" : "NFL"}, fantasy and gaming news">
-      <div class="teams">🌐 Hub${fresh ? ` <span class="hub-count">${fresh > 99 ? "99+" : fresh}</span>` : ""}</div>
+    return `<button class="game-box hub-tile ${open ? "active" : ""} ${fresh && !open ? "hub-fresh" : ""}" data-hubtile title="The Hub: ${NBA ? "NBA" : "NFL"}, fantasy and gaming news${fresh ? ` (${fresh} new)` : ""}">
+      <div class="teams">🌐 Hub${fresh && !open ? ` <span class="hub-dot"></span>` : ""}</div>
       <div class="meta">News · Fantasy · Gaming</div>
     </button>`;
   }
