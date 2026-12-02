@@ -7406,11 +7406,81 @@
     await say(`${sp !== CUR ? `${SPORT_ICON[sp]} Switch to ${sp.toUpperCase()} up top for the full matchup read. ` : ""}Want it on your slip?`, btns, 250);
   }
 
+  // ---------- "Who's most likely to score in Chiefs vs Rams?" ----------
+  const TEAM_WORDS = {
+    nfl: { ARI: "cardinals", ATL: "falcons", BAL: "ravens", BUF: "bills", CAR: "panthers", CHI: "bears", CIN: "bengals", CLE: "browns",
+      DAL: "cowboys", DEN: "broncos", DET: "lions", GB: "packers", HOU: "texans", IND: "colts", JAX: "jaguars|jags", KC: "chiefs",
+      LV: "raiders", LAC: "chargers", LA: "rams", MIA: "dolphins|fins", MIN: "vikings|vikes", NE: "patriots|pats", NO: "saints",
+      NYG: "giants", NYJ: "jets", PHI: "eagles", PIT: "steelers", SF: "49ers|niners", SEA: "seahawks|hawks", TB: "buccaneers|bucs",
+      TEN: "titans", WAS: "commanders" },
+    nba: { ATL: "hawks", BKN: "nets", BOS: "celtics", CHA: "hornets", CHI: "bulls", CLE: "cavaliers|cavs", DAL: "mavericks|mavs",
+      DEN: "nuggets", DET: "pistons", GS: "warriors|dubs", HOU: "rockets", IND: "pacers", LAC: "clippers|clips", LAL: "lakers",
+      MEM: "grizzlies|grizz", MIA: "heat", MIL: "bucks", MIN: "timberwolves|wolves", NO: "pelicans|pels", NY: "knicks", OKC: "thunder",
+      ORL: "magic", PHI: "76ers|sixers", PHX: "suns", POR: "trail blazers|blazers", SAC: "kings", SA: "spurs", TOR: "raptors",
+      UTAH: "jazz", WSH: "wizards" },
+  };
+  // Teams named in a question, by sport ("chiefs", "rams", or KC / LA typed in caps)
+  function teamsInText(t, raw) {
+    const out = { nfl: [], nba: [] };
+    for (const sp of ["nfl", "nba"]) for (const [ab, words] of Object.entries(TEAM_WORDS[sp])) {
+      if (new RegExp(`\\b(${words})\\b`).test(t) || (ab.length >= 2 && new RegExp(`(^|[^A-Za-z])${ab}([^A-Za-z]|$)`).test(raw))) out[sp].push(ab);
+    }
+    // "hawks" alone means Atlanta in the NBA, Seattle needs "seahawks"
+    if (/\bseahawks\b/.test(t)) out.nba = out.nba.filter(a => a !== "ATL");
+    else if (/\bhawks\b/.test(t)) out.nfl = out.nfl.filter(a => a !== "SEA");
+    return out;
+  }
+  const SCORE_Q = /\bwho\b.*\b(score|scores|scoring|scorer|td|tds|touchdowns?|end ?zone|pay ?dirt)\b|\b(td|touchdown|anytime) (scorers?|picks?|plays?|bets?)\b/;
+  const LEAD_Q = /\bwho\b.*\b(most|lead|leads|top|gonna|going to|will|likely|best|biggest|more)\b/;
+
+  async function gameLeaders(t, sp, teams) {
+    botAwake(true, "running the numbers…");
+    const D = await ensureSport(sp);
+    if (!D) { botAwake(false, "standing by"); return say(`I couldn't load the ${sp.toUpperCase()} data.`); }
+    const open = (D.weekGames || []).filter(g => gameStatus(g).key !== "final");
+    const g = open.find(g => teams.every(a => [g.away, g.home].includes(a))) || open.find(g => [g.away, g.home].includes(teams[0]));
+    if (!g) { botAwake(false, "standing by"); return say(`I don't see an upcoming ${teams.join(" vs ")} game on the schedule.`); }
+    const sm = (sp === "nba" ? NBA_STAT_PATTERNS : NFL_STAT_PATTERNS).find(s => s.stat && s.re.test(fixStatWords(t)));
+    const tdWords = /\b(score|scores|scoring|scorer|td|tds|touchdowns?|end ?zone|pay ?dirt)\b/.test(t);
+    const stat = sp === "nfl" ? (sm && !/TD/.test(sm.stat) ? sm.stat : "Anytime TD") : (sm ? sm.stat : "Points");
+    const td = /TD/.test(stat);
+    const rows = D.players.filter(p => [g.away, g.home].includes(p.team) && !isOut(p) && (p.games || []).length >= 3 && (sp === "nba" || ["QB", "RB", "WR", "TE"].includes(p.pos)))
+      .map(p => {
+        const id = propId(p.id, stat), pr = byId(id);
+        const v = pr ? pr.logs.slice(0, 10).filter(x => typeof x === "number") : [];
+        if (v.length < 3) return null;
+        const avg = v.reduce((a, b) => a + b, 0) / v.length;
+        if (td) { const e = estimateDetail(id, "Over", 0.5); return { p, id, pct: e.pct, hits: e.hits, n: e.n, avg }; }
+        const fl = fairLine(pr);
+        const e = estimateDetail(id, "Over", fl.line);
+        return { p, id, pct: e.pct, avg, line: fl.line, real: fl.real };
+      }).filter(Boolean)
+      .sort((a, b) => td ? b.pct - a.pct : b.avg - a.avg).slice(0, 6);
+    botAwake(false, "standing by");
+    if (!rows.length) return say(`Not enough games on these rosters to rank yet.`);
+    const head = `${SPORT_ICON[sp]} <b>${td ? "Most likely to score a TD" : `Who leads in ${stat}`}</b> · ${tName(g.away, sp)} @ ${tName(g.home, sp)} <span class="muted">${niceTime(g.day, g.time)}</span>`;
+    const list = rows.map((r, i) => td
+      ? `${i + 1}. <b>${r.p.name}</b> <span class="muted">${r.p.team} ${r.p.pos}</span> · <b>${r.pct}%</b> <span class="muted">(scored in ${r.hits} of last ${r.n})</span>`
+      : `${i + 1}. <b>${r.p.name}</b> <span class="muted">${r.p.team} ${r.p.pos}</span> · ${r.avg.toFixed(1)} a game <span class="muted">(More ${r.line}: ${r.pct}%)</span>`);
+    const o = g.odds || {};
+    const ctx = [];
+    if (o.total != null) ctx.push(`O/U ${o.total}`);
+    if (o.spread != null && o.spread !== 0) ctx.push(`${tName(o.spread > 0 ? g.home : g.away, sp)} favored by ${Math.abs(o.spread)}`);
+    const note = td && sp !== CUR ? `Based on each guy's recent TD rate. Switch to NFL up top for my full red-zone model (goal-line touches, team totals, defense).`
+      : td ? `Mixes his TD rate with red-zone usage, the team's expected points and the defense.` : `Ranked by last-10 average. % is my chance he goes over that number.`;
+    const top = rows[0];
+    await say(`${head}${ctx.length ? `<br><span class="muted">${ctx.join(" · ")}</span>` : ""}<br>${list.join("<br>")}<br><span class="muted">${note}${tdWords && !td ? "" : ""}</span>`, [
+      { label: `🎯 Break down ${shortName(top.p.name)}`, do: () => playerTake(top.p, "", { stat, side: "Over", line: td ? 0.5 : top.line, fair: !td }) },
+      { label: `➕ Add ${shortName(top.p.name)} to slip`, style: "cyan", do: () => { buildSlipFrom([{ player: top.p, stat, line: td ? 0.5 : top.line, side: "Over" }], false); say(`Added <b>${top.p.name} ${td ? "anytime TD" : `More ${top.line} ${stat}`}</b> to your slip. 🧾`, [{ label: "🧾 Show my slip", do: showSlip }]); } },
+    ]);
+  }
+
   async function helpAnswer() {
     await say(`I can answer stuff like:<br>
       🏟️ <b>"Best games tonight?"</b> high totals, close spreads, fast teams<br>
       🎯 <b>"What do you think of ${NBA ? "Jokic over 11.5 rebounds" : "Walker anytime TD"}?"</b> my full take on any prop<br>
       🔥 <b>"Best ${NBA ? "rebounds" : "rec yards"} plays tonight"</b> my top picks for a stat<br>
+      🏈 <b>"Who's most likely to score in ${NBA ? "Lakers vs Pelicans" : "Chiefs vs Rams"}?"</b> ${NBA ? "top scorers" : "TD odds"} for one game<br>
       🚑 <b>"Who's out tonight?"</b> or <b>"Lakers injuries"</b><br>
       🧾 Or type picks / send a screenshot and I'll grade the slip.`,
       [{ label: "🏟️ Best games", do: () => gamesAnswer(CUR) }, { label: "🔥 Best plays", style: "cyan", do: () => bestPlays("", CUR) }, { label: "🚑 Who's out?", style: "pink", do: () => whoIsOut("", CUR) }]);
@@ -7420,7 +7490,8 @@
   async function answerQuestion(raw) {
     if (!DATA) return false;
     if (raw.split(/\n|;/).filter(s => s.trim()).length > 1) return false;           // a list of picks
-    const clean = raw.replace(/\b(jim\s*bot|jim|j4-?b4|bro|bruh|homie)\b/gi, " ");
+    const clean = raw.replace(/\b(jim\s*bot|jim|j4-?b4|bro|bruh|homie)\b/gi, " ")
+      .replace(/\b((most|more|least|less|very|pretty|super)\s+)?(un)?likely\b/gi, m => /isaiah\s+likely/i.test(raw) ? m : " ");   // "most likely" isn't Isaiah Likely
     const t = norm(clean);
     if (!t) return false;
     const sp = wantSport(t);
@@ -7429,6 +7500,14 @@
       return true;
     }
     if (/^(help|what can you do|commands|menu)\b/.test(t)) { await helpAnswer(); return true; }
+    // "who scores / who leads" in a named game
+    const tm = teamsInText(t, clean);
+    if ((tm.nfl.length || tm.nba.length) && (SCORE_Q.test(t) || LEAD_Q.test(t))) {
+      const tdish = /\b(td|tds|touchdowns?|end ?zone)\b/.test(t);
+      const gsp = tm.nfl.length >= 2 ? "nfl" : tm.nba.length >= 2 ? "nba" : tdish && tm.nfl.length ? "nfl" : tm[CUR].length ? CUR : tm.nfl.length ? "nfl" : "nba";
+      await gameLeaders(t, gsp, tm[gsp]);
+      return true;
+    }
     if (GAMES_Q.test(t)) { await gamesAnswer(sp); return true; }
     if (OUT_Q.test(t)) { await whoIsOut(t, sp); return true; }
     let hit = findPlayer(clean, true);
