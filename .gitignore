@@ -2,3 +2,5 @@ __pycache__/
 push_url.txt
 push_state.json
 notify_sent.json
+nba.js
+nba_cache.json
