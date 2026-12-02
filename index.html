@@ -1997,7 +1997,10 @@
     }, true);
     // data still not here after 15 seconds: slow connection or a stuck saved copy
     setTimeout(() => { if (!window.__appReady) { const hasData = window.NFL_DATA || window.NBA_DATA; window.__report("slow", hasData ? "not ready after 25s" : "no data after 25s"); show(hasData ? "It's taking too long to start." : "This week's data is taking too long to download. Slow connection?"); } }, 25000);
-    if (/[?&]fresh=/.test(location.search)) history.replaceState(null, "", location.pathname);
+    if (/[?&]fresh=/.test(location.search)) {            // drop "fresh" from the address, keep "sport"
+      const sp = (/[?&]sport=(nba|nfl)/.exec(location.search) || [])[1];
+      history.replaceState(null, "", location.pathname + (sp ? "?sport=" + sp : "") + location.hash);
+    }
   })();
 </script>
 <script>
