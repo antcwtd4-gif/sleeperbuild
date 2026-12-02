@@ -1,0 +1,21 @@
+# Manual only: builds nba.js and saves it on the "nba-snapshot" branch,
+# so the NBA side can be tested offline. Doesn't touch the live site.
+name: NBA test snapshot
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  snap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python nba_data.py
+      - run: |
+          git config user.name "snapshot-bot"; git config user.email "snapshot@users.noreply.github.com"
+          git checkout --orphan nba-snapshot
+          git rm -rfq --cached . 
+          git add -f nba.js
+          git commit -qm "NBA test snapshot"
+          git push -f origin nba-snapshot
