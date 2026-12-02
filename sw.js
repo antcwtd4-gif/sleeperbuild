@@ -2,7 +2,7 @@
 // even with a bad connection. Always tries the network first, so you get
 // fresh lines and data whenever you're online; the saved copy is only a backup.
 const CACHE = "sleeperbuild-v1";
-const SHELL = ["./", "index.html", "data.js", "manifest.json", "icons/icon-192.png", "icons/icon-512.png"];
+const SHELL = ["./", "index.html", "data.js", "nba.js", "manifest.json", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {}));

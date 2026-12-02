@@ -408,7 +408,16 @@ def main():
     print("NBA 4) News")
     news = nba_news()
 
-    sched = [[dnum(g["day"]), g["away"], g["home"], g["start"].replace(":00Z", "Z")] for g in games]
+    # The Hub's gaming tab is the same for both sports: borrow it from data.js
+    hub = {"nba": news}
+    try:
+        with open(os.path.join(HERE, "data.js"), encoding="utf-8") as f:
+            txt = f.read()
+        hub["games"] = json.loads(txt[txt.index("=") + 1:].rstrip().rstrip(";")).get("hub", {}).get("games", [])
+    except Exception:
+        pass
+
+    sched = [[dnum(g["day"]), g["away"], g["home"], g["start"]] for g in games]
     data = {
         "sport": "nba",
         "season": start.year + 1,
@@ -425,7 +434,7 @@ def main():
         "teamInjuries": team_injuries,
         "teamRz": {},
         "ppLines": {}, "ppHistory": {}, "ppNote": "", "ppUpdated": "",
-        "hub": {"nba": news},
+        "hub": hub,
     }
     with open(os.path.join(HERE, "nba.js"), "w", encoding="utf-8") as f:
         f.write("window.NBA_DATA = ")

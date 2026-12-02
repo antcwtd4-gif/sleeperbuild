@@ -54,6 +54,9 @@
       z-index: 10;
     }
     .logo { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+    .sport-sw { display: flex; background: var(--panel, #161a21); border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 2px; flex-shrink: 0; }
+    .sport-sw button { background: none; border: 0; color: var(--muted, #9aa3b2); font-weight: 800; font-size: 13px; padding: 6px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+    .sport-sw button.on { background: var(--green); color: #0b0d10; box-shadow: 0 0 12px rgba(124,255,79,.45); }
     .logo-icon { width: 58px; height: 58px; margin: -8px 0; overflow: visible; }
     .logo-text { font-weight: 900; font-size: 22px; letter-spacing: -.5px; }
     .logo-text span { color: var(--green); }
@@ -1802,6 +1805,9 @@
 
       <span class="logo-text">Sleeper<span>Build</span></span>
     </div>
+    <div class="sport-sw" id="sportSwitch" role="tablist" aria-label="Sport">
+      <button data-sport="nfl">🏈 NFL</button><button data-sport="nba">🏀 NBA</button>
+    </div>
     <input id="search" class="search" placeholder="Search any player or team" autocomplete="off">
     <div id="searchDrop" class="search-drop hidden"></div>
     <button id="helpBtn" class="help-btn" title="How SleeperBuild works">?</button>
@@ -1820,7 +1826,7 @@
       <section id="hero" class="hero hidden">
         <button class="hero-x" data-herox title="Close">✕</button>
         <div id="dataBadge" class="demo-badge hero-data">NO DATA</div>
-        <div class="hero-kicker">NFL PLAYER PROPS · MORE SPORTS COMING SOON</div>
+        <div class="hero-kicker">NFL + NBA PLAYER PROPS</div>
         <h1>Build it here. Bet it there.<br><span>Watch it cash.</span> 💰</h1>
         <p>Stop tailing blind. Check who's actually been hitting, the matchups, the injuries, even the weather. See your slip's real chance of cashing, then lock it in on PrizePicks, Underdog or whatever app you rock with. Then come back here and sweat it live with us.</p>
         <div class="hero-feats hero-steps">
@@ -1986,15 +1992,22 @@
       if (e.message) window.__report("error", e.message, (e.error && e.error.stack) || `${e.filename}:${e.lineno}:${e.colno}`);
       else if (e.target && e.target.src) window.__report("load", "couldn't load " + e.target.src);
       if (window.__appReady) return;
-      if (e.target && e.target.tagName === "SCRIPT" && /data\.js/.test(e.target.src || "")) return show("Couldn't download this week's data. Check your connection and try again.");
+      if (e.target && e.target.tagName === "SCRIPT" && /(data|nba)\.js/.test(e.target.src || "")) return show("Couldn't download this week's data. Check your connection and try again.");
       if (e.message) show("Something broke while starting up (" + String(e.message).slice(0, 120) + ").");
     }, true);
     // data still not here after 15 seconds: slow connection or a stuck saved copy
-    setTimeout(() => { if (!window.__appReady) { window.__report("slow", window.NFL_DATA ? "not ready after 25s" : "no data after 25s"); show(window.NFL_DATA ? "It's taking too long to start." : "This week's data is taking too long to download. Slow connection?"); } }, 25000);
+    setTimeout(() => { if (!window.__appReady) { const hasData = window.NFL_DATA || window.NBA_DATA; window.__report("slow", hasData ? "not ready after 25s" : "no data after 25s"); show(hasData ? "It's taking too long to start." : "This week's data is taking too long to download. Slow connection?"); } }, 25000);
     if (/[?&]fresh=/.test(location.search)) history.replaceState(null, "", location.pathname);
   })();
 </script>
-<script src="data.js"></script>
+<script>
+  // Which sport: ?sport=nba in the link, else the last one you picked (NFL by default)
+  window.SPORT = (/[?&]sport=(nba|nfl)/.exec(location.search) || [])[1]
+    || (() => { try { return JSON.parse(localStorage.getItem("sport")) || "nfl"; } catch { return "nfl"; } })();
+  if (window.SPORT !== "nba") window.SPORT = "nfl";
+  try { localStorage.setItem("sport", JSON.stringify(window.SPORT)); } catch {}
+  document.write('<script src="' + (window.SPORT === "nba" ? "nba.js" : "data.js") + '"><\/script>');
+</script>
 
 <script>
   // =========================================================
@@ -2003,26 +2016,51 @@
   // Things you change (lines, stat choices, added players) are saved
   // in the browser (localStorage) so they survive a refresh.
   // =========================================================
-  let DATA = window.NFL_DATA || null;
-  const STATS = ["Rec Yds", "Receptions", "Rush Yds", "Rush + Rec Yds", "Pass Yds", "Pass TDs", "Anytime TD", "Rush + Rec TDs", "Sacks"];
-  const DEFAULT_STAT = { QB: "Pass Yds", RB: "Rush Yds", WR: "Rec Yds", TE: "Rec Yds" };
-  const isDef = pos => !["QB", "RB", "WR", "TE"].includes(pos);      // pass rushers (DE, DT, LB...)
-  const statsFor = pos => isDef(pos) ? ["Sacks"] : STATS.filter(s => s !== "Sacks");
+  const NBA = window.SPORT === "nba";
+  let DATA = (NBA ? window.NBA_DATA : window.NFL_DATA) || null;
+  const STATS = NBA
+    ? ["Points", "Rebounds", "Assists", "3-PT Made", "Pts+Rebs+Asts", "Pts+Rebs", "Pts+Asts", "Rebs+Asts", "Blks+Stls", "Steals", "Blocked Shots", "Turnovers"]
+    : ["Rec Yds", "Receptions", "Rush Yds", "Rush + Rec Yds", "Pass Yds", "Pass TDs", "Anytime TD", "Rush + Rec TDs", "Sacks"];
+  const DEFAULT_STAT = NBA ? { G: "Points", F: "Points", C: "Pts+Rebs" } : { QB: "Pass Yds", RB: "Rush Yds", WR: "Rec Yds", TE: "Rec Yds" };
+  const isDef = pos => NBA ? false : !["QB", "RB", "WR", "TE"].includes(pos);      // pass rushers (DE, DT, LB...)
+  const statsFor = pos => NBA ? STATS : isDef(pos) ? ["Sacks"] : STATS.filter(s => s !== "Sacks");
   // The stat buttons above the board, and which players each one shows
-  const BOARD_PILLS = ["All", "Pass Yds", "Pass TDs", "Rush Yds", "Rec Yds", "Receptions", "Anytime TD", "Sacks"];
+  const BOARD_PILLS = NBA ? ["All", "Points", "Rebounds", "Assists", "3-PT Made", "Pts+Rebs+Asts"]
+    : ["All", "Pass Yds", "Pass TDs", "Rush Yds", "Rec Yds", "Receptions", "Anytime TD", "Sacks"];
   const PILL_FITS = {
     "Pass Yds": ["QB"], "Pass TDs": ["QB"], "Rush Yds": ["RB", "QB"],
     "Rec Yds": ["WR", "TE", "RB"], "Receptions": ["WR", "TE", "RB"], "Anytime TD": ["RB", "WR", "TE", "QB"],
   };
-  const fitsPill = (pos, stat) => stat === "Sacks" ? isDef(pos) : (PILL_FITS[stat] || []).includes(pos);
+  document.querySelectorAll("#sportSwitch [data-sport]").forEach(b => {
+    b.classList.toggle("on", b.dataset.sport === (NBA ? "nba" : "nfl"));
+    b.addEventListener("click", () => {
+      if (b.classList.contains("on")) return;
+      try { localStorage.setItem("sport", JSON.stringify(b.dataset.sport)); } catch {}
+      location.href = location.pathname + "?sport=" + b.dataset.sport;
+    });
+  });
+  const fitsPill = (pos, stat) => NBA ? true : stat === "Sacks" ? isDef(pos) : (PILL_FITS[stat] || []).includes(pos);
+  // NFL games are grouped by week; NBA games by day (day 1 = Oct 1). Label either one.
+  const NBA_DAY0 = NBA && DATA && DATA.dayOne ? new Date(DATA.dayOne + "T12:00:00") : null;
+  const dayDate = w => new Date(NBA_DAY0.getTime() + (Number(w) - 1) * 864e5);
+  const NTEAMS = NBA ? 30 : 32;
+  const INACTIVES = NBA ? "Starting lineups and late scratches come out about 30 minutes before tip-off" : "Official inactives come out about 90 minutes before kickoff";
+  // What counts as a high / low scoring game (game total) and team total
+  const HIGH_TOTAL = NBA ? 234 : 48, LOW_TOTAL = NBA ? 218 : 40;
+  const HIGH_TEAM = NBA ? 119 : 26, LOW_TEAM = NBA ? 108 : 18;
+  const BIG_SPREAD = NBA ? 9.5 : 6.5;
+  const wkLabel = w => NBA ? dayDate(w).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "Wk " + w;
   const PAYOUTS = [3, 5, 6, 10, 20, 37.5];
 
+  // NBA keeps its own slips, lines and picks (NFL keeps the original names)
+  const PER_SPORT = new Set(["custom", "lines", "statChoice", "lineHistory", "boardStat", "slip", "tracked", "legWeekFix", "alerted", "miniOpen"]);
+  const skey = key => NBA && PER_SPORT.has(key) ? "nba_" + key : key;
   function load(key, fallback) {
-    try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
+    try { return JSON.parse(localStorage.getItem(skey(key))) ?? fallback; }
     catch { return fallback; }
   }
   function save(key, value) {
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+    try { localStorage.setItem(skey(key), JSON.stringify(value)); } catch {}
     if (key === "tracked" && typeof syncAlertsSoon === "function") try { syncAlertsSoon(); } catch {}
   }
 
@@ -2101,7 +2139,9 @@
   // he's practicing / on track to play.
   const RETURN_RE = /practic\w*\s+fully|full(y)?\s+practic|full participant|did everything|full workout|on track to play|expected to play|will play|set to return|returning|returned to practice|back at practice|activated|cleared|limited participant/i;
   const NOT_BACK_RE = /won't|will not|ruled out|not expected|doubtful|no timetable|setback/i;
-  const missedRecent = pl => (pl && pl.games.length) ? Math.max(0, teamLastWeek(pl.team) - pl.games[0].week) : 0;
+  // NBA counts days, not weeks: count his team's games he wasn't in instead
+  const nbaMissed = pl => ((DATA.teams[pl.team] || {}).days || []).filter(d => d > pl.games[0].week).length;
+  const missedRecent = pl => (pl && pl.games.length) ? (NBA ? nbaMissed(pl) : Math.max(0, teamLastWeek(pl.team) - pl.games[0].week)) : 0;
   function returnNote(pl) {
     const n = pl.note;
     if (n && RETURN_RE.test(n.t) && !NOT_BACK_RE.test(n.t)) return n.t.replace(/[.\s]+$/, "");
@@ -2117,11 +2157,11 @@
   }
   function weeksAway(pl) {
     if (!pl || !pl.games.length) return 0;
-    const gap = teamLastWeek(pl.team) - pl.games[0].week;
+    const gap = NBA ? nbaMissed(pl) : teamLastWeek(pl.team) - pl.games[0].week;
     return gap >= 2 && !returning(pl) ? gap : 0;
   }
   const unavailable = pl => !pl || isOut(pl) || weeksAway(pl) > 0;
-  const awayText = pl => isOut(pl) ? injuryOf(pl) : `hasn't played since week ${pl.games[0].week}`;
+  const awayText = pl => isOut(pl) ? injuryOf(pl) : `hasn't played since ${NBA ? wkLabel(pl.games[0].week) : "week " + pl.games[0].week}`;
 
   // "Injured Reserve" -> "IR" (counts as out), everything else keeps its first word
   const shortStatus = st => /^injured reserve|^ir\b/i.test(st) ? "IR" : /^out/i.test(st) ? "Out" : st.split(" ")[0];
@@ -2161,11 +2201,11 @@
       pp: ppLine(id),                               // PrizePicks' current line, if we have it
       logs,
       opps: p.games.map(g => g.opp),
-      weeks: p.games.map(g => "Wk " + g.week),
+      weeks: p.games.map(g => wkLabel(g.week)),
       next,
       defRank: ranks ? ranks[stat] : null,
       lastVs: lastVs ? lastVs[stat] : null,
-      game: next ? [p.team, next.opp].sort().join(" vs ") + " (Wk " + next.week + ")" : p.team,
+      game: next ? [p.team, next.opp].sort().join(" vs ") + " (" + wkLabel(next.week) + ")" : p.team,
       weather: weatherFor(p.team),
     };
   }
@@ -2231,6 +2271,16 @@
     SF: ["#AA0000", "#B3995D"], SEA: ["#002244", "#69BE28"], TB: ["#D50A0A", "#34302B"],
     TEN: ["#0C2340", "#4B92DB"], WAS: ["#5A1414", "#FFB612"],
   };
+  if (NBA) Object.assign(TEAM_COLORS, {
+    ATL: ["#C8102E", "#FDB927"], BKN: ["#000000", "#FFFFFF"], BOS: ["#007A33", "#BA9653"], CHA: ["#1D1160", "#00788C"],
+    CHI: ["#CE1141", "#000000"], CLE: ["#860038", "#FDBB30"], DAL: ["#00538C", "#B8C4CA"], DEN: ["#0E2240", "#FEC524"],
+    DET: ["#C8102E", "#1D42BA"], GS: ["#1D428A", "#FFC72C"], HOU: ["#CE1141", "#C4CED4"], IND: ["#002D62", "#FDBB30"],
+    LAC: ["#C8102E", "#1D428A"], LAL: ["#552583", "#FDB927"], MEM: ["#5D76A9", "#12173F"], MIA: ["#98002E", "#F9A01B"],
+    MIL: ["#00471B", "#EEE1C6"], MIN: ["#0C2340", "#78BE20"], NO: ["#0C2340", "#C8102E"], NY: ["#006BB6", "#F58426"],
+    OKC: ["#007AC1", "#EF3B24"], ORL: ["#0077C0", "#C4CED4"], PHI: ["#006BB6", "#ED174C"], PHX: ["#1D1160", "#E56020"],
+    POR: ["#E03A3E", "#000000"], SAC: ["#5A2D81", "#63727A"], SA: ["#000000", "#C4CED4"], TOR: ["#CE1141", "#000000"],
+    UTAH: ["#3E1175", "#F9A01B"], WSH: ["#002B5C", "#E31837"],
+  });
   // Jersey number when we know it (like a real jersey), otherwise initials
   let jerseyIndex = null;
   function jerseyOf(p) {
@@ -2242,8 +2292,9 @@
     return jerseyIndex[p.name + "|" + p.team] || null;
   }
   // Team logos from ESPN (small versions); ESPN spells two teams differently
-  const ESPN_ABBR = { LA: "lar", WAS: "wsh" };
-  const teamLogo = (t, size = 64) => t ? `https://a.espncdn.com/combiner/i?img=/i/teamlogos/nfl/500/${(ESPN_ABBR[t] || t).toLowerCase()}.png&w=${size}&h=${size}` : "";
+  const ESPN_ABBR = NBA ? {} : { LA: "lar", WAS: "wsh" };
+  const LEAGUE = NBA ? "nba" : "nfl";
+  const teamLogo = (t, size = 64) => t ? `https://a.espncdn.com/combiner/i?img=/i/teamlogos/${LEAGUE}/500/${(ESPN_ABBR[t] || t).toLowerCase()}.png&w=${size}&h=${size}` : "";
   const logoImg = (t, cls = "t-logo") => t ? `<img class="${cls}" src="${teamLogo(t)}" alt="" loading="lazy" onerror="this.remove()">` : "";
 
   // The player badge: jersey number in his team's colors, team logo in the corner,
@@ -2264,6 +2315,7 @@
 
   // Weather for a player's game this week (made by update_data.py)
   function weatherFor(team) {
+    if (NBA) return null;
     const g = (DATA.weekGames || []).find(g => g.home === team || g.away === team);
     return g && g.weather ? g.weather : null;
   }
@@ -2285,6 +2337,12 @@
     NYJ: "Jets", PHI: "Eagles", PIT: "Steelers", SF: "49ers", SEA: "Seahawks", TB: "Buccaneers",
     TEN: "Titans", WAS: "Commanders",
   };
+  if (NBA) { Object.keys(TEAM_NAMES).forEach(k => delete TEAM_NAMES[k]); Object.assign(TEAM_NAMES, {
+    ATL: "Hawks", BKN: "Nets", BOS: "Celtics", CHA: "Hornets", CHI: "Bulls", CLE: "Cavaliers", DAL: "Mavericks",
+    DEN: "Nuggets", DET: "Pistons", GS: "Warriors", HOU: "Rockets", IND: "Pacers", LAC: "Clippers", LAL: "Lakers",
+    MEM: "Grizzlies", MIA: "Heat", MIL: "Bucks", MIN: "Timberwolves", NO: "Pelicans", NY: "Knicks", OKC: "Thunder",
+    ORL: "Magic", PHI: "76ers", PHX: "Suns", POR: "Trail Blazers", SAC: "Kings", SA: "Spurs", TOR: "Raptors",
+    UTAH: "Jazz", WSH: "Wizards" }); }
   const teamName = t => TEAM_NAMES[t] || t;
 
   // American odds: -140 means bet 140 to win 100, +120 means bet 100 to win 120
@@ -2555,6 +2613,7 @@
   const moveOpen = new Set();        // which line-dip alerts are open
 
   function lineHistoryHtml(p) {
+    if (NBA) return "";              // football-only (for now)
     const hist = pastLines(p.id);
     const thisWeek = p.next ? Number(p.next.week) : null;
     const weeks = Object.keys(hist).map(Number).filter(w => w !== thisWeek).sort((a, b) => b - a);
@@ -2609,7 +2668,7 @@
     }
     const ppCount = Object.keys(DATA.ppLines || {}).length;
     const upd = DATA.updatedISO ? new Date(DATA.updatedISO).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : DATA.updated;
-    badge.textContent = `NFL ${DATA.season} · updated ${upd}${ppCount ? ` · 🟣 ${ppCount} PrizePicks lines` : ""}`;
+    badge.textContent = `${NBA ? "NBA" : "NFL"} ${DATA.season} · updated ${upd}${ppCount ? ` · 🟣 ${ppCount} PrizePicks lines` : ""}`;
     badge.title = DATA.ppNote ? "PrizePicks: " + DATA.ppNote + (DATA.ppUpdated ? " (pulled " + DATA.ppUpdated + ")" : "") : "";
     badge.classList.add("data-badge");
   }
@@ -2758,7 +2817,8 @@
   // =========================================================
   // One button per stat. Tapping one switches every player who has that
   // stat to it, best first. "All" goes back to each player's main stat.
-  const PILL_ICONS = { "Anytime TD": "🏈 ", "Sacks": "💥 ", "Pass TDs": "🎯 " };
+  const PILL_ICONS_NBA = { "Points": "🏀 ", "3-PT Made": "🎯 ", "Pts+Rebs+Asts": "💥 " };
+  const PILL_ICONS = NBA ? PILL_ICONS_NBA : { "Anytime TD": "🏈 ", "Sacks": "💥 ", "Pass TDs": "🎯 " };
   function renderPills() {
     if (!BOARD_PILLS.includes(activeStat)) activeStat = "All";
     document.getElementById("pills").innerHTML = BOARD_PILLS.map(s =>
@@ -3305,7 +3365,7 @@
       <div class="gp-head">
         <div>
           <h2>${teamName(g.away)} @ ${teamName(g.home)}</h2>
-          <div class="muted small">${status.key === "live" ? '<span class="live">🔴 LIVE</span>' : niceTime(g.day, g.time)} · Week ${g.week}</div>
+          <div class="muted small">${status.key === "live" ? '<span class="live">🔴 LIVE</span>' : niceTime(g.day, g.time)} · ${NBA ? wkLabel(g.week) : "Week " + g.week}</div>
           ${preGame ? `<div class="gp-quick">${quickFacts}</div>` : ""}
         </div>
         <button class="close-btn" data-close-game title="Close">✕</button>
@@ -3342,7 +3402,7 @@
       </div>
       </div>`)}
       ${preGame ? "" : gpSection(g, "board", gameBoardHtml(g))}
-      <div class="muted small" style="margin-top:10px">Official inactives come out about 90 minutes before kickoff. Check them before you lock a slip.</div>
+      <div class="muted small" style="margin-top:10px">${INACTIVES}. Check them before you lock a slip.</div>
     `;
     renderGamecast();
     renderMiniSlips();
@@ -3396,8 +3456,8 @@
   // Scores every 30 seconds. Plays + live player stats every 20 seconds
   // for the game you have open and any game on your slip.
   // =========================================================
-  const ESPN = "https://site.api.espn.com/apis/site/v2/sports/football/nfl";
-  const ESPN_TEAM_FIX = { WSH: "WAS", LAR: "LA" };   // ESPN and nflverse spell a few teams differently
+  const ESPN = NBA ? "https://site.api.espn.com/apis/site/v2/sports/basketball/nba" : "https://site.api.espn.com/apis/site/v2/sports/football/nfl";
+  const ESPN_TEAM_FIX = NBA ? {} : { WSH: "WAS", LAR: "LA" };   // ESPN and nflverse spell a few teams differently
   const fixTeam = a => ESPN_TEAM_FIX[a] || a;
   // =========================================================
   // NEWS: ESPN's free feed (Schefter and ESPN's reporters).
@@ -3737,6 +3797,7 @@
       }
       return 0;
     };
+    if (NBA) return nbaLiveStat(sum, name, stat);
     let v;
     switch (stat) {
       case "Rec Yds": v = val("receiving", "YDS"); break;
@@ -3749,6 +3810,23 @@
       default: v = val("rushing", "TD") + val("receiving", "TD");   // Anytime TD, Rush + Rec TDs
     }
     return found ? v : 0;
+  }
+
+  // NBA box score: one group per team with MIN, PTS, FG, 3PT, FT, REB, AST, TO, STL, BLK...
+  function nbaLiveStat(sum, name, stat) {
+    for (const team of sum.boxscore.players || []) {
+      for (const grp of team.statistics || []) {
+        const a = (grp.athletes || []).find(x => normName(x.athlete && x.athlete.displayName) === normName(name));
+        if (!a) continue;
+        if (!a.stats || !a.stats.length) return 0;
+        const at = lab => { const i = (grp.labels || []).indexOf(lab); return i < 0 ? 0 : Number(String(a.stats[i]).split("-")[0]) || 0; };
+        const P = at("PTS"), R = at("REB"), A = at("AST"), S = at("STL"), B = at("BLK");
+        return { "Points": P, "Rebounds": R, "Assists": A, "3-PT Made": at("3PT"), "Pts+Rebs+Asts": P + R + A,
+          "Pts+Rebs": P + R, "Pts+Asts": P + A, "Rebs+Asts": R + A, "Blks+Stls": B + S, "Steals": S,
+          "Blocked Shots": B, "Turnovers": at("TO") }[stat] ?? 0;
+      }
+    }
+    return 0;
   }
 
   // Fills the live bars on each slip leg
@@ -3817,6 +3895,7 @@
 
   function recentPlays(eventId, howMany = 10) {
     const sum = liveSummary[eventId];
+    if (NBA) return ((sum && sum.plays) || []).slice(-howMany).reverse();
     if (!sum || !sum.drives) return [];
     const drives = [...(sum.drives.previous || [])];
     if (sum.drives.current && !drives.some(d => d.id === sum.drives.current.id)) drives.push(sum.drives.current);
@@ -3826,7 +3905,12 @@
 
   // ---------- Game leaders (like ESPN's box) ----------
   // Top passer, rusher, receiver, sacks and tackles for each team, from the live box score
-  const LEADER_CATS = [
+  const LEADER_CATS = NBA ? [
+    { label: "Points", stat: "PTS", sub: a => `${a.get("FG")} FG · ${a.get("MIN")} MIN` },
+    { label: "Rebounds", stat: "REB", sub: a => `${a.get("OREB")} OFF` },
+    { label: "Assists", stat: "AST", sub: a => `${a.get("TO")} TO` },
+    { label: "3-Pointers", stat: "3PT", sub: a => `${a.get("3PT")} 3PT` },
+  ] : [
     { label: "Passing Yards", group: "passing", stat: "YDS", sub: a => `${a.get("C/ATT")}${a.get("TD") !== "0" ? ` · ${a.get("TD")} TD` : ""}` },
     { label: "Rushing Yards", group: "rushing", stat: "YDS", sub: a => `${a.get("CAR")} CAR${a.get("TD") !== "0" ? ` · ${a.get("TD")} TD` : ""}` },
     { label: "Receiving Yards", group: "receiving", stat: "YDS", sub: a => `${a.get("REC")} REC${a.get("TD") !== "0" ? ` · ${a.get("TD")} TD` : ""}` },
@@ -3842,13 +3926,13 @@
     return LEADER_CATS.map(cat => {
       const side = abbr => {
         const t = forTeam(abbr);
-        const grp = t && (t.statistics || []).find(x => x.name === cat.group);
+        const grp = t && (t.statistics || []).find(x => !cat.group || x.name === cat.group);
         if (!grp) return null;
         const i = (grp.labels || []).indexOf(cat.stat);
         if (i < 0) return null;
         let best = null;
         (grp.athletes || []).forEach(a => {
-          const v = Number(String(a.stats[i]).split("/")[0]) || 0;
+          const v = Number(String(a.stats[i]).split(/[\/-]/)[0]) || 0;
           if (!best || v > best.v) best = { a, v };
         });
         if (!best || best.v <= 0) return null;
@@ -3902,7 +3986,7 @@
       return;
     }
     if (L.state === "pre") {
-      box.innerHTML = `<div class="gp-box gc"><h4>Live gamecast</h4><div class="muted small">⏱️ Starts at kickoff, ${niceTime(g.day, g.time)}.</div></div>`;
+      box.innerHTML = `<div class="gp-box gc"><h4>Live gamecast</h4><div class="muted small">⏱️ Starts at ${NBA ? "tip-off" : "kickoff"}, ${niceTime(g.day, g.time)}.</div></div>`;
       return;
     }
 
@@ -3920,7 +4004,7 @@
         </div>
         <div class="gc-wrap">
           <div class="gc-main">
-            ${L.state === "in" ? fieldSVG(g, L) : ""}
+            ${L.state === "in" && !NBA ? fieldSVG(g, L) : ""}
             ${s.lastPlay && s.lastPlay.text ? `<div class="last-play"><b>Last play:</b> ${s.lastPlay.text}</div>` : ""}
             ${(() => { const inj = gameInjuries(L.eventId); return inj.length ? `<div class="gc-inj"><b>🚑 Injuries this game</b>${inj.map(h =>
               `<div><b>${h.name}</b> <span class="muted">${h.team} ${h.pos} · ${h.when}</span><div class="small muted">${h.text}</div></div>`).join("")}</div>` : ""; })()}
@@ -3973,7 +4057,8 @@
     if (L.state === "post") return 0;
     if (/half/i.test(L.detail)) return 0.5;
     if (L.period > 4) return 0.04;                     // overtime
-    return Math.max(0, Math.min(1, ((4 - L.period) * 900 + L.clock) / 3600));
+    const q = NBA ? 720 : 900;
+    return Math.max(0, Math.min(1, ((4 - L.period) * q + L.clock) / (4 * q)));
   }
 
   // Normal curve: chance a value lands above z
@@ -4060,8 +4145,8 @@
     if (leg.result) {                                           // already settled
       return { ...out, state: leg.result.state, cur: leg.result.cur, chance: ["hit", "void"].includes(leg.result.state) ? 100 : 0, settled: true };
     }
-    let g = gameForTeam(leg.team);
-    if (g && leg.week && Number(g.week) !== leg.week) g = null;  // that's a different week's game
+    // the game this leg is for (NBA: a team can be on the slate two nights in a row)
+    let g = (DATA && DATA.weekGames || []).find(x => (x.home === leg.team || x.away === leg.team) && (!leg.week || Number(x.week) === leg.week)) || null;
     const L = liveFor(g);
     out.g = g; out.L = L;
     if (!g) {
@@ -4701,15 +4786,21 @@
   // straight from the phone so the newest stories show up between updates.
   // Tapping a story opens it on the original site.
   // =========================================================
-  const HUB_TABS = [["top", "🔥 Top"], ["nfl", "🏈 NFL"], ["fantasy", "📊 Fantasy"], ["games", "🎮 Gaming"]];
-  const HUB_LIVE = [
+  const HUB_MAIN = NBA ? "nba" : "nfl";        // the sport's own news tab
+  const HUB_TABS = [["top", "🔥 Top"], [HUB_MAIN, NBA ? "🏀 NBA" : "🏈 NFL"], ["fantasy", "📊 Fantasy"], ["games", "🎮 Gaming"]];
+  const HUB_LIVE = NBA ? [
+    ["nba", "ESPN", "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/news?limit=40", "json"],
+    ["nba", "CBS Sports", "https://www.cbssports.com/rss/headlines/nba/"],
+    ["fantasy", "ESPN Fantasy", "https://www.espn.com/espn/rss/fantasy/news"],
+    ["fantasy", "RotoWire", "https://www.rotowire.com/rss/news.php?sport=NBA"],
+  ] : [
     ["nfl", "ESPN", "https://site.api.espn.com/apis/site/v2/sports/football/nfl/news?limit=40", "json"],
     ["nfl", "CBS Sports", "https://www.cbssports.com/rss/headlines/nfl/"],
     ["fantasy", "ESPN Fantasy", "https://www.espn.com/espn/rss/fantasy/news"],
     ["fantasy", "RotoWire", "https://www.rotowire.com/rss/news.php?sport=NFL"],
   ];
   let hubTab = load("hubTab", "top");
-  let hubLive = { nfl: [], fantasy: [], games: [] }, hubLiveAt = 0;
+  let hubLive = { [HUB_MAIN]: [], fantasy: [], games: [] }, hubLiveAt = 0;
   const hubKey = t => String(t).toLowerCase().replace(/\W+/g, "").slice(0, 60);
   const hubPlain = (h, n = 160) => { const d = document.createElement("div"); d.innerHTML = h || ""; const t = (d.textContent || "").replace(/\s+/g, " ").trim(); return t.length <= n ? t : t.slice(0, n).replace(/\s\S*$/, "") + "…"; };
   function hubParse(xml, source) {
@@ -4773,7 +4864,7 @@
   function hubList() {
     if (hubTab !== "top") return hubItems(hubTab).slice(0, 40);
     // Top: newest first, but a mix of all three
-    const lists = ["nfl", "fantasy", "games"].map(c => hubItems(c).slice(0, 12));
+    const lists = [HUB_MAIN, "fantasy", "games"].map(c => hubItems(c).slice(0, 12));
     return lists.flat().sort((a, b) => (b.d || "").localeCompare(a.d || "")).slice(0, 36);
   }
   // No photo? Use the logo of the team (or the player's team) the story is about
@@ -4788,13 +4879,13 @@
     let team = Object.keys(TEAM_BY_NAME).find(n => new RegExp("\\b" + n + "\\b").test(text));
     team = team ? TEAM_BY_NAME[team] : null;
     if (!team) { const who = Object.keys(hubNames).find(n => text.includes(n)); team = who ? hubNames[who] : null; }
-    return team ? `https://a.espncdn.com/i/teamlogos/nfl/500/${(ESPN_LOGO[team] || team).toLowerCase()}.png` : null;
+    return team ? `https://a.espncdn.com/i/teamlogos/${LEAGUE}/500/${((NBA ? {} : ESPN_LOGO)[team] || team).toLowerCase()}.png` : null;
   }
   let hubSeenAt = load("hubSeen", 0);
   function renderNewsHub() {
     const box = document.getElementById("hubPanel");
     const list = hubList();
-    const catChip = { nfl: "🏈 NFL", fantasy: "📊 Fantasy", games: "🎮 Gaming" };
+    const catChip = { nfl: "🏈 NFL", nba: "🏀 NBA", fantasy: "📊 Fantasy", games: "🎮 Gaming" };
     const item = x => `
       <a class="hub-item" href="${esc(x.u)}" target="_blank" rel="noopener" draggable="false">
         ${(() => {
@@ -4813,7 +4904,7 @@
       <button class="back-btn" data-back title="Back" aria-label="Back">‹</button>
       <div class="hub-head">
         <h2>🌐 The Hub</h2>
-        <div class="muted small">NFL, fantasy and gaming news, all in one spot. Tap a story to read it. Swipe right to close.</div>
+        <div class="muted small">${NBA ? "NBA" : "NFL"}, fantasy and gaming news, all in one spot. Tap a story to read it. Swipe right to close.</div>
       </div>
       <div class="hub-tabs">${HUB_TABS.map(([k, label]) => `<button class="hub-tab ${k === hubTab ? "on" : ""}" data-hubtab="${k}">${label}</button>`).join("")}</div>
       <div class="hub-list">${list.length ? list.map(item).join("") : `<div class="muted small" style="padding:16px 4px">No stories yet. They fill in with the next data update.</div>`}</div>`;
@@ -4877,10 +4968,10 @@
 
   // The Hub tile that leads the games row: how many new stories since your last visit
   function hubTileHtml() {
-    const all = ["nfl", "fantasy", "games"].flatMap(c => (DATA.hub && DATA.hub[c]) || []);
+    const all = [HUB_MAIN, "fantasy", "games"].flatMap(c => (DATA.hub && DATA.hub[c]) || []);
     const fresh = hubSeenAt ? all.filter(x => x.d && new Date(x.d).getTime() > hubSeenAt).length : 0;
     const open = !document.getElementById("hubPanel").classList.contains("hidden");
-    return `<button class="game-box hub-tile ${open ? "active" : ""}" data-hubtile title="The Hub: NFL, fantasy and gaming news">
+    return `<button class="game-box hub-tile ${open ? "active" : ""}" data-hubtile title="The Hub: ${NBA ? "NBA" : "NFL"}, fantasy and gaming news">
       <div class="teams">🌐 Hub${fresh ? ` <span class="hub-count">${fresh > 99 ? "99+" : fresh}</span>` : ""}</div>
       <div class="meta">News · Fantasy · Gaming</div>
     </button>`;
@@ -4912,7 +5003,8 @@
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.getSubscription();
       if (!sub) { alertsOn = false; save("alertsOn", false); renderMySlips(); return; }
-      const slips = tracked.slice(0, 40).map(t => ({ id: t.id, name: t.name, payout: t.payout, entry: t.entry,
+      const nflTracked = NBA ? (() => { try { return JSON.parse(localStorage.getItem("tracked")) || []; } catch { return []; } })() : tracked;
+      const slips = nflTracked.slice(0, 40).map(t => ({ id: t.id, name: t.name, payout: t.payout, entry: t.entry,
         legs: t.legs.map(l => ({ id: l.id, name: l.name, team: l.team, stat: l.stat, line: l.line, side: l.side, week: l.week ?? null })) }));
       const r = await fetch(PUSH_URL + "/sync", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: deviceId, sub: sub.toJSON(), prefs: alertPrefs, slips, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
@@ -5298,8 +5390,8 @@
           }
 
           // Season context (no weight, just support)
-          if (why.length && p.defRank && p.defRank >= 24 && mult > 1) why.push(`🛡️ The ${teamName(opp(team))} are #${p.defRank} of 32 vs ${pl.pos}s for ${stat} this season (soft).`);
-          if (why.length && p.defRank && p.defRank <= 8 && mult < 1) why.push(`🛡️ The ${teamName(opp(team))} are #${p.defRank} of 32 vs ${pl.pos}s for ${stat} this season (tough).`);
+          if (why.length && p.defRank && p.defRank >= 24 && mult > 1) why.push(`🛡️ The ${teamName(opp(team))} are #${p.defRank} of ${NTEAMS} vs ${pl.pos}s for ${stat} this season (soft).`);
+          if (why.length && p.defRank && p.defRank <= 8 && mult < 1) why.push(`🛡️ The ${teamName(opp(team))} are #${p.defRank} of ${NTEAMS} vs ${pl.pos}s for ${stat} this season (tough).`);
 
           const pace = cur / el;
           if (cur > 0 && pace >= avg * 1.35) trending.push({ hot: true, text: `🔥 <b>${pl.name}</b> ${cur} ${stat}${when}, on pace for ${Math.round(pace)} (avg ${avg.toFixed(0)})` });
@@ -5366,7 +5458,7 @@
   function slipLink(legs, opts) {
     const code = toB64(JSON.stringify({ n: opts.name || "", p: opts.payout, e: opts.entry,
       l: legs.map(l => [l.id, l.line, l.side === "Over" ? 1 : 0]) }));
-    return location.href.split("#")[0] + "#s=" + code;
+    return location.origin + location.pathname + "?sport=" + (NBA ? "nba" : "nfl") + "#s=" + code;
   }
 
   // ---------- Share card: a picture of the slip, like the apps make ----------
@@ -5617,6 +5709,12 @@
   function readSharedSlip() {
     const m = location.hash.match(/^#s=([\w-]+)/);
     if (!m || !DATA) return;
+    // a slip from the other sport: reopen in that sport, keeping the link
+    try {
+      const ids = (JSON.parse(fromB64(m[1])).l || []).map(x => String(x[0]));
+      const nbaSlip = ids.length && ids.every(id => id.startsWith("nba"));
+      if (nbaSlip !== NBA && ids.length) { location.replace(location.pathname + "?sport=" + (nbaSlip ? "nba" : "nfl") + location.hash); return; }
+    } catch {}
     history.replaceState(null, "", location.href.split("#")[0]);
     let d;
     try { d = JSON.parse(fromB64(m[1])); } catch { return toast("That slip link looks broken.", "miss"); }
@@ -5680,7 +5778,7 @@
     finally { clearTimeout(timer); }
   };
   async function fillMissingWeather() {
-    if (!DATA) return;
+    if (!DATA || NBA) return;
     let filled = false;
     for (const g of DATA.weekGames || []) {
       if (g.weather || g.homeScore != null || g.neutral) continue;
@@ -5759,11 +5857,12 @@
   // =========================================================
   function reloadData() {
     const tag = document.createElement("script");
-    tag.src = "data.js?t=" + Date.now();
+    tag.src = (NBA ? "nba.js" : "data.js") + "?t=" + Date.now();
     tag.onload = () => {
       tag.remove();
-      if (window.NFL_DATA && (!DATA || window.NFL_DATA.updated !== DATA.updated)) {
-        DATA = window.NFL_DATA;
+      const fresh = NBA ? window.NBA_DATA : window.NFL_DATA;
+      if (fresh && (!DATA || fresh.updated !== DATA.updated)) {
+        DATA = fresh;
         jerseyIndex = null;
         fixTrackedWeeks();
         setupForm();
@@ -5834,8 +5933,8 @@
     if (p.defRank) {
       const label = p.defRank >= 22 ? "soft" : p.defRank <= 10 ? "tough" : "average";
       defChip = p.stat === "Sacks"
-        ? `<div class="chip">${p.next.opp} offense, sacks allowed: <b>#${p.defRank} of 32 (${p.defRank >= 22 ? "leaky line" : p.defRank <= 10 ? "protects well" : "average"})</b></div>`
-        : `<div class="chip">${p.next.opp} defense vs ${p.pos} (${p.stat}): <b>#${p.defRank} of 32 (${label})</b></div>`;
+        ? `<div class="chip">${p.next.opp} offense, sacks allowed: <b>#${p.defRank} of ${NTEAMS} (${p.defRank >= 22 ? "leaky line" : p.defRank <= 10 ? "protects well" : "average"})</b></div>`
+        : `<div class="chip">${p.next.opp} defense vs ${p.pos} (${p.stat}): <b>#${p.defRank} of ${NTEAMS} (${label})</b></div>`;
     }
 
     detail.innerHTML = `
@@ -5984,6 +6083,39 @@
   // Each factor leans Over (+1), Under (-1) or is just info (0).
   // =========================================================
   const PASS_D = /^(CB|S|SS|FS|DB|NB)$/, RUN_D = /^(DT|DE|NT|LB|ILB|OLB|MLB|DL|EDGE)$/, OLINE = /^(T|G|C|OT|OG|OL)$/;
+  // NBA reads: rest / back-to-backs, minutes trend, and who's out (with his numbers without them)
+  function nbaFactors(p, player) {
+    const f = [], n = p.next || {}, gs = player.games;
+    const avgOf2 = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+    if (n.rest === 0) f.push({ icon: "😮‍💨", title: "Second night of a back-to-back", text: `${teamName(p.team)} played yesterday too. Tired legs, and teams sometimes rest guys or trim minutes. Overs are a little riskier.`, lean: -1, short: "it's a back-to-back" });
+    else if (n.rest >= 2) f.push({ icon: "🔋", title: `${n.rest} days of rest`, text: `${teamName(p.team)} haven't played in ${n.rest} days. Fresh legs.`, lean: 0 });
+    // minutes trend: last 5 vs his other recent games
+    const m5 = avgOf2(gs.slice(0, 5).map(g => g.min || 0)), mOld = avgOf2(gs.slice(5).map(g => g.min || 0));
+    if (gs.length >= 8 && Math.abs(m5 - mOld) >= 3.5) {
+      const up = m5 > mOld;
+      f.push({ icon: up ? "📈" : "📉", title: up ? "Minutes are up" : "Minutes are down",
+        text: `${m5.toFixed(1)} minutes a game in his last 5, ${up ? "up" : "down"} from ${mOld.toFixed(1)} before that. ${up ? "More time on the floor means more chances." : "Less time on the floor caps what he can do."}`,
+        lean: up ? 1 : -1, short: `his minutes are ${up ? "up" : "down"} (${m5.toFixed(0)} a game lately)` });
+    }
+    // teammates out: rotation players (20+ minutes) who won't play
+    const out = DATA.players.filter(x => x.team === p.team && x.id !== player.id && (x.usage || 0) >= 20 && unavailable(x));
+    if (out.length) {
+      const top = out.sort((a, b) => b.usage - a.usage).slice(0, 3);
+      // his numbers in games the biggest one missed
+      const star = top[0], starDays = new Set(star.games.map(g => g.week));
+      const without = gs.filter(g => !starDays.has(g.week)).map(g => g[p.stat] ?? 0);
+      const withHim = gs.filter(g => starDays.has(g.week)).map(g => g[p.stat] ?? 0);
+      const shown = without.length >= 2 && withHim.length >= 2;
+      const wAvg = avgOf2(without), hAvg = avgOf2(withHim);
+      f.push({ icon: "🚪", title: `${top.map(x => x.name.split(" ").slice(-1)[0]).join(", ")} ${top.length > 1 ? "are" : "is"} out`,
+        text: `${top.map(x => `${x.name} (${x.usage} min a game)`).join(", ")} won't play. Those minutes and shots go to someone.` +
+          (shown ? ` Without ${star.name.split(" ").slice(-1)[0]} this season: <b>${wAvg.toFixed(1)}</b> ${p.stat} a game (${without.length} games) vs ${hAvg.toFixed(1)} with him.` : ""),
+        lean: shown ? (wAvg > hAvg * 1.08 ? 1 : wAvg < hAvg * 0.92 ? -1 : 0) : 1,
+        short: shown ? `he averages ${wAvg.toFixed(1)} without ${star.name.split(" ").slice(-1)[0]}` : `${star.name.split(" ").slice(-1)[0]} is out` });
+    }
+    return f;
+  }
+
   function matchupFactors(p) {
     const f = [];
     const player = playerById(p.playerId);
@@ -5997,10 +6129,12 @@
     // 1. His own status
     if (p.out) f.push({ icon: "🚫", title: "He's ruled OUT", text: `${p.injury}. Don't play this one. Most apps void it.`, lean: -2 });
     else if (/doubtful/i.test(p.injury)) f.push({ icon: "🩹", title: "Doubtful", text: `${p.injury}. Big risk he sits or plays limited.`, lean: -1 });
-    else if (/questionable/i.test(p.injury)) f.push({ icon: "🩹", title: "Questionable", text: `${p.injury}. Check inactives about 90 minutes before kickoff.`, lean: 0 });
-    else if (weeksAway(player)) f.push({ icon: "🚫", title: "Not playing lately", text: `${player.name} hasn't played since week ${player.games[0].week} (${weeksAway(player)} games). He may be on IR or benched. Check before you play him.`, lean: -2 });
+    else if (/questionable/i.test(p.injury)) f.push({ icon: "🩹", title: "Questionable", text: `${p.injury}. ${NBA ? "Check the starting lineups about 30 minutes before tip-off." : "Check inactives about 90 minutes before kickoff."}`, lean: 0 });
+    else if (weeksAway(player)) f.push({ icon: "🚫", title: "Not playing lately", text: `${player.name} hasn't played since ${NBA ? wkLabel(player.games[0].week) : "week " + player.games[0].week} (${weeksAway(player)} games). He may be on IR or benched. Check before you play him.`, lean: -2 });
     else if (player.practice) f.push({ icon: "📋", title: "On the practice report", text: practiceText(player.practice) + ". No game status yet.", lean: player.practice.status === "DNP" ? -1 : 0 });
     else f.push({ icon: "✅", title: "Healthy", text: "Not on the injury report.", lean: 0 });
+
+    if (NBA) nbaFactors(p, player).forEach(x => f.push(x));
 
     // 2. Teammates out: their touches have to go somewhere
     const mates = teamInjuryList(p.team).filter(i => /^(Out|IR)$/.test(i.status) && nameKeyInj(i.name) !== nameKeyInj(p.name));
@@ -6027,7 +6161,7 @@
     // 4. Defense rank this season
     if (p.defRank) {
       const soft = p.defRank >= 22, tough = p.defRank <= 10;
-      f.push({ icon: "🛡️", title: sacks ? `${opp} line: #${p.defRank} of 32` : `${opp} defense: #${p.defRank} of 32`,
+      f.push({ icon: "🛡️", title: sacks ? `${opp} line: #${p.defRank} of ${NTEAMS}` : `${opp} defense: #${p.defRank} of ${NTEAMS}`,
         text: sacks ? (soft ? "Gives up lots of sacks." : tough ? "Protects the QB well." : "Middle of the pack.")
           : `${soft ? "Soft" : tough ? "Tough" : "Average"} vs ${p.pos}s for ${p.stat}. (1 = allows the least)`,
         lean: soft ? 1 : tough ? -1 : 0 });
@@ -6074,7 +6208,7 @@
     if (td || (ground && p.pos === "RB")) rzFactors(player, td, false).forEach(x => f.push(x));
 
     // 5. Past games vs this opponent (this season + last season)
-    const vs = player.vs || [];
+    const vs = NBA ? player.games.filter(g => g.opp === opp).map(g => ({ ...g, season: DATA.season })) : (player.vs || []);
     if (opp) {
       if (vs.length) {
         const vals = vs.map(g => g[p.stat] ?? 0);
@@ -6082,9 +6216,9 @@
         const hits = vals.filter(v => v > p.line).length;
         const lean = vals.length >= 2 ? (avg > p.line * 1.1 ? 1 : avg < p.line * 0.9 ? -1 : 0) : 0;
         f.push({ icon: "📜", title: `Vs ${opp} before: ${hits} of ${vals.length} over ${p.line}`,
-          text: vs.map(g => `<span class="vs-g ${(g[p.stat] ?? 0) > p.line ? "hit" : "miss"}">${g.season === DATA.season ? "" : `'${String(g.season).slice(2)} `}Wk ${g.week}: <b>${g[p.stat] ?? 0}</b>${g.team && g.team !== p.team ? ` <span class="muted">(w/ ${g.team})</span>` : ""}</span>`).join("") +
+          text: vs.map(g => `<span class="vs-g ${(g[p.stat] ?? 0) > p.line ? "hit" : "miss"}">${g.season === DATA.season ? "" : `'${String(g.season).slice(2)} `}${wkLabel(g.week)}: <b>${g[p.stat] ?? 0}</b>${g.team && g.team !== p.team ? ` <span class="muted">(w/ ${g.team})</span>` : ""}</span>`).join("") +
             `<div class="muted small">Avg ${avg.toFixed(1)} vs ${opp}</div>`, lean });
-      } else f.push({ icon: "📜", title: `First time vs ${opp}`, text: "No games against them this season or last.", lean: 0 });
+      } else f.push({ icon: "📜", title: `First time vs ${opp}`, text: NBA ? "No games against them yet this season." : "No games against them this season or last.", lean: 0 });
     }
 
     // 6. Game script from the betting lines
@@ -6095,12 +6229,13 @@
       const teamTotal = o.total / 2 + (home ? o.spread / 2 : -o.spread / 2);
       const margin = home ? o.spread : -o.spread;        // + = his team favored
       const notes = [`Vegas total ${o.total}, ${teamName(p.team)} expected to score about <b>${teamTotal.toFixed(1)}</b>.`];
-      let lean = teamTotal >= 26 ? 1 : teamTotal <= 18 ? -1 : 0;
+      let lean = teamTotal >= HIGH_TEAM ? 1 : teamTotal <= LOW_TEAM ? -1 : 0;
       if (sacks) lean = 0;                                // team scoring doesn't tell us much about sacks
       if (margin <= -6.5 && air) { notes.push(`Big underdog (${margin}), so they'll likely be throwing late.`); lean += 1; }
       if (margin >= 6.5 && ground) { notes.push(`Big favorite (+${margin}), so they should run the clock late.`); lean += 1; }
       if (margin >= 6.5 && air && p.pos !== "RB") { notes.push(`Big favorite, so they may ease off the pass late.`); lean -= 1; }
-      f.push({ icon: "🎰", title: teamTotal >= 26 ? "Shootout expected" : teamTotal <= 18 ? "Low-scoring game expected" : "Game script", text: notes.join(" "), lean: Math.max(-1, Math.min(1, lean)) });
+      if (NBA && Math.abs(margin) >= BIG_SPREAD) { notes.push(`Spread is ${Math.abs(margin)}: blowout risk, starters could sit the 4th quarter.`); lean -= 1; }
+      f.push({ icon: "🎰", title: teamTotal >= HIGH_TEAM ? (NBA ? "High-scoring game expected" : "Shootout expected") : teamTotal <= LOW_TEAM ? "Low-scoring game expected" : "Game script", text: notes.join(" "), lean: Math.max(-1, Math.min(1, lean)) });
     }
 
     // 7. Weather
@@ -6132,7 +6267,7 @@
       }
     }
 
-    if (!w && !p.stat.includes("Sacks")) f.push({ icon: "🌤️", title: "Weather: no forecast yet", text: "Forecasts post a few days out. It fills in on its own once update_data.py grabs it.", lean: 0 });
+    if (!w && !NBA && !p.stat.includes("Sacks")) f.push({ icon: "🌤️", title: "Weather: no forecast yet", text: "Forecasts post a few days out. It fills in on its own once update_data.py grabs it.", lean: 0 });
 
     // 8. Form and volume
     trendsFor(p).forEach(t => {
@@ -6239,6 +6374,7 @@
   }
 
   function vsPositionHtml(p) {
+    if (NBA) return "";              // football-only (for now)
     const d = vsPositionGames(p);
     const pos = isDef(p.pos) ? "pass rushers" : p.pos + "s";
     if (!d) return `<div class="muted small">No game this week, so there's no opponent to check.</div>`;
@@ -6255,7 +6391,7 @@
       const slot = slotOf(w), best = w.list[0];
       const others = w.list.filter(x => x !== slot).slice(0, 2);
       return `<tr>
-        <td>Wk ${w.week}</td>
+        <td>${wkLabel(w.week)}</td>
         <td><b>${shortName(slot.pl.name)}</b> <span class="muted small">${w.team}</span>
           ${others.length ? `<div class="muted small">${others.map(r => `${r === best && roleName && role > 1 ? "top: " : ""}${shortName(r.pl.name)} ${r.v}`).join(" · ")}</div>` : ""}</td>
         <td class="logcell ${slot.v > p.line ? "hit" : "miss"}" data-v="${slot.v}">${slot.v}</td>
@@ -6273,7 +6409,7 @@
       </div>
       <button class="vp-toggle" data-vptoggle>${vpOpen ? "Hide the list ↑" : `See all ${d.weeks.length} week${d.weeks.length === 1 ? "" : "s"} ↓`}</button>
       <table class="vp-table ${vpOpen ? "" : "hidden"}">
-        <tr><th>Week</th><th>Who faced them</th><th>${p.stat}</th></tr>
+        <tr><th>${NBA ? "Date" : "Week"}</th><th>Who faced them</th><th>${p.stat}</th></tr>
         ${rows}
       </table>`;
   }
@@ -7044,7 +7180,20 @@
   }
 
   // ---------- Reading stats, lines and sides ----------
-  const STAT_PATTERNS = [
+  const STAT_PATTERNS = NBA ? [
+    { re: /\bpra\b|p(oin)?ts\s*\+?\s*(and\s*)?r(e)?b(ound)?s\s*\+?\s*(and\s*)?a(st|ssist)?s/, stat: "Pts+Rebs+Asts" },
+    { re: /p(oin)?ts\s*(\+|and|&)\s*r(e)?b/, stat: "Pts+Rebs" },
+    { re: /p(oin)?ts\s*(\+|and|&)\s*a(st|ssist)/, stat: "Pts+Asts" },
+    { re: /r(e)?b(ound)?s\s*(\+|and|&)\s*a(st|ssist)/, stat: "Rebs+Asts" },
+    { re: /bl(oc)?ks\s*(\+|and|&)\s*st(ea)?ls|stocks/, stat: "Blks+Stls" },
+    { re: /3[\s-]*p(oin)?t(er)?s?(\s*made)?|\bthrees\b|\b3pm\b|3[\s-]*pointers?/, stat: "3-PT Made" },
+    { re: /\bpoints?\b|\bpts\b/, stat: "Points" },
+    { re: /\brebounds?\b|\brebs?\b/, stat: "Rebounds" },
+    { re: /\bassists?\b|\basts?\b/, stat: "Assists" },
+    { re: /\bsteals?\b/, stat: "Steals" },
+    { re: /\bblock(ed)?(\s*shots?)?\b|\bblks?\b/, stat: "Blocked Shots" },
+    { re: /\bturnovers?\b/, stat: "Turnovers" },
+  ] : [
     { re: /pass(ing)?\s*(\+|and|&)\s*rush/, stat: null, label: "Pass + Rush Yds" },
     { re: /rush(ing)?\s*(\+|and|&)\s*rec(eiving)?\s*(td|touchdown)/, stat: "Rush + Rec TDs" },
     { re: /rush(ing)?\s*(\+|and|&)\s*rec/, stat: "Rush + Rec Yds" },
@@ -7058,7 +7207,7 @@
     { re: /\b(anytime\s*)?(td|touchdown)s?\b/, stat: "Anytime TD" },
     { re: /\bsacks?\b/, stat: "Sacks" },
   ];
-  const UNSUPPORTED = /fantasy|attempts|completions|combo|longest|interception|tackles|kicking|field goal|fg made|punts|first td|1st td|rating|per carry/;
+  const UNSUPPORTED = NBA ? /fantasy|attempt|free throw|dunk|(1st|first)\s*(quarter|half|3 min)|double[\s-]*double|triple[\s-]*double|personal foul|field goals?\s*made/ : /fantasy|attempts|completions|combo|longest|interception|tackles|kicking|field goal|fg made|punts|first td|1st td|rating|per carry/;
 
   // Remove numbers that are never the line: game times (1:25), dates (Nov 29), years (2026)
   const stripNoise = t => (t || "")
@@ -7677,7 +7826,7 @@
     const parts = [`${bf.committee ? "🔀 Committee" : "🐎 Lead back"}: <b>${shortName(bf.lead.pl.name)}</b> gets ${p0(bf.lead.touchShare)} of the backfield touches${bf.lead.snap ? ` (${Math.round(bf.lead.snap)}% of snaps)` : ""}`];
     if (bf.third) parts.push(`🧢 3rd downs: <b>${shortName(bf.third.pl.name)}</b> (${p0(bf.third.thirdShare)} of the RB 3rd/4th-down work)`);
     if (bf.goal) parts.push(`🥅 Goal line: <b>${shortName(bf.goal.pl.name)}</b> (${p0(bf.goal.glShare)} of carries inside the 5)`);
-    if (bf.k3pg) parts.push(`${bf.k3rank <= 8 ? "📈" : bf.k3rank > 24 ? "📉" : "↔️"} They face <b>${bf.k3pg}</b> 3rd/4th downs a game (#${bf.k3rank} of 32)${bf.k3rank <= 8 ? ", plenty of work for the 3rd-down back" : bf.k3rank > 24 ? ", so the 3rd-down back gets fewer chances" : ""}`);
+    if (bf.k3pg) parts.push(`${bf.k3rank <= 8 ? "📈" : bf.k3rank > 24 ? "📉" : "↔️"} They face <b>${bf.k3pg}</b> 3rd/4th downs a game (#${bf.k3rank} of ${NTEAMS})${bf.k3rank <= 8 ? ", plenty of work for the 3rd-down back" : bf.k3rank > 24 ? ", so the 3rd-down back gets fewer chances" : ""}`);
     if (bf.edge && bf.rows.length > 1) parts.push(`⚡ Playing best lately: <b>${shortName(bf.edge.pl.name)}</b> (${bf.edge.ypt.toFixed(1)} yards a touch, last 3 games)`);
     return parts;
   }
@@ -7702,7 +7851,7 @@
     const out = [];
     if (!pl) return out;
     if (unavailable(pl)) return [{ icon: "🚫", title: isOut(pl) ? "He's out" : "Not playing lately", weight: 5, lean: -2,
-      short: isOut(pl) ? `he's ${injuryOf(pl)}` : `he hasn't played since week ${pl.games[0].week}`,
+      short: isOut(pl) ? `he's ${injuryOf(pl)}` : `he hasn't played since ${NBA ? wkLabel(pl.games[0].week) : "week " + pl.games[0].week}`,
       text: isOut(pl) ? `${injuryOf(pl)}. Don't play this one.` : `His team has played ${weeksAway(pl)} games since his last one (week ${pl.games[0].week}). He may be hurt, on IR or benched. Check his status before you play him.` }];
     if (pl.pos === "QB" && (!stat || /Pass/.test(stat))) out.push(...qbNuggets(pl));
     if (returning(pl)) out.push({ icon: "🔙", title: "Back from injury", weight: 0.8, lean: 0, short: `he's back after missing ${missedRecent(pl)} game${missedRecent(pl) > 1 ? "s" : ""}`,
@@ -7772,12 +7921,17 @@
     const spread = Math.abs(o.spread);
     const pd = t => { const r = teamInfo(t); const n = r ? r.w + r.l + r.t : 0; return n ? (r.pf - r.pa) / n : 0; };
     const gap = Math.abs(pd(g.home) - pd(g.away));
-    let level = spread >= 10 ? 3 : spread >= 7 ? 2 : spread >= 3.5 ? 1 : 0;
-    if (gap >= 14 && level < 3) level++;
+    let level = NBA ? (spread >= 12 ? 3 : spread >= 8 ? 2 : spread >= 4.5 ? 1 : 0) : (spread >= 10 ? 3 : spread >= 7 ? 2 : spread >= 3.5 ? 1 : 0);
+    if (gap >= (NBA ? 10 : 14) && level < 3) level++;
     const fav = o.spread > 0 ? g.home : o.spread < 0 ? g.away : null;
     const dog = fav === g.home ? g.away : fav === g.away ? g.home : null;
     const names = ["Low", "Some", "Moderate", "High"];
-    const notes = [
+    const notes = NBA ? [
+      "Expect a close game. Starters play heavy minutes down the stretch: good for their overs.",
+      `${fav ? "The " + teamName(fav) : "One side"} should control it, but it's close enough that starters play their usual minutes.`,
+      `Real chance ${fav ? "the " + teamName(fav) : "the favorite"} pull away. Starters' minutes could get trimmed late; bench players get extra run.`,
+      `Blowout alert. ${fav ? "The " + teamName(fav) : "The favorite"}'s starters could sit most of the 4th, which hurts their overs. Bench guys and the losing side's scorers can pad stats in garbage time.`,
+    ] : [
       "Expect a close game. Starters play all four quarters, and both offenses stay balanced.",
       `${fav ? "The " + teamName(fav) : "One side"} should control it, but it's a one or two score game.`,
       `Real chance ${fav ? "the " + teamName(fav) : "the favorite"} pull away. Their RBs get late carries to burn clock, while ${dog ? "the " + teamName(dog) : "the underdog"} throw more (garbage time yards count).`,
@@ -7843,6 +7997,7 @@
 
   // Who's most likely to find the end zone in this game
   function likelyScorersHtml(g) {
+    if (NBA) return "";              // football-only (for now)
     const lastWeek = Math.max(0, ...DATA.players.flatMap(p => p.games.slice(0, 1).map(x => x.week)));
     const list = DATA.players
       .filter(pl => (pl.team === g.away || pl.team === g.home) && !isDef(pl.pos) && !isOut(pl) && pl.games.length >= 3 && pl.games[0].week >= lastWeek - 2)
@@ -7851,7 +8006,7 @@
     if (!list.length) return `<div class="muted small">Not enough games yet.</div>`;
     const o = g.odds || {};
     const teamTDs = t => { const imp = (o.total != null && o.spread != null) ? o.total / 2 + (t === g.home ? o.spread / 2 : -o.spread / 2) : null; return imp ? (imp / 7.4).toFixed(1) : null; };
-    const head = o.total != null ? `<div class="small" style="margin-bottom:8px">${o.total >= 48 ? "🔥 High-scoring setup" : o.total <= 40 ? "🧱 Low-scoring setup" : "⚖️ Normal scoring setup"} (total ${o.total}): roughly <b>${teamTDs(g.away)}</b> TDs for ${g.away} and <b>${teamTDs(g.home)}</b> for ${g.home}.</div>` : "";
+    const head = o.total != null ? `<div class="small" style="margin-bottom:8px">${o.total >= HIGH_TOTAL ? "🔥 High-scoring setup" : o.total <= LOW_TOTAL ? "🧱 Low-scoring setup" : "⚖️ Normal scoring setup"} (total ${o.total}): roughly <b>${teamTDs(g.away)}</b> TDs for ${g.away} and <b>${teamTDs(g.home)}</b> for ${g.home}.</div>` : "";
     const why = ({ pl, m }) => {
       const bits = [], rp = m.rp;
       if (rp && rp.i5 >= 2) bits.push(`${rp.i5} carries inside the 5`);
@@ -7903,8 +8058,8 @@
       <div class="bo-meter">${[0, 1, 2, 3].map(i => `<span class="${i <= b.level ? "on lv" + b.level : ""}"></span>`).join("")}</div>
       <div class="small"><b>${b.name}</b>${b.fav ? ` · ${g.away === b.fav ? g.away : g.home} -${b.spread}` : ""}. ${b.note}</div>` : `<div class="muted small">No spread posted yet.</div>`;
 
-    const env = o.total == null ? "" : o.total >= 48 ? `🔥 <b>Shootout setup</b> (total ${o.total}). Good for yardage and TD overs.`
-      : o.total <= 40 ? `🧱 <b>Grind-it-out setup</b> (total ${o.total}). Points and passing yards may be scarce.`
+    const env = o.total == null ? "" : o.total >= HIGH_TOTAL ? `🔥 <b>${NBA ? "Track-meet setup" : "Shootout setup"}</b> (total ${o.total}). ${NBA ? "More possessions: good for points and PRA overs." : "Good for yardage and TD overs."}`
+      : o.total <= LOW_TOTAL ? `🧱 <b>Grind-it-out setup</b> (total ${o.total}). ${NBA ? "Slower pace: points may be scarce." : "Points and passing yards may be scarce."}`
       : `⚖️ <b>Normal scoring environment</b> (total ${o.total}).`;
 
     const h2h = (g.h2h || []).map(m => {
@@ -8101,7 +8256,7 @@
       if (!f.lean) return;
       const text = f.icon === "📜" ? f.title : `<b>${f.title}.</b> ${stripTags(f.text).replace(/\s*\(1 = allows the least\)/, "")}`;
       const short = f.icon === "🛡️" && p.defRank && !isDef(p.pos)
-        ? `${p.next.opp} is ${f.lean > 0 ? "soft" : "tough"} against ${p.pos}s, #${p.defRank} of 32`
+        ? `${p.next.opp} is ${f.lean > 0 ? "soft" : "tough"} against ${p.pos}s, #${p.defRank} of ${NTEAMS}`
         : f.short || ({ "Heating up": "he's heating up", "Cooling off": "he's cooling off", "Healthy": "he's healthy" }[f.title]) || f.title;
       add(f.lean * sign, f.icon, text, f.weight ?? (Math.abs(f.lean) >= 2 ? 3 : 1), short);
     });
@@ -8110,7 +8265,7 @@
     if (prac && prac.status === "DNP") add(-1, "❌", `<b>Didn't practice</b> ${practiceText(prac).replace(/^❌ Didn't practice\s*/, "")}. Watch the next report.`, 1.5, "he didn't practice");
     if (prac && prac.status === "Limited") add(-1, "🟡", `<b>Limited in practice</b> ${practiceText(prac).replace(/^🟡 Limited practice\s*/, "")}.`, 0.6, "he was limited in practice");
     if (prac && prac.status === "Full" && p.injury) add(1, "✅", `<b>Full practice</b> despite the injury tag. Good sign he plays.`, 0.6, "he was a full go at practice");
-    if (/questionable/i.test(p.injury)) add(-1, "🩹", `<b>Injury tag:</b> ${p.injury}. Check inactives about 90 minutes before kickoff.`, 1.5, `he's listed ${p.injury}`);
+    if (/questionable/i.test(p.injury)) add(-1, "🩹", `<b>Injury tag:</b> ${p.injury}. ${NBA ? "Check the starting lineups about 30 minutes before tip-off." : "Check inactives about 90 minutes before kickoff."}`, 1.5, `he's listed ${p.injury}`);
 
     // 4a. Line moved during this week (opening line -> now): books reacting to bets or news
     const wm = weekMove(p);
