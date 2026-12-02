@@ -7,7 +7,7 @@
   <!-- Installable app (Add to Home Screen) -->
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#0b0f16">
-  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=4">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
-  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png?v=4">
   <style>
     /* ===== COLORS: change these to rebrand the whole site ===== */
     :root {
@@ -1776,7 +1776,7 @@
   <!-- ===== TOP BAR ===== -->
   <header class="topbar">
     <div class="logo" id="homeLogo" role="button" tabindex="0" title="Back to the home board">
-      <img class="logo-icon" src="images/head.png" alt="">
+      <img class="logo-icon" src="images/head.png?v=4" alt="">
 
       <span class="logo-text">Crazy<span>Build</span></span>
     </div>
@@ -1801,7 +1801,7 @@
       <section id="hero" class="hero hidden">
         <button class="hero-x" data-herox title="Close">✕</button>
         <div id="dataBadge" class="demo-badge hero-data">NO DATA</div>
-        <img class="hero-logo" src="images/logo.jpg" alt="Jim Bot holding a phone with a slip">
+        <img class="hero-logo" src="images/logo.jpg?v=4" alt="Jim Bot holding a phone with a slip">
         <div class="hero-kicker">NFL + NBA PLAYER PROPS</div>
         <h1>Build it here. Bet it there.<br><span>Watch it cash.</span> 💰</h1>
         <p>Stop tailing blind. Check who's actually been hitting, the matchups, and who's in or out. See your slip's real chance of cashing, then lock it in on PrizePicks, Underdog or whatever app you rock with. Then come back here and sweat it live with us.</p>
@@ -1869,7 +1869,7 @@
 
   <!-- ===== JIM BOT (J4-B4) ===== -->
   <template id="botFace">
-    <img class="bot-svg" src="images/head.png" alt="">
+    <img class="bot-svg" src="images/head.png?v=4" alt="">
   </template>
 
   <button id="botFab" class="bot-fab" title="Open Jim Bot (J4-B4)"><span class="bot-face-slot"></span>Jim Bot</button>
@@ -5140,7 +5140,7 @@
         renderMySlips();
         return toast(`⚠️ Couldn't reach the alerts server (${load("alertsError", "no connection")}). Tap Turn on again in a minute.`, "info");
       }
-      reg.showNotification("🔔 Alerts are on", { body: "You'll get pinged when your legs hit, slips cash, or a player on your slip gets hurt.", icon: "icons/icon-192.png", tag: "alerts-on" });
+      reg.showNotification("🔔 Alerts are on", { body: "You'll get pinged when your legs hit, slips cash, or a player on your slip gets hurt.", icon: "icons/icon-192.png?v=4", tag: "alerts-on" });
       toast("🔔 <b>Alerts on!</b><div class='small'>Works even with the app closed.</div>", "info");
     } catch (err) {
       toast("Couldn't turn alerts on. Check your connection and try again.", "info");
@@ -5171,7 +5171,7 @@
         if (perm !== "granted") return toast(`Notifications are <b>${perm}</b> for CrazyBuild. Turn them on in your phone's settings (Apps → CrazyBuild → Notifications).`, "info");
         try {
           const reg = await navigator.serviceWorker.ready;
-          await reg.showNotification("🔔 Test on this phone", { body: "If you see this, your phone shows CrazyBuild notifications.", icon: "icons/icon-192.png", tag: "local-test" });
+          await reg.showNotification("🔔 Test on this phone", { body: "If you see this, your phone shows CrazyBuild notifications.", icon: "icons/icon-192.png?v=4", tag: "local-test" });
           toast("Sent one to this phone just now. Didn't see it? Check Settings → Apps → CrazyBuild → Notifications, and Do Not Disturb.", "info");
         } catch (err) { toast("Couldn't show a notification here: " + esc(String(err.message || err)), "info"); }
       })();
