@@ -5109,8 +5109,10 @@
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.getSubscription();
       if (!sub) { alertsOn = false; save("alertsOn", false); renderMySlips(); return; }
-      const nflTracked = NBA ? (() => { try { return JSON.parse(localStorage.getItem("tracked")) || []; } catch { return []; } })() : tracked;
-      const slips = nflTracked.slice(0, 40).map(t => ({ id: t.id, name: t.name, payout: t.payout, entry: t.entry,
+      // both sports' tracked slips (NBA ones are named "🏀 Slip 1" so you can tell them apart)
+      const raw = k => { try { return JSON.parse(localStorage.getItem(k)) || []; } catch { return []; } };
+      const both = [...raw("tracked").slice(0, 30), ...raw("nba_tracked").slice(0, 30).map(t => ({ ...t, name: "🏀 " + t.name }))];
+      const slips = both.map(t => ({ id: t.id, name: t.name, payout: t.payout, entry: t.entry,
         legs: t.legs.map(l => ({ id: l.id, name: l.name, team: l.team, stat: l.stat, line: l.line, side: l.side, week: l.week ?? null })) }));
       const r = await fetch(PUSH_URL + "/sync", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: deviceId, sub: sub.toJSON(), prefs: alertPrefs, slips, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }) });

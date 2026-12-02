@@ -30,6 +30,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 HERE = os.path.dirname(os.path.abspath(__file__))
 SENT_FILE = os.path.join(HERE, "notify_sent.json")
 ESPN = "https://site.api.espn.com/apis/site/v2/sports/football/nfl"
+ESPN_NBA = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba"
 ESPN_TEAM_FIX = {"WSH": "WAS", "LAR": "LA"}
 MAX_PER_PHONE = 6                 # per run; anything more is rolled into one summary
 CONTACT = "https://antcwtd4-gif.github.io/sleeperbuild/"
@@ -106,16 +107,26 @@ def norm(n):
     return re.sub(r"\s+(jr|sr|ii|iii|iv)$", "", n).strip()
 
 
-def load_site_data():
-    text = open(os.path.join(HERE, "data.js"), encoding="utf-8").read()
+def load_site_data(name="data.js"):
+    text = open(os.path.join(HERE, name), encoding="utf-8").read()
     return json.loads(text[text.index("{"):text.rstrip().rstrip(";").rindex("}") + 1])
 
 
-def live_games():
-    """This week's games from ESPN: team -> {state, week, final, box}."""
+def nba_day(iso, day_one):
+    """ESPN UTC start -> NBA day number (day 1 = Oct 1), by the US Eastern date."""
+    from datetime import datetime, date, timedelta, timezone
+    from zoneinfo import ZoneInfo
+    d = datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(ZoneInfo("America/New_York")).date()
+    return (d - date.fromisoformat(day_one)).days + 1
+
+
+def live_games(nba_day_one=None):
+    """This week's games from ESPN: team -> {state, week, final, box}. NBA: today's games, "week" = day number."""
     games = {}
+    nba = nba_day_one is not None
+    base, fix = (ESPN_NBA, {}) if nba else (ESPN, ESPN_TEAM_FIX)
     try:
-        board = get_json(f"{ESPN}/scoreboard")
+        board = get_json(f"{base}/scoreboard")
     except Exception as err:
         print(f"  ESPN scoreboard didn't work ({err})")
         return games
@@ -123,21 +134,56 @@ def live_games():
     for ev in board.get("events") or []:
         comp = (ev.get("competitions") or [{}])[0]
         state = ((comp.get("status") or {}).get("type") or {}).get("state", "pre")
-        teams = [ESPN_TEAM_FIX.get(c["team"]["abbreviation"], c["team"]["abbreviation"]) for c in comp.get("competitors") or []]
+        teams = [fix.get(c["team"]["abbreviation"], c["team"]["abbreviation"]) for c in comp.get("competitors") or []]
         box = None
         if state in ("in", "post"):
             try:
-                box = get_json(f"{ESPN}/summary?event={ev['id']}").get("boxscore")
+                box = get_json(f"{base}/summary?event={ev['id']}").get("boxscore")
             except Exception as err:
                 print(f"  ESPN box score {ev['id']} didn't work ({err})")
-        info = {"state": state, "week": week, "box": box, "teams": teams}
+        wk = week
+        if nba:
+            try:
+                wk = nba_day(ev.get("date") or comp.get("date"), nba_day_one)
+            except Exception:
+                wk = None
+        info = {"state": state, "week": wk, "box": box, "teams": teams}
         for t in teams:
             games[t] = info
     return games
 
 
-def box_value(box, name, stat):
+NBA_STATS = {"Points": ["PTS"], "Rebounds": ["REB"], "Assists": ["AST"], "3-PT Made": ["3PT"],
+             "Pts+Rebs+Asts": ["PTS", "REB", "AST"], "Pts+Rebs": ["PTS", "REB"], "Pts+Asts": ["PTS", "AST"],
+             "Rebs+Asts": ["REB", "AST"], "Blks+Stls": ["BLK", "STL"], "Steals": ["STL"], "Blocked Shots": ["BLK"], "Turnovers": ["TO"]}
+
+
+def nba_box_value(box, name, stat):
+    """NBA: one stat group per team (MIN, PTS, FG, 3PT, FT, REB, AST, TO, STL, BLK...)."""
+    if not box:
+        return None
+    for team in box.get("players") or []:
+        for group in team.get("statistics") or []:
+            a = next((x for x in group.get("athletes") or [] if norm((x.get("athlete") or {}).get("displayName")) == norm(name)), None)
+            if not a:
+                continue
+            labels, vals = group.get("labels") or [], a.get("stats") or []
+            if not vals:
+                return 0
+            total = 0
+            for lab in NBA_STATS.get(stat, []):
+                try:
+                    total += float(str(vals[labels.index(lab)]).split("-")[0])
+                except (ValueError, IndexError):
+                    pass
+            return total
+    return 0
+
+
+def box_value(box, name, stat, nba=False):
     """A player's number so far for one stat, from an ESPN box score (None = not in the box yet)."""
+    if nba:
+        return nba_box_value(box, name, stat)
     if not box:
         return None
     found = False
@@ -177,7 +223,9 @@ def fmt(v):
     return str(int(v)) if float(v).is_integer() else str(v)
 
 
-def big_move(stat, frm, diff):
+def big_move(stat, frm, diff, nba=False):
+    if nba:
+        return abs(diff) >= 1 if frm < 6 else abs(diff) >= max(1.5, frm * 0.08)
     if "Yds" in stat:
         return abs(diff) >= max(5, frm * 0.08)
     if stat == "Receptions" or stat == "Pass TDs":
@@ -186,7 +234,7 @@ def big_move(stat, frm, diff):
 
 
 # ---------------------------------------------------------------- the alerts
-def alerts_for(device, data, games, players_by_id):
+def alerts_for(device, data, games, players_by_id, nba=False):
     """Every alert this phone should get right now: [(key, message)]."""
     prefs = device.get("prefs") or {}
     want = lambda k: prefs.get(k, True)
@@ -210,7 +258,7 @@ def alerts_for(device, data, games, players_by_id):
             base = f"{slip.get('id')}|{lid}|{side}|{line}"
             # --- live / final
             if this_week and g["state"] in ("in", "post"):
-                v = box_value(g["box"], name, stat)
+                v = box_value(g["box"], name, stat, nba)
                 final = g["state"] == "post"
                 st = "open"
                 if v is not None:
@@ -242,7 +290,7 @@ def alerts_for(device, data, games, players_by_id):
             now = pp.get(lid)
             if want("lines") and now is not None and now != line:
                 diff = now - line
-                if big_move(stat, line, diff):
+                if big_move(stat, line, diff, nba):
                     good = (diff > 0) == (side == "Over")       # line moved past yours = you got the better number
                     out.append((f"line|{base}|{now}", {"title": f"{'📈' if diff > 0 else '📉'} {name} line moved {fmt(line)} → {fmt(now)}",
                         "body": f"You have {side} {fmt(line)} {stat}. " + ("You locked in the better number. 👍" if good
@@ -268,7 +316,7 @@ PREGAME_WINDOW = (20, 100)           # minutes before kickoff (inactives come ou
 RETURN_RE = re.compile(r"practic\w*\s+fully|full(y)?\s+practic|full participant|did everything|on track to play|expected to play|will play|returning|activated|cleared", re.I)
 
 
-def player_status(pl, data):
+def player_status(pl, data, nba=False):
     """(level, text): level 0 = fine, 1 = worth a look, 2 = not playing."""
     if not pl:
         return 0, ""
@@ -280,6 +328,13 @@ def player_status(pl, data):
     if re.match(r"questionable", inj, re.I):
         return 1, inj
     games = pl.get("games") or []
+    if games and nba:
+        days = ((data.get("teams") or {}).get(pl.get("team")) or {}).get("days") or []
+        missed = sum(1 for d in days if d > games[0]["week"])
+        note = (pl.get("note") or {}).get("t", "")
+        if missed >= 2 and not RETURN_RE.search(note):
+            return 1, f"has missed his team's last {missed} games"
+        return 0, ""
     if games:
         team_last = max((p["games"][0]["week"] for p in data.get("players") or [] if p.get("team") == pl.get("team") and p.get("games")), default=0)
         gap = team_last - games[0]["week"]
@@ -289,7 +344,7 @@ def player_status(pl, data):
     return 0, ""
 
 
-def pregame_alerts(device, data, players_by_id):
+def pregame_alerts(device, data, players_by_id, nba=False):
     """One check-in per slip, per kickoff, about an hour before."""
     now = time.time()
     kick = {}                                            # (week, team) -> kickoff timestamp
@@ -316,7 +371,7 @@ def pregame_alerts(device, data, players_by_id):
         for t, legs in groups.items():
             issues = []
             for leg in legs:
-                level, text = player_status(players_by_id.get(str(leg.get("id", "")).split("|")[0]), data)
+                level, text = player_status(players_by_id.get(str(leg.get("id", "")).split("|")[0]), data, nba)
                 if level:
                     issues.append((level, leg, text))
             name = slip.get("name", "Your slip")
@@ -328,9 +383,9 @@ def pregame_alerts(device, data, players_by_id):
                 worst = max(i[0] for i in issues)
                 last = lambda nm: re.sub(r"\s+(jr\.?|sr\.?|ii|iii|iv|v)$", "", nm or "", flags=re.I).split(" ")[-1]
                 lines = [f"{'🚫' if lvl == 2 else '⚠️'} {last(leg.get('name'))}: {text}" for lvl, leg, text in sorted(issues, key=lambda x: -x[0])]
-                msg = {"title": f"{'🚫' if worst == 2 else '⚠️'} {name}: check before kickoff",
+                msg = {"title": f"{'🚫' if worst == 2 else '⚠️'} {name}: check before {'tip-off' if nba else 'kickoff'}",
                        "body": " · ".join(lines[:3]) + (f" (+{len(lines) - 3} more)" if len(lines) > 3 else "")
-                       + (". Most apps void a leg if he doesn't play." if worst == 2 else ". Inactives drop about 90 min before kickoff.")}
+                       + (". Most apps void a leg if he doesn't play." if worst == 2 else ". Starting lineups drop about 30 min before tip-off." if nba else ". Inactives drop about 90 min before kickoff.")}
             out.append((f"pregame|{slip.get('id')}|{t}", {**msg, "tag": f"pregame-{slip.get('id')}"}))
     return out
 
@@ -356,7 +411,18 @@ def main():
         return
     data = load_site_data()
     players_by_id = {p["id"]: p for p in data.get("players") or []}
-    games = live_games()
+    is_nba = lambda slip: bool(slip.get("legs")) and all(str(l.get("id", "")).startswith("nba") for l in slip["legs"])
+    any_nfl = any(not is_nba(s) for d in devices for s in d.get("slips") or [])
+    any_nba = any(is_nba(s) for d in devices for s in d.get("slips") or [])
+    games = live_games() if any_nfl else {}
+    nba_data, nba_players, nba_games = {}, {}, {}
+    if any_nba:
+        try:
+            nba_data = load_site_data("nba.js")
+            nba_players = {p["id"]: p for p in nba_data.get("players") or []}
+            nba_games = live_games(nba_data.get("dayOne"))
+        except Exception as err:
+            print(f"  NBA alerts didn't work this run ({err})")
     try:
         sent = json.load(open(SENT_FILE))
     except Exception:
@@ -364,9 +430,16 @@ def main():
     gone, total = [], 0
     for dev in devices:
         seen_key = f"{dev['id']}|__seen"
-        found = alerts_for(dev, data, games, players_by_id)
+        slips = dev.get("slips") or []
+        nfl_dev = {**dev, "slips": [s for s in slips if not is_nba(s)]}
+        nba_dev = {**dev, "slips": [s for s in slips if is_nba(s)], "prefs": {k: v for k, v in (dev.get("prefs") or {}).items() if k != "testAt"}}
+        found = alerts_for(nfl_dev, data, games, players_by_id)
+        if nba_dev["slips"] and nba_players:
+            found += alerts_for(nba_dev, nba_data, nba_games, nba_players, nba=True)
         if (dev.get("prefs") or {}).get("pregame", True):
-            found += pregame_alerts(dev, data, players_by_id)
+            found += pregame_alerts(nfl_dev, data, players_by_id)
+            if nba_dev["slips"] and nba_players:
+                found += pregame_alerts(nba_dev, nba_data, nba_players, nba=True)
         todo = [(k, m) for k, m in found if f"{dev['id']}|{k}" not in sent]
         first_time = seen_key not in sent
         sent[seen_key] = int(time.time())
