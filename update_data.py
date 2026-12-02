@@ -842,12 +842,12 @@ def prizepicks_lines(players, here, schedule=None):
     used = cache["usage"].get(month, 0)
     now = time.time()
 
-    def call(path, base=None, **params):
+    def call(path, **params):
         nonlocal used
         if used >= MONTHLY_BUDGET:
             raise RuntimeError(f"monthly budget reached ({used} requests)")
         params["apiKey"] = key
-        url = f"{base or ODDS_BASE}{path}?{urllib.parse.urlencode(params)}"
+        url = f"{ODDS_BASE}{path}?{urllib.parse.urlencode(params)}"
         req = urllib.request.Request(url, headers={"User-Agent": "sleeperbuild"})
         used += 1
         cache["usage"][month] = used
@@ -921,10 +921,6 @@ def prizepicks_lines(players, here, schedule=None):
             backfill_history(call, cache, schedule, lambda: used)
         except Exception as err:
             print(f"    backfill paused: {err}")
-        try:
-            learn_player_names(call, cache)
-        except Exception as err:
-            print(f"    player names paused: {err}")
     except Exception as err:
         note = f"stopped early: {err}"
 
@@ -1054,71 +1050,6 @@ def backfill_history(call, cache, schedule, used_now):
         if not bf.get("done"):
             print("    backfill finished: turning on the day-before line check")
         bf["done"] = True
-
-
-ODDS_V5 = "https://v5.oddspapi.io/en"
-
-
-def _key_name(n):
-    n = _flip_name(n)
-    n = re.sub(r"[.'’]", "", n.lower())
-    return re.sub(r"\s+(jr|sr|ii|iii|iv)$", "", n).strip()
-
-
-def _flip_name(n):
-    """OddsPapi writes some names "Last, First" -> "First Last"."""
-    n = (n or "").strip()
-    if "," in n:
-        last, first = [x.strip() for x in n.split(",", 1)]
-        n = f"{first} {last}".strip()
-    return n
-
-
-def learn_player_names(call, cache):
-    """Past weeks' lines come with OddsPapi player ids but often no names.
-    Look up the missing names (a request per 100 players) so those lines can be
-    matched to our players. Ids OddsPapi doesn't know are tried once a week."""
-    raw = cache["backfill"].get("raw", {})
-    tried = cache.setdefault("plnames_tried", {})
-    now = time.time()
-    missing = sorted({r["pid"] for rows in raw.values() for r in rows
-                      if r.get("pid") and not r.get("name") and r["pid"] not in cache["plnames"]
-                      and now - tried.get(r["pid"], 0) > 7 * 86400})
-    if not missing:
-        return
-    # Safety check: a few players whose names we already know from live lines ride
-    # along. If the lookup names them differently, its ids don't match ours: skip it.
-    known = list(cache["plnames"].items())[:5]
-    found, base_ok = 0, cache.get("plnames_base")
-    for i in range(0, min(len(missing), 600), 100):
-        batch = missing[i:i + 100]
-        res = None
-        for base in ([base_ok] if base_ok else [ODDS_V5, ODDS_BASE]):   # newer API first
-            try:
-                time.sleep(2)
-                got = call("/players", base=base, playerIds=",".join(batch + [k for k, _ in known]))
-            except Exception as err:
-                print(f"    player names via {base} didn't work ({err})")
-                continue
-            items = got if isinstance(got, list) else (got or {}).get("players", (got or {}).get("data", []))
-            names = {str(p.get("playerId", p.get("id", ""))): _flip_name(p.get("playerName") or p.get("name")) for p in items or []}
-            checks = [(names.get(k), v) for k, v in known if names.get(k)]
-            bad = [c for c in checks if _key_name(c[0]) != _key_name(c[1])]
-            if bad or (known and not checks):
-                print(f"    player names via {base}: ids don't match ours ({bad[:2] or 'no known players returned'}), skipping")
-                continue
-            res, base_ok = names, base
-            cache["plnames_base"] = base
-            break
-        for pid, name in (res or {}).items():
-            if pid in batch and name:
-                cache["plnames"][pid] = name
-                found += 1
-        for pid in batch:
-            tried[pid] = now
-        if res is None:
-            break
-    print(f"    player names: looked up {min(len(missing), 600)}, found {found}")
 
 
 def _parse_history(hist, cache, start):
