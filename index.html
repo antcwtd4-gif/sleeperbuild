@@ -2681,7 +2681,7 @@
     }
     const ppCount = Object.keys(DATA.ppLines || {}).length;
     const upd = DATA.updatedISO ? new Date(DATA.updatedISO).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : DATA.updated;
-    badge.textContent = `${NBA ? "NBA" : "NFL"} ${DATA.season} · updated ${upd}${ppCount ? ` · 🟣 ${ppCount} PrizePicks lines` : ""}`;
+    badge.textContent = `${NBA ? `NBA ${DATA.season - 1}-${String(DATA.season).slice(2)}` : `NFL ${DATA.season}`} · updated ${upd}${ppCount ? ` · 🟣 ${ppCount} PrizePicks lines` : ""}`;
     badge.title = DATA.ppNote ? "PrizePicks: " + DATA.ppNote + (DATA.ppUpdated ? " (pulled " + DATA.ppUpdated + ")" : "") : "";
     badge.classList.add("data-badge");
   }
