@@ -6086,35 +6086,90 @@
   // Each factor leans Over (+1), Under (-1) or is just info (0).
   // =========================================================
   const PASS_D = /^(CB|S|SS|FS|DB|NB)$/, RUN_D = /^(DT|DE|NT|LB|ILB|OLB|MLB|DL|EDGE)$/, OLINE = /^(T|G|C|OT|OG|OL)$/;
-  // NBA reads: rest / back-to-backs, minutes trend, and who's out (with his numbers without them)
+  // ---------- NBA helpers ----------
+  const avgN = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+  const lastName = n => (n || "").split(" ").filter(w => !/^(jr|sr|ii|iii|iv)\.?$/i.test(w)).pop();
+  // Did this player play on that day? (from who-played-each-night lists)
+  const playedOn = (pl, day) => { const l = ((DATA.lineups || {})[pl.team] || {})[String(day)]; return l ? l.includes(pl.espn) : null; };
+  // His numbers in games the teammate sat vs games they both played
+  function withoutSplit(pl, mate, stat) {
+    const w = [], h = [];
+    pl.games.forEach(g => { const on = playedOn(mate, g.week); if (on === false) w.push(g); else if (on === true) h.push(g); });
+    return { n: w.length, hn: h.length, w: avgN(w.map(g => g[stat] ?? 0)), h: avgN(h.map(g => g[stat] ?? 0)),
+      wMin: avgN(w.map(g => g.min || 0)), hMin: avgN(h.map(g => g.min || 0)), wFga: avgN(w.map(g => g.fga || 0)), hFga: avgN(h.map(g => g.fga || 0)) };
+  }
+  // Rotation players (20+ minutes) who won't play next game
+  const rotationOut = team => DATA.players.filter(x => x.team === team && (x.usage || 0) >= 20 && unavailable(x)).sort((a, b) => b.usage - a.usage);
+  // League average of what defenses allow a position, for context
+  function leagueAllowed(pos, stat) {
+    const v = Object.values(DATA.defAvg || {}).map(t => t[pos] && t[pos][stat]).filter(x => x != null);
+    return v.length ? avgN(v) : null;
+  }
+  const paceOf = t => (teamInfo(t) || {}).pace;
+  function gamePace(a, b) {
+    const pa = paceOf(a), pb = paceOf(b);
+    const all = Object.values(DATA.teams || {}).map(t => t.pace).filter(Boolean);
+    return pa && pb ? { pace: (pa + pb) / 2, league: avgN(all) } : null;
+  }
+  // Who eats when a star sits: teammates whose numbers jump in games he missed
+  function whoEats(team) {
+    const outs = rotationOut(team).slice(0, 2);
+    return outs.map(star => {
+      const mates = DATA.players.filter(x => x.team === team && x.id !== star.id && !unavailable(x) && (x.usage || 0) >= 14);
+      const gains = mates.map(m => {
+        const best = ["Points", "Rebounds", "Assists"].map(st => ({ st, ...withoutSplit(m, star, st) }))
+          .filter(x => x.n >= 2 && x.hn >= 2).sort((a, b) => (b.w - b.h) - (a.w - a.h))[0];
+        return best ? { m, ...best, gain: best.w - best.h } : null;
+      }).filter(x => x && x.gain >= 1.5).sort((a, b) => b.gain - a.gain).slice(0, 3);
+      return { star, gains };
+    });
+  }
+
+  // NBA reads for one prop: rest / back-to-backs, minutes trend, pace, defense numbers, who's out
   function nbaFactors(p, player) {
     const f = [], n = p.next || {}, gs = player.games;
-    const avgOf2 = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
     if (n.rest === 0) f.push({ icon: "😮‍💨", title: "Second night of a back-to-back", text: `${teamName(p.team)} played yesterday too. Tired legs, and teams sometimes rest guys or trim minutes. Overs are a little riskier.`, lean: -1, short: "it's a back-to-back" });
     else if (n.rest >= 2) f.push({ icon: "🔋", title: `${n.rest} days of rest`, text: `${teamName(p.team)} haven't played in ${n.rest} days. Fresh legs.`, lean: 0 });
+    const oppNext = n.opp && DATA.nextGame[n.opp];
+    if (oppNext && oppNext.rest === 0 && oppNext.week === n.week) f.push({ icon: "🥱", title: `${n.opp} on a back-to-back`, text: `${teamName(n.opp)} played last night. Tired defenses give up more.`, lean: 1, short: `${n.opp} is on a back-to-back` });
     // minutes trend: last 5 vs his other recent games
-    const m5 = avgOf2(gs.slice(0, 5).map(g => g.min || 0)), mOld = avgOf2(gs.slice(5).map(g => g.min || 0));
+    const m5 = avgN(gs.slice(0, 5).map(g => g.min || 0)), mOld = avgN(gs.slice(5).map(g => g.min || 0));
     if (gs.length >= 8 && Math.abs(m5 - mOld) >= 3.5) {
       const up = m5 > mOld;
       f.push({ icon: up ? "📈" : "📉", title: up ? "Minutes are up" : "Minutes are down",
         text: `${m5.toFixed(1)} minutes a game in his last 5, ${up ? "up" : "down"} from ${mOld.toFixed(1)} before that. ${up ? "More time on the floor means more chances." : "Less time on the floor caps what he can do."}`,
         lean: up ? 1 : -1, short: `his minutes are ${up ? "up" : "down"} (${m5.toFixed(0)} a game lately)` });
     }
-    // teammates out: rotation players (20+ minutes) who won't play
-    const out = DATA.players.filter(x => x.team === p.team && x.id !== player.id && (x.usage || 0) >= 20 && unavailable(x));
+    // pace: both teams' possessions a game vs the league
+    const gp = n.opp && gamePace(p.team, n.opp);
+    if (gp && Math.abs(gp.pace - gp.league) >= 1.2 && !/Turnovers|Steals|Blocked/.test(p.stat)) {
+      const fast = gp.pace > gp.league;
+      f.push({ icon: fast ? "🏃" : "🐢", title: fast ? "Fast-paced matchup" : "Slow-paced matchup",
+        text: `These teams average about ${gp.pace.toFixed(1)} possessions a game (league ${gp.league.toFixed(1)}). ${fast ? "More possessions, more chances to stack stats." : "Fewer possessions to work with."}`,
+        lean: fast ? 1 : -1, short: fast ? "it's a fast-paced matchup" : "it's a slow-paced matchup" });
+    }
+    // defense: what this team allows his position, vs the league
+    const allowed = n.opp && DATA.defAvg && DATA.defAvg[n.opp] && DATA.defAvg[n.opp][player.pos] && DATA.defAvg[n.opp][player.pos][p.stat];
+    const lg = leagueAllowed(player.pos, p.stat);
+    if (allowed != null && lg) {
+      const diff = (allowed - lg) / lg;
+      if (Math.abs(diff) >= 0.08) f.push({ icon: diff > 0 ? "🎯" : "🧱", title: `${n.opp} ${diff > 0 ? "gives up" : "shuts down"} ${p.stat} to ${player.pos}s`,
+        text: `${teamName(n.opp)} allow <b>${allowed}</b> ${p.stat} a game to ${player.pos === "G" ? "guards" : player.pos === "F" ? "forwards" : "centers"}, ${diff > 0 ? "above" : "below"} the league average of ${lg.toFixed(1)} (${Math.abs(diff * 100).toFixed(0)}% ${diff > 0 ? "more" : "less"}).`,
+        lean: diff > 0 ? 1 : -1, short: `${n.opp} allows ${allowed} to ${player.pos}s` });
+    }
+    // teammates out: rotation players who won't play, and his numbers without the biggest one
+    const out = rotationOut(p.team).filter(x => x.id !== player.id);
     if (out.length) {
-      const top = out.sort((a, b) => b.usage - a.usage).slice(0, 3);
-      // his numbers in games the biggest one missed
-      const star = top[0], starDays = new Set(star.games.map(g => g.week));
-      const without = gs.filter(g => !starDays.has(g.week)).map(g => g[p.stat] ?? 0);
-      const withHim = gs.filter(g => starDays.has(g.week)).map(g => g[p.stat] ?? 0);
-      const shown = without.length >= 2 && withHim.length >= 2;
-      const wAvg = avgOf2(without), hAvg = avgOf2(withHim);
-      f.push({ icon: "🚪", title: `${top.map(x => x.name.split(" ").slice(-1)[0]).join(", ")} ${top.length > 1 ? "are" : "is"} out`,
+      const top = out.slice(0, 3);
+      // compare against whichever missing teammate we have enough games for (biggest minutes first)
+      const pick = top.map(x => ({ x, sp: withoutSplit(player, x, p.stat) })).find(y => y.sp.n >= 2 && y.sp.hn >= 2) || { x: top[0], sp: withoutSplit(player, top[0], p.stat) };
+      const star = pick.x, sp = pick.sp;
+      const shown = sp.n >= 2 && sp.hn >= 2;
+      f.push({ icon: "🚪", title: `${top.map(x => lastName(x.name)).join(", ")} ${top.length > 1 ? "are" : "is"} out`,
         text: `${top.map(x => `${x.name} (${x.usage} min a game)`).join(", ")} won't play. Those minutes and shots go to someone.` +
-          (shown ? ` Without ${star.name.split(" ").slice(-1)[0]} this season: <b>${wAvg.toFixed(1)}</b> ${p.stat} a game (${without.length} games) vs ${hAvg.toFixed(1)} with him.` : ""),
-        lean: shown ? (wAvg > hAvg * 1.08 ? 1 : wAvg < hAvg * 0.92 ? -1 : 0) : 1,
-        short: shown ? `he averages ${wAvg.toFixed(1)} without ${star.name.split(" ").slice(-1)[0]}` : `${star.name.split(" ").slice(-1)[0]} is out` });
+          (shown ? ` Without ${lastName(star.name)} this season: <b>${sp.w.toFixed(1)}</b> ${p.stat} in ${sp.wMin.toFixed(0)} minutes (${sp.n} games), vs ${sp.h.toFixed(1)} in ${sp.hMin.toFixed(0)} minutes with him.` : ""),
+        lean: shown ? (sp.w > sp.h * 1.08 ? 1 : sp.w < sp.h * 0.92 ? -1 : 0) : 1,
+        short: shown ? `he averages ${sp.w.toFixed(1)} without ${lastName(star.name)}` : `${lastName(star.name)} is out` });
     }
     return f;
   }
@@ -6162,7 +6217,7 @@
     }
 
     // 4. Defense rank this season
-    if (p.defRank) {
+    if (p.defRank && !(NBA && DATA.defAvg)) {
       const soft = p.defRank >= 22, tough = p.defRank <= 10;
       f.push({ icon: "🛡️", title: sacks ? `${opp} line: #${p.defRank} of ${NTEAMS}` : `${opp} defense: #${p.defRank} of ${NTEAMS}`,
         text: sacks ? (soft ? "Gives up lots of sacks." : tough ? "Protects the QB well." : "Middle of the pack.")
@@ -7853,6 +7908,10 @@
   function playerNuggets(pl, stat) {
     const out = [];
     if (!pl) return out;
+    if (NBA && !unavailable(pl)) {
+      const p = byId(propId(pl.id, stat || mainStat(pl)));
+      return p ? nbaFactors(p, pl).filter(x => x.lean).map(x => ({ ...x, text: stripTags(x.text), weight: 1 })) : out;
+    }
     if (unavailable(pl)) return [{ icon: "🚫", title: isOut(pl) ? "He's out" : "Not playing lately", weight: 5, lean: -2,
       short: isOut(pl) ? `he's ${injuryOf(pl)}` : `he hasn't played since ${NBA ? wkLabel(pl.games[0].week) : "week " + pl.games[0].week}`,
       text: isOut(pl) ? `${injuryOf(pl)}. Don't play this one.` : `His team has played ${weeksAway(pl)} games since his last one (week ${pl.games[0].week}). He may be hurt, on IR or benched. Check his status before you play him.` }];
@@ -7983,6 +8042,12 @@
       const inMix = st => ["division", "wildcard", "bubble"].includes(st);
       if (inMix(A.status) && inMix(H.status) && A.left <= 6) out.push(`Both teams are in the playoff mix, so expect playoff intensity.`);
     }
+    if (NBA) {
+      const gp = gamePace(g.away, g.home);
+      if (gp && Math.abs(gp.pace - gp.league) >= 1.2) out.push(gp.pace > gp.league ? `🏃 Fast pace: about ${gp.pace.toFixed(1)} possessions a game between them (league ${gp.league.toFixed(1)}). Good for overs.` : `🐢 Slow pace: about ${gp.pace.toFixed(1)} possessions (league ${gp.league.toFixed(1)}). Points could be scarce.`);
+      [g.away, g.home].forEach(t => { const n = DATA.nextGame[t]; if (n && n.rest === 0 && String(n.week) === String(g.week)) out.push(`😮‍💨 ${teamName(t)} are on the second night of a back-to-back.`); });
+      [g.away, g.home].forEach(t => { const o = rotationOut(t); if (o.length) out.push(`🚪 ${teamName(t)} without ${o.slice(0, 2).map(x => x.name).join(" and ")}. Minutes and shots open up for the rest.`); });
+    }
     const last = (g.h2h || [])[0];
     if (last) {
       const win = last.homeScore > last.awayScore ? last.home : last.away;
@@ -8053,6 +8118,9 @@
         ${A && A.ats ? row("Against spread", recTxt(A.ats), recTxt(H.ats)) : ""}
         ${A && A.ou ? row("Over / under", recTxt(A.ou), recTxt(H.ou)) : ""}
         ${row("Vegas expects", implied(g.away), implied(g.home))}
+        ${NBA && A && H && A.pace ? row("Pace (possessions)", `${A.pace} <span class="muted small">#${A.paceRank}</span>`, `${H.pace} <span class="muted small">#${H.paceRank}</span>`)
+          + row("Offense (pts / 100)", `${A.ortg} <span class="muted small">#${A.ortgRank}</span>`, `${H.ortg} <span class="muted small">#${H.ortgRank}</span>`)
+          + row("Defense (allowed / 100)", `${A.drtg} <span class="muted small">#${A.drtgRank}</span>`, `${H.drtg} <span class="muted small">#${H.drtgRank}</span>`) : ""}
         ${teamRz(g.away) && teamRz(g.home) ? row("Red-zone trips / game", teamRz(g.away).trips, teamRz(g.home).trips) + row("Red-zone TD %", teamRz(g.away).tdPct + "%", teamRz(g.home).tdPct + "%") + row("RZ TD % allowed", teamRz(g.away).allowTdPct + "%", teamRz(g.home).allowTdPct + "%") : ""}
       </div>` : `<div class="muted small">Records show up after the next data update.</div>`;
 
@@ -8065,12 +8133,18 @@
       : o.total <= LOW_TOTAL ? `🧱 <b>Grind-it-out setup</b> (total ${o.total}). ${NBA ? "Slower pace: points may be scarce." : "Points and passing yards may be scarce."}`
       : `⚖️ <b>Normal scoring environment</b> (total ${o.total}).`;
 
-    const h2h = (g.h2h || []).map(m => {
+    const nbaH2h = !NBA ? null : (() => {
+      const seen = {};
+      DATA.players.filter(x => x.team === g.home).forEach(x => x.games.forEach(gm => { if (gm.opp === g.away && !(gm.week in seen)) seen[gm.week] = gm.margin; }));
+      return Object.entries(seen).sort((a, b) => b[0] - a[0]).map(([d, m]) =>
+        `<div class="row"><span>${wkLabel(d)}</span><span><b>${m > 0 ? g.home : g.away}</b> won by ${Math.abs(m)}</span></div>`).join("") || `<div class="muted small">First meeting this season.</div>`;
+    })();
+    const h2h = nbaH2h || (g.h2h || []).map(m => {
       const win = m.homeScore > m.awayScore ? m.home : m.away;
       return `<div class="row"><span>${m.season === DATA.season ? `Week ${m.week}` : `${m.season}, Wk ${m.week}`}</span><span>${m.away} ${m.awayScore} @ ${m.home} ${m.homeScore} · <b>${win}</b></span></div>`;
     }).join("") || `<div class="muted small">They haven't played recently.</div>`;
 
-    const outs = t => teamInjuryList(t).filter(i => /^(Out|IR|Doubtful)$/.test(i.status) && /^(QB|RB|WR|TE|T|G|C|CB|S|DE|DT|LB|EDGE)$/.test(i.pos)).slice(0, 4);
+    const outs = t => teamInjuryList(t).filter(i => /^(Out|IR|Doubtful)$/.test(i.status) && (NBA || /^(QB|RB|WR|TE|T|G|C|CB|S|DE|DT|LB|EDGE)$/.test(i.pos))).slice(0, NBA ? 6 : 4);
     const absences = [g.away, g.home].map(t => {
       const list = outs(t);
       return `<div class="small"><b>${t}:</b> ${list.length ? list.map(i => `${i.name} (${i.pos}, ${i.status})`).join(", ") : "nobody key"}</div>`;
@@ -8119,13 +8193,20 @@
           <div class="small">${[raceText(g.away), raceText(g.home)].filter(Boolean).join(" ") || "Standings show up after the next data update."}</div></div>
         <div class="mb-sec"><div class="mb-h">📋 Tale of the tape</div>${tape}</div>
         <div class="mb-sec"><div class="mb-h">💥 Blowout potential</div>${meter}${env ? `<div class="small" style="margin-top:6px">${env}</div>` : ""}</div>
-        <div class="mb-sec"><div class="mb-h">🐎 Backfields</div>${[g.away, g.home].map(t => {
+        ${NBA ? `<div class="mb-sec"><div class="mb-h">🚪 Who eats when a star sits</div>${[g.away, g.home].map(t => {
+          const we = whoEats(t);
+          if (!we.length) return `<div class="small" style="margin-bottom:6px"><b>${teamChip(t)}</b> <span class="muted">Full rotation available.</span></div>`;
+          return we.map(({ star, gains }) => `<div class="small" style="margin-bottom:8px"><b>${teamChip(t)}</b> without <b>${star.name}</b> <span class="muted">(${isOut(star) ? injuryOf(star) : "not playing lately"})</span>
+            ${gains.length ? gains.map(x => `<div style="margin-top:3px">• <b class="leg-link" data-openprop="${propId(x.m.id, x.st)}">${x.m.name}</b>: <b>${x.w.toFixed(1)}</b> ${x.st} without him vs ${x.h.toFixed(1)} with (${x.n} games, ${x.wMin.toFixed(0)} min)</div>`).join("")
+              : `<div class="muted" style="margin-top:3px">Not enough games without him yet to see who steps up.</div>`}</div>`).join("");
+        }).join("")}</div>` : ""}
+        ${NBA ? "" : `<div class="mb-sec"><div class="mb-h">🐎 Backfields</div>${[g.away, g.home].map(t => {
           const bf = backfield(t);
           const back = DATA.players.filter(x => x.team === t && ["RB", "WR", "TE"].includes(x.pos) && returning(x));
           return `<div class="small" style="margin-bottom:8px"><b>${teamChip(t)}</b> ${bf ? backfieldText(bf).map(x => `<div style="margin-top:3px">${x}</div>`).join("") : `<div class="muted">One-back show or not enough games.</div>`}${back.map(x => `<div style="margin-top:3px">🔙 <b>${x.name}</b> is back after missing ${missedRecent(x)} game${missedRecent(x) > 1 ? "s" : ""}.</div>`).join("")}</div>`;
-        }).join("")}</div>
-        <div class="mb-sec"><div class="mb-h">📉📈 Line moves</div>${lineMovesHtml}</div>
-        <div class="mb-sec"><div class="mb-h">🏈 Likely scorers</div>${scorersHtml}</div>
+        }).join("")}</div>`}
+        ${NBA ? "" : `<div class="mb-sec"><div class="mb-h">📉📈 Line moves</div>${lineMovesHtml}</div>
+        <div class="mb-sec"><div class="mb-h">🏈 Likely scorers</div>${scorersHtml}</div>`}
         <div class="mb-sec"><div class="mb-h">🎯 Player angles</div>${anglesHtml}</div>
         <div class="mb-sec"><div class="mb-h">📰 Latest news</div><div data-newsfor="game:${g.away},${g.home}">${newsSlotHtml("game:" + g.away + "," + g.home)}</div></div>
         <div class="mb-sec"><div class="mb-h">🩹 Key absences</div>${absences}</div>
@@ -8190,6 +8271,12 @@
   function raceText(abbr) {
     const r = teamInfo(abbr);
     if (!r) return "";
+    if (NBA) {
+      const hot = /^W[3-9]/.test(r.streak) ? `, won ${r.streak.slice(1)} straight` : /^L[3-9]/.test(r.streak) ? `, lost ${r.streak.slice(1)} straight` : "";
+      const sd = r.seed, ord = n => n + (["th", "st", "nd", "rd"][(n % 100 - 20) % 10] || ["th", "st", "nd", "rd"][n % 100] || "th");
+      const where = !sd ? "" : sd <= 6 ? `${ord(sd)} in the ${r.conf}: in a playoff spot` : sd <= 10 ? `${ord(sd)} in the ${r.conf}: play-in range` : `${ord(sd)} in the ${r.conf}${r.gb ? `, ${r.gb} games back` : ""}`;
+      return `${teamName(abbr)} (${recordOf(r)}${hot})${where ? `, ${where}` : ""}.`;
+    }
     const name = teamName(abbr);
     const rec = `${name} (${recordOf(r)}`;
     const hot = /^W[3-9]/.test(r.streak) ? `, won ${r.streak.slice(1)} straight` : /^L[3-9]/.test(r.streak) ? `, lost ${r.streak.slice(1)} straight` : "";
