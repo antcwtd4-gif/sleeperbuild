@@ -10,6 +10,7 @@ Each alert is sent once (remembered in notify_sent.json, kept by the workflow ca
 Does nothing without the alerts server (push_url.txt + CLOUDFLARE_API_TOKEN).
 """
 import base64
+import calendar
 import hashlib
 import json
 import os
@@ -262,6 +263,78 @@ def alerts_for(device, data, games, players_by_id):
     return out
 
 
+# ---------------------------------------------------------------- pregame check-in
+PREGAME_WINDOW = (20, 100)           # minutes before kickoff (inactives come out ~90 min before)
+RETURN_RE = re.compile(r"practic\w*\s+fully|full(y)?\s+practic|full participant|did everything|on track to play|expected to play|will play|returning|activated|cleared", re.I)
+
+
+def player_status(pl, data):
+    """(level, text): level 0 = fine, 1 = worth a look, 2 = not playing."""
+    if not pl:
+        return 0, ""
+    inj = pl.get("injury") or ""
+    if re.match(r"(out|injured reserve|suspen|pup|inactive)", inj, re.I):
+        return 2, inj
+    if re.match(r"doubtful", inj, re.I):
+        return 2, inj
+    if re.match(r"questionable", inj, re.I):
+        return 1, inj
+    games = pl.get("games") or []
+    if games:
+        team_last = max((p["games"][0]["week"] for p in data.get("players") or [] if p.get("team") == pl.get("team") and p.get("games")), default=0)
+        gap = team_last - games[0]["week"]
+        note = (pl.get("note") or {}).get("t", "")
+        if gap >= 2 and not RETURN_RE.search(note):
+            return 1, f"hasn't played since week {games[0]['week']}"
+    return 0, ""
+
+
+def pregame_alerts(device, data, players_by_id):
+    """One check-in per slip, per kickoff, about an hour before."""
+    now = time.time()
+    kick = {}                                            # (week, team) -> kickoff timestamp
+    for wk, away, home, ko in data.get("schedule") or []:
+        try:
+            t = calendar.timegm(time.strptime(ko, "%Y-%m-%dT%H:%MZ"))
+        except Exception:
+            continue
+        kick[(int(wk), away)] = kick[(int(wk), home)] = t
+    out = []
+    for slip in device.get("slips") or []:
+        groups = {}
+        for leg in slip.get("legs") or []:
+            wk = leg.get("week")
+            t = kick.get((int(wk), leg.get("team"))) if wk is not None else None
+            if t is None:
+                nxt = (data.get("nextGame") or {}).get(leg.get("team")) or {}
+                t = kick.get((int(nxt["week"]), leg.get("team"))) if nxt.get("week") is not None else None
+            if t is None:
+                continue
+            mins = (t - now) / 60
+            if PREGAME_WINDOW[0] <= mins <= PREGAME_WINDOW[1]:
+                groups.setdefault(int(t), []).append(leg)
+        for t, legs in groups.items():
+            issues = []
+            for leg in legs:
+                level, text = player_status(players_by_id.get(str(leg.get("id", "")).split("|")[0]), data)
+                if level:
+                    issues.append((level, leg, text))
+            name = slip.get("name", "Your slip")
+            mins = max(5, round((t - now) / 60 / 5) * 5)
+            if not issues:
+                msg = {"title": f"✅ {name}: everyone's good to go",
+                       "body": f"{'Your guy in this game is' if len(legs) == 1 else 'Both your guys in this game are' if len(legs) == 2 else f'All {len(legs)} of your guys in this game are'} good to go. Kickoff in about {mins} min. Good luck! 🍀"}
+            else:
+                worst = max(i[0] for i in issues)
+                last = lambda nm: re.sub(r"\s+(jr\.?|sr\.?|ii|iii|iv|v)$", "", nm or "", flags=re.I).split(" ")[-1]
+                lines = [f"{'🚫' if lvl == 2 else '⚠️'} {last(leg.get('name'))}: {text}" for lvl, leg, text in sorted(issues, key=lambda x: -x[0])]
+                msg = {"title": f"{'🚫' if worst == 2 else '⚠️'} {name}: check before kickoff",
+                       "body": " · ".join(lines[:3]) + (f" (+{len(lines) - 3} more)" if len(lines) > 3 else "")
+                       + (". Most apps void a leg if he doesn't play." if worst == 2 else ". Inactives drop about 90 min before kickoff.")}
+            out.append((f"pregame|{slip.get('id')}|{t}", {**msg, "tag": f"pregame-{slip.get('id')}"}))
+    return out
+
+
 def main():
     token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
     url_file = os.path.join(HERE, "push_url.txt")
@@ -291,7 +364,10 @@ def main():
     gone, total = [], 0
     for dev in devices:
         seen_key = f"{dev['id']}|__seen"
-        todo = [(k, m) for k, m in alerts_for(dev, data, games, players_by_id) if f"{dev['id']}|{k}" not in sent]
+        found = alerts_for(dev, data, games, players_by_id)
+        if (dev.get("prefs") or {}).get("pregame", True):
+            found += pregame_alerts(dev, data, players_by_id)
+        todo = [(k, m) for k, m in found if f"{dev['id']}|{k}" not in sent]
         first_time = seen_key not in sent
         sent[seen_key] = int(time.time())
         if first_time:

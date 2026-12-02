@@ -4892,7 +4892,7 @@
   const PUSH_URL = "__PUSH_URL__";
   const alertsReady = /^https:\/\//.test(PUSH_URL);
   let alertsOn = load("alertsOn", false);
-  let alertPrefs = load("alertPrefs", { legs: true, injuries: true, lines: true });
+  let alertPrefs = load("alertPrefs", { legs: true, injuries: true, lines: true, pregame: true });
   const deviceId = load("deviceId", null) || (() => { const id = "d" + Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join(""); save("deviceId", id); return id; })();
   const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   const b64ToBytes = s => { const p = (s + "===".slice((s.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/"); return Uint8Array.from(atob(p), c => c.charCodeAt(0)); };
@@ -4954,7 +4954,7 @@
       <button class="alerts-on-btn" data-alertson>Turn on</button></div>`;
     const t = (k, label) => `<label class="al-pref"><input type="checkbox" data-alertpref="${k}" ${alertPrefs[k] !== false ? "checked" : ""}> ${label}</label>`;
     const synced = load("alertsSynced", 0);
-    return `<div class="alerts-card on"><div><b>🔔 Alerts are on</b>${!synced ? ` <span style="color:var(--yellow);font-size:12px">· not connected yet <button class="link-btn" data-alertson>retry</button></span>` : ""}<div class="al-prefs">${t("legs", "✅ Legs & slips")}${t("injuries", "🚫 Injuries")}${t("lines", "📉 Line moves")}</div>
+    return `<div class="alerts-card on"><div><b>🔔 Alerts are on</b>${!synced ? ` <span style="color:var(--yellow);font-size:12px">· not connected yet <button class="link-btn" data-alertson>retry</button></span>` : ""}<div class="al-prefs">${t("legs", "✅ Legs & slips")}${t("pregame", "🏈 Pregame check")}${t("injuries", "🚫 Injuries")}${t("lines", "📉 Line moves")}</div>
       <div class="muted small">Checked every 10–20 min during games. <button class="link-btn" data-alerttest>📨 Send me a test</button> · <button class="link-btn" data-alertlocal>🔔 Test on this phone</button></div></div><button class="alerts-off-btn" data-alertsoff>Turn off</button></div>`;
   }
   document.addEventListener("click", e => {
