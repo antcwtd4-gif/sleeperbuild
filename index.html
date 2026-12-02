@@ -7423,7 +7423,9 @@
         const id = propId(pid, st);
         if (!hasLogs(id)) return;
         const p = byId(id), fl = fairLine(p);
-        if (!fl.real && fl.avg != null && fl.avg < (MIN_AVG[st] || 0)) return;
+        const v10 = p.logs.slice(0, 10).filter(x => typeof x === "number");
+        const avg10 = v10.reduce((a, b) => a + b, 0) / (v10.length || 1);
+        if (!/TD/.test(st) && avg10 < (MIN_AVG[st] || 0)) return;       // bench-size lines aren't worth ranking
         const b = { ...bestSide(id, fl.line), line: fl.line, real: fl.real };
         if (b.n >= 5 && (!best || b.pct > best.pct)) best = b;
       });
