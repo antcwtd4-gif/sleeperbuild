@@ -742,14 +742,14 @@ def stat_values(row):
 # =========================================================
 ODDS_BASE = "https://api.oddspapi.io/v4"
 NFL_SPORT, NFL_TOURNAMENT = 14, 31
-MONTHLY_BUDGET = 230                       # stop a little under the 250 limit
+MONTHLY_BUDGET = 4500                      # paid plan: ~5,000 a month (keeps room for NBA later)
 FIXTURES_EVERY_HOURS = 48                  # the schedule (8 days ahead) rarely changes: every 2 days
 # Each game's lines are pulled twice: ~2.5 days out (the opening line) and a few
 # hours before kickoff (the closing line). 2 pulls x ~16 games a week + a schedule
 # check every 2 days = ~150 a month. The rest of the 250 fills in past weeks'
 # lines from OddsPapi's history (see backfill_history).
-LINE_PULLS_AT_HOURS = [60, 24, 5]
-MID_PULL = 24        # the day-before check only runs once past weeks are filled in
+LINE_PULLS_AT_HOURS = [72, 48, 36, 24, 18, 12, 8, 5, 3, 1.5]   # paid plan: check often so moves show up within hours
+MID_PULL = None      # (free plan only: held back the day-before check)
 PP_STATS = [                               # PrizePicks market name -> our stat
     (r"rush(ing)?\s*\+\s*rec(eiving)?\s*(yards|yds)|rush\s*\+\s*rec\s*yds", "Rush + Rec Yds"),
     (r"pass(ing)?\s*(touchdowns|tds?)|^td\s*passes", "Pass TDs"),
@@ -984,8 +984,8 @@ def _month_spare(used):
     return MONTHLY_BUDGET - used - int(_daily_need() * days_left + 0.999) - 5
 
 
-BACKFILL_WEEKS = 3            # how many recent finished weeks to fill in (fits the monthly budget)
-BACKFILL_PER_RUN = 6          # the history endpoint wants 5 seconds between calls
+BACKFILL_WEEKS = 18           # paid plan: fill in every finished week this season
+BACKFILL_PER_RUN = 15          # the history endpoint wants 5 seconds between calls
 
 
 def backfill_history(call, cache, schedule, used_now):
