@@ -177,6 +177,7 @@ def read_box(game_id):
                     "to": int(num(v.get("turnovers"))), "pm": int(num(v.get("plusMinus"))),
                     "3m": int(num(made3[0])), "3a": int(num(made3[-1])),
                     "fga": int(num(fg[-1])), "fta": int(num(ft[-1])),
+                    "oreb": int(num(v.get("offensiveRebounds"))),
                 })
     return rows
 
@@ -279,6 +280,9 @@ def main():
         cache = {}
     if cache.get("season") != start.year:
         cache = {"season": start.year}
+    if cache.get("boxv") != 2:                 # v2 box scores keep offensive rebounds (for pace)
+        cache.pop("boxes", None)
+        cache["boxv"] = 2
 
     print("NBA 1) Schedule")
     games = schedule(cache, today)
@@ -330,12 +334,38 @@ def main():
         del players[pid]
     print(f"  {len(players)} players with real minutes")
 
+    # ---- pace + ratings: possessions = FGA + 0.44 x FTA + turnovers - offensive rebounds ----
+    tot = defaultdict(lambda: {"g": 0, "poss": 0.0, "pts": 0, "opp_pts": 0, "opp_poss": 0.0})
+    for gid, g in finals.items():
+        rows = boxes.get(gid) or []
+        side = {}
+        for t in (g["home"], g["away"]):
+            rs = [r for r in rows if r["team"] == t]
+            side[t] = sum(r["fga"] + 0.44 * r["fta"] + r["to"] - r.get("oreb", 0) for r in rs)
+        if not all(side.values()):
+            continue
+        for t, o, us, them in ((g["home"], g["away"], g["hs"], g["as"]), (g["away"], g["home"], g["as"], g["hs"])):
+            x = tot[t]
+            x["g"] += 1; x["poss"] += side[t]; x["pts"] += us; x["opp_pts"] += them; x["opp_poss"] += side[o]
+    adv = {}
+    for t, x in tot.items():
+        if x["g"]:
+            adv[t] = {"pace": round((x["poss"] + x["opp_poss"]) / 2 / x["g"], 1),
+                      "ortg": round(x["pts"] / x["poss"] * 100, 1), "drtg": round(x["opp_pts"] / x["opp_poss"] * 100, 1)}
+    for key, best_high in (("pace", True), ("ortg", True), ("drtg", False)):
+        for rank, t in enumerate(sorted(adv, key=lambda t: adv[t][key], reverse=best_high), start=1):
+            adv[t][key + "Rank"] = rank           # pace #1 = fastest, ortg #1 = best offense, drtg #1 = best defense
+    print(f"  pace + ratings for {len(adv)} teams")
+
     # ---- defense ranks: 1 = allows the fewest of that stat to that position ----
     def_ranks = defaultdict(dict)
+    def_avg = defaultdict(dict)                 # what each defense allows a game to each position
     for pos in ("G", "F", "C"):
         teams = [t for (t, ps) in def_totals if ps == pos]
         for stat in STATS:
             per_game = {t: def_totals[(t, pos)][stat] / max(len(def_games[(t, pos)]), 1) for t in teams}
+            for t, v in per_game.items():
+                def_avg[t].setdefault(pos, {})[stat] = round(v, 1)
             for rank, t in enumerate(sorted(per_game, key=lambda t: per_game[t]), start=1):
                 def_ranks[t].setdefault(pos, {})[stat] = rank
 
@@ -355,6 +385,23 @@ def main():
                        "homeRec": [sum(1 for x in res if x[4] and x[1] == "W"), sum(1 for x in res if x[4] and x[1] == "L"), 0],
                        "roadRec": [sum(1 for x in res if not x[4] and x[1] == "W"), sum(1 for x in res if not x[4] and x[1] == "L"), 0],
                        "status": "early", "days": [x[0] for x in res[-6:]]}
+
+    for t, a in adv.items():
+        if t in teams:
+            teams[t].update(a)
+    try:
+        st = get_json("https://site.api.espn.com/apis/v2/sports/basketball/nba/standings")
+        for conf in st.get("children") or []:
+            cname = "East" if "East" in conf.get("name", "") else "West"
+            for e in (conf.get("standings") or {}).get("entries") or []:
+                t = (e.get("team") or {}).get("abbreviation")
+                vals = {x.get("name"): x.get("value") for x in e.get("stats") or []}
+                if t in teams:
+                    teams[t].update({"conf": cname, "seed": int(vals.get("playoffSeed") or 0) or None,
+                                     "gb": vals.get("gamesBehind")})
+        print("  standings: conference seeds added")
+    except Exception as err:
+        print(f"  standings didn't work ({err})")
 
     # ---- next game per team + today's slate ----
     upcoming = sorted([g for g in games if not g["done"]], key=lambda g: g["start"])
@@ -380,6 +427,23 @@ def main():
                                "awayScore": g.get("as"), "homeScore": g.get("hs"),
                                "odds": g.get("odds") or {}, "espn": g["id"]})
     week_games.sort(key=lambda g: (g["day"], g["time"]))
+    need = [g for g in week_games if g["homeScore"] is None and not (g["odds"] or {}).get("total")]
+    def pick_odds(g):
+        s = get_json(f"{ESPN}/summary?event={g['id']}")
+        for pc in s.get("pickcenter") or []:
+            if pc.get("overUnder") or pc.get("spread") is not None:
+                o = {"total": pc.get("overUnder"),
+                     "spread": -pc["spread"] if pc.get("spread") is not None else None,   # ESPN: - = home favored
+                     "homeML": (pc.get("homeTeamOdds") or {}).get("moneyLine"),
+                     "awayML": (pc.get("awayTeamOdds") or {}).get("moneyLine"),
+                     "book": (pc.get("provider") or {}).get("name")}
+                return o
+        return None
+    with ThreadPoolExecutor(8) as ex:
+        for g, o in zip(need, ex.map(lambda x: _safe(pick_odds, x), need)):
+            if o:
+                g["odds"] = o
+    print(f"  odds for {sum(1 for g in week_games if (g['odds'] or {}).get('total'))} of {len(week_games)} games")
     print(f"  slate: {', '.join(slate_days[:2])} ({len(week_games)} games)")
 
     # ---- injuries ----
@@ -426,6 +490,7 @@ def main():
         "updatedISO": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "players": sorted(players.values(), key=lambda p: p["name"] or ""),
         "defRanks": def_ranks,
+        "defAvg": def_avg,
         "nextGame": next_game,
         "weekGames": week_games,
         "schedule": sched,
