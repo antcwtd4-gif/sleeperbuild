@@ -417,6 +417,7 @@
     .line-edit:hover, .line-edit:focus { border-color: var(--line); background: var(--bg); outline: none; }
     .line-static, .line-static:hover { border-color: transparent; background: transparent; line-height: 1.25; cursor: pointer; user-select: none; }
     .line-row { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+    .stat-label { flex: 1; min-width: 0; font-size: 13px; font-weight: 700; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; align-self: center; }
     .stat-pick {
       flex: 1;
       min-width: 0;
@@ -663,6 +664,7 @@
       .prop .line-row { flex-direction: column; align-items: stretch; gap: 4px; margin-top: 6px; }
       .prop .line-edit { width: 100%; font-size: 24px; padding: 0 2px; }
       .prop .stat-pick { font-size: 12px; padding: 6px 6px; min-width: 0; }
+      .prop .stat-label { font-size: 12px; align-self: flex-start; padding-left: 2px; }
       .prop .dots { flex-wrap: wrap; gap: 3px; margin: 8px 0; row-gap: 4px; }
       .prop .dot { width: 8px; height: 8px; }
       .prop .dots .muted.small { font-size: 10.5px; margin-left: 3px !important; }
@@ -2971,9 +2973,7 @@
         })()}</div>
         <div class="line-row">
           <div class="line-edit line-static">${p.line}</div>
-          <select class="stat-pick" data-player="${p.playerId}">
-            ${statsFor(p.pos).map(s => `<option ${s === p.stat ? "selected" : ""}>${s}</option>`).join("")}
-          </select>
+          <span class="stat-label">${p.stat}</span>
         </div>
         <div class="dots" title="Last 5 games vs this line">
           ${p.logs.slice(0, 5).map(v =>
