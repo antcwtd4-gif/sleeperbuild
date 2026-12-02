@@ -66,8 +66,11 @@
     .logo-icon { width: 44px; height: 44px; margin: -4px 0; border-radius: 12px; object-fit: cover; border: 1.5px solid rgba(124,255,79,.5); }
     .bot-svg { border-radius: 50%; object-fit: cover; display: block; border: 1.5px solid #55607a; transition: border-color .3s, box-shadow .3s; }
     .bot-svg.awake { border-color: #7cff4f; box-shadow: 0 0 10px rgba(124,255,79,.45); }
-    .hero-logo { display: block; width: 100%; max-width: 360px; margin: 0 auto 14px; border-radius: 16px; border: 1.5px solid rgba(124,255,79,.35); }
+    .hero-art { position: relative; max-width: 360px; margin: 0 auto 30px; }
+    .hero-word { position: absolute; left: 50%; bottom: -26px; transform: translateX(-50%); width: 94%; filter: drop-shadow(0 4px 10px rgba(0,0,0,.6)); }
+    .hero-logo { display: block; width: 100%; max-width: 360px; margin: 0 auto; border-radius: 16px; border: 1.5px solid rgba(124,255,79,.35); }
     .logo-text { font-weight: 900; font-size: 22px; letter-spacing: -.5px; }
+    .logo-word { height: 40px; width: auto; display: block; margin: -6px 0 -6px -4px; filter: drop-shadow(0 0 8px rgba(124,255,79,.15)); }
     .logo-text span { color: var(--green); }
 
     /* The Z's float up and fade, one after another */
@@ -1307,6 +1310,7 @@
       .sport-sw button { padding: 7px 9px; font-size: 12.5px; }
       .demo-badge { font-size: 10px; padding: 5px 9px; }
       .logo-text { font-size: 19px; }
+      .logo-word { height: 32px; }
       .logo-icon { width: 38px; height: 38px; }
       .game-strip, .pills { padding: 10px 14px; }
       .layout { padding: 14px 14px 90px; gap: 14px; }
@@ -1778,7 +1782,7 @@
     <div class="logo" id="homeLogo" role="button" tabindex="0" title="Back to the home board">
       <img class="logo-icon" src="images/head.png?v=4" alt="">
 
-      <span class="logo-text">Crazy<span>Build</span></span>
+      <img class="logo-word" src="images/wordmark.png?v=5" alt="CrazyBuild">
     </div>
     <div class="sport-sw" id="sportSwitch" role="tablist" aria-label="Sport">
       <button data-sport="nfl">🏈 NFL</button><button data-sport="nba">🏀 NBA</button>
@@ -1801,7 +1805,7 @@
       <section id="hero" class="hero hidden">
         <button class="hero-x" data-herox title="Close">✕</button>
         <div id="dataBadge" class="demo-badge hero-data">NO DATA</div>
-        <img class="hero-logo" src="images/logo.jpg?v=4" alt="Jim Bot holding a phone with a slip">
+        <div class="hero-art"><img class="hero-logo" src="images/logo.jpg?v=4" alt="Jim Bot holding a phone with a slip"><img class="hero-word" src="images/wordmark.png?v=5" alt="CrazyBuild"></div>
         <div class="hero-kicker">NFL + NBA PLAYER PROPS</div>
         <h1>Build it here. Bet it there.<br><span>Watch it cash.</span> 💰</h1>
         <p>Stop tailing blind. Check who's actually been hitting, the matchups, and who's in or out. See your slip's real chance of cashing, then lock it in on PrizePicks, Underdog or whatever app you rock with. Then come back here and sweat it live with us.</p>
@@ -5598,15 +5602,22 @@
     const cw = card.width * scale, ch = card.height * scale;
     const top = 300, bottom = H - 220;
     x.drawImage(card, (W - cw) / 2, top + Math.max(0, (bottom - top - ch) / 2), cw, ch);
-    x.font = F(900, 46); x.fillStyle = "#eef0f4";
-    const t1 = "Crazy", t2 = "Build";
-    const tw = x.measureText(t1 + t2).width;
-    x.textAlign = "left"; x.fillText(t1, W / 2 - tw / 2, H - 150);
-    x.fillStyle = "#7cff4f"; x.fillText(t2, W / 2 - tw / 2 + x.measureText(t1).width, H - 150);
+    if (WORDMARK.naturalWidth) {
+      const ww = 420, wh = ww * WORDMARK.naturalHeight / WORDMARK.naturalWidth;
+      x.drawImage(WORDMARK, (W - ww) / 2, H - 150 - wh * 0.78, ww, wh);
+    } else {
+      x.font = F(900, 46); x.fillStyle = "#eef0f4";
+      const t1 = "Crazy", t2 = "Build";
+      const tw = x.measureText(t1 + t2).width;
+      x.textAlign = "left"; x.fillText(t1, W / 2 - tw / 2, H - 150);
+      x.fillStyle = "#7cff4f"; x.fillText(t2, W / 2 - tw / 2 + x.measureText(t1).width, H - 150);
+    }
     x.textAlign = "center"; x.fillStyle = "#9aa1b0"; x.font = F(600, 28);
     x.fillText("Research your picks free · " + SITE_SHORT, W / 2, H - 100);
     return c;
   }
+
+  const WORDMARK = new Image(); WORDMARK.src = "images/wordmark.png?v=5";
 
   async function drawSlipCard(legs, opts) {
     try { await document.fonts.ready; } catch {}
@@ -5724,9 +5735,12 @@
     // footer
     const fy = headH + legs.length * rowH;
     x.strokeStyle = "#2a2f3a"; x.beginPath(); x.moveTo(20, fy); x.lineTo(W - 20, fy); x.stroke();
-    x.font = F(900, 19); x.fillStyle = "#eef0f4"; x.fillText("Crazy", 20, fy + 42);
-    const sw = x.measureText("Crazy").width;
-    x.fillStyle = "#7cff4f"; x.fillText("Build", 20 + sw, fy + 42);
+    if (WORDMARK.naturalWidth) x.drawImage(WORDMARK, 14, fy + 14, 128, 128 * WORDMARK.naturalHeight / WORDMARK.naturalWidth);
+    else {
+      x.font = F(900, 19); x.fillStyle = "#eef0f4"; x.fillText("Crazy", 20, fy + 42);
+      const sw = x.measureText("Crazy").width;
+      x.fillStyle = "#7cff4f"; x.fillText("Build", 20 + sw, fy + 42);
+    }
     x.fillStyle = "#8b91a1"; x.font = F(600, 11);
     x.fillText(SITE_SHORT, 20, fy + 64);
     const chance = won ? 100 : lost ? 0 : lv.reduce((a, l) => a * l.chance / 100, 1) * 100;
