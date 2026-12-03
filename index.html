@@ -1438,6 +1438,21 @@
     .gl-v { font-size: 24px; font-weight: 900; margin-left: auto; padding: 0 4px; }
     .gl-p.right .gl-v { margin-left: 0; margin-right: auto; }
     .gl-star { margin-right: 3px; }
+    /* On the floor (NBA live) */
+    .on-court { margin: 14px 0 4px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+    .on-court h4 { margin: 0 0 8px; }
+    .oc-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .oc-team { font-weight: 800; display: flex; align-items: center; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+    .oc-team .badge { width: 26px; height: 26px; min-width: 26px; font-size: 10px; }
+    .oc-p { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; min-width: 0; }
+    .oc-p:last-child { border-bottom: none; }
+    .oc-p .badge { width: 30px; height: 30px; min-width: 30px; font-size: 11px; }
+    .oc-p.mine { background: rgba(124,255,79,.08); border-radius: 8px; padding-left: 4px; }
+    .oc-who { min-width: 0; flex: 1; }
+    .oc-who b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+    .oc-line { font-variant-numeric: tabular-nums; }
+    .oc-foul { color: #ff5a5a; font-weight: 800; }
+    @media (max-width: 600px) { .oc-cols { gap: 8px; } .oc-p .badge { display: none; } .oc-p { font-size: 12px; } }
     .gl-last { display: none; }
     .gl-p .badge { width: 34px; height: 34px; min-width: 34px; font-size: 12px; }
     .gl-teams .badge { width: 26px; height: 26px; min-width: 26px; font-size: 10px; }
@@ -4108,6 +4123,34 @@
     });
   }
 
+  // Who's on the floor right now: ESPN marks the 5 players in the game per team as "active"
+  function onCourtHtml(eventId, g) {
+    const sum = liveSummary[eventId];
+    if (!sum || !sum.boxscore || !sum.boxscore.players) return "";
+    const mine = new Set(allMyLegs().map(l => normName(l.name)));
+    const side = abbr => {
+      const t = sum.boxscore.players.find(x => x.team && fixTeam(x.team.abbreviation) === abbr);
+      const grp = t && (t.statistics || [])[0];
+      if (!grp) return null;
+      const at = (a, lab) => { const i = (grp.labels || []).indexOf(lab); return i < 0 || !a.stats ? "0" : String(a.stats[i] ?? "0"); };
+      const five = (grp.athletes || []).filter(a => a.active && !a.didNotPlay && !a.ejected);
+      if (!five.length) return null;
+      return `<div><div class="oc-team">${teamChip(abbr)}</div>${five.map(a => {
+        const ath = a.athlete || {}, name = ath.displayName || "";
+        const pf = Number(at(a, "PF")) || 0;
+        const star = mine.has(normName(name)) ? "⭐ " : "";
+        return `<div class="oc-p ${star ? "mine" : ""}">${teamBadge({ team: abbr, name })}
+          <div class="oc-who"><b>${star}${ath.shortName || name}</b>
+            <span class="muted small">${ath.position ? ath.position.abbreviation : ""} · ${at(a, "MIN")} min</span>
+            <div class="small oc-line">${at(a, "PTS")} PTS · ${at(a, "REB")} REB · ${at(a, "AST")} AST${pf ? ` · <span class="${pf >= 5 ? "oc-foul" : "muted"}">${pf} PF${pf >= 5 ? " ⚠️" : ""}</span>` : ""}</div>
+          </div></div>`;
+      }).join("")}</div>`;
+    };
+    const away = side(g.away), home = side(g.home);
+    if (!away && !home) return "";
+    return `<div class="on-court"><h4>🏀 On the floor</h4><div class="oc-cols">${away || "<div></div>"}${home || "<div></div>"}</div></div>`;
+  }
+
   function leadersHtml(eventId, g) {
     const rows = gameLeaders(eventId, g);
     if (!rows) return "";
@@ -4172,6 +4215,7 @@
           </div>
           <aside class="gc-side mini-slips" id="gcSide">${miniSlipsHtml()}</aside>
         </div>
+        ${NBA && L.state === "in" ? (() => { try { return onCourtHtml(L.eventId, g); } catch (err) { return ""; } })() : ""}
         ${leadersHtml(L.eventId, g)}
         <div class="gc-cols">
           <div>
