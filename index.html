@@ -5005,27 +5005,25 @@
   }
 
   // =========================================================
-  // THE HUB: NFL, fantasy and gaming headlines in one spot.
+  // THE HUB: NFL, NBA, fantasy and gaming headlines in one spot.
   // The hourly update collects every feed (data.js -> DATA.hub). When the Hub
   // is open, the feeds that allow it (ESPN, CBS, RotoWire) are also pulled
   // straight from the phone so the newest stories show up between updates.
   // Tapping a story opens it on the original site.
   // =========================================================
   const HUB_MAIN = NBA ? "nba" : "nfl";        // the sport's own news tab
-  const HUB_TABS = [["top", "🔥 Top"], [HUB_MAIN, NBA ? "🏀 NBA" : "🏈 NFL"], ["inj", "🚑 Injuries"], ["fantasy", "📊 Fantasy"], ["games", "🎮 Gaming"], ["tv", "🎬 Movies & TV"]];
-  const HUB_LIVE = NBA ? [
+  const HUB_OTHER = NBA ? "nfl" : "nba";       // the other sport's news gets its own tab too
+  const HUB_TABS = [["top", "🔥 Top"], [HUB_MAIN, NBA ? "🏀 NBA" : "🏈 NFL"], [HUB_OTHER, NBA ? "🏈 NFL" : "🏀 NBA"], ["inj", "🚑 Injuries"], ["fantasy", "📊 Fantasy"], ["games", "🎮 Gaming"], ["tv", "🎬 Movies & TV"]];
+  const HUB_LIVE = [
     ["nba", "ESPN", "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/news?limit=40", "json"],
     ["nba", "CBS Sports", "https://www.cbssports.com/rss/headlines/nba/"],
-    ["fantasy", "ESPN Fantasy", "https://www.espn.com/espn/rss/fantasy/news"],
-    ["fantasy", "RotoWire", "https://www.rotowire.com/rss/news.php?sport=NBA"],
-  ] : [
     ["nfl", "ESPN", "https://site.api.espn.com/apis/site/v2/sports/football/nfl/news?limit=40", "json"],
     ["nfl", "CBS Sports", "https://www.cbssports.com/rss/headlines/nfl/"],
     ["fantasy", "ESPN Fantasy", "https://www.espn.com/espn/rss/fantasy/news"],
-    ["fantasy", "RotoWire", "https://www.rotowire.com/rss/news.php?sport=NFL"],
+    ["fantasy", "RotoWire", "https://www.rotowire.com/rss/news.php?sport=" + (NBA ? "NBA" : "NFL")],
   ];
   let hubTab = load("hubTab", "top");
-  let hubLive = { [HUB_MAIN]: [], fantasy: [], games: [], tv: [] }, hubLiveAt = 0;
+  let hubLive = { nfl: [], nba: [], fantasy: [], games: [], tv: [] }, hubLiveAt = 0;
   const hubKey = t => String(t).toLowerCase().replace(/\W+/g, "").slice(0, 60);
   const hubPlain = (h, n = 160) => { const d = document.createElement("div"); d.innerHTML = h || ""; const t = (d.textContent || "").replace(/\s+/g, " ").trim(); return t.length <= n ? t : t.slice(0, n).replace(/\s\S*$/, "") + "…"; };
   function hubParse(xml, source) {
@@ -5042,7 +5040,7 @@
   async function hubRefresh() {
     if (Date.now() - hubLiveAt < 5 * 60e3) return;
     hubLiveAt = Date.now();
-    const got = { nfl: [], fantasy: [], games: [] };
+    const got = { nfl: [], nba: [], fantasy: [], games: [] };
     await Promise.all(HUB_LIVE.map(async ([cat, source, url, kind]) => {
       try {
         const res = await fetch(url, { cache: "no-store" });
@@ -5057,7 +5055,7 @@
     if (!document.getElementById("hubPanel").classList.contains("hidden")) renderNewsHub();
     // ESPN stories without a photo: ask ESPN's news service for it (remembered on the phone)
     const pics = load("hubPics", {});
-    const need = [...got.nfl, ...got.fantasy].filter(x => !x.i && /espn\.com\/.*\/id\/\d+/.test(x.u));
+    const need = [...got.nfl, ...got.nba, ...got.fantasy].filter(x => !x.i && /espn\.com\/.*\/id\/\d+/.test(x.u));
     need.forEach(x => { const id = x.u.match(/\/id\/(\d+)/)[1]; if (pics[id]) x.i = pics[id]; });
     const todo = need.filter(x => !x.i).slice(0, 25);
     if (!todo.length) { renderNewsHub(); return; }
@@ -5219,7 +5217,7 @@
     const sportNews = () => { const seen = new Set(); return [HUB_MAIN, "fantasy"].flatMap(c => hubItems(c)).filter(x => { const k = hubKey(x.t); if (seen.has(k)) return false; seen.add(k); return true; }); };
     if (hubTab === "inj") list = sportNews().filter(x => HUB_INJ_RE.test(x.t + " " + (x.x || ""))).sort(newest).slice(0, 40);
     else if (hubTab !== "top") list = hubItems(hubTab).slice(0, 40);
-    else list = [HUB_MAIN, "fantasy", "games", "tv"].map(c => hubItems(c).slice(0, 10)).flat().sort(newest).slice(0, 36);
+    else list = [HUB_MAIN, HUB_OTHER, "fantasy", "games", "tv"].map(c => hubItems(c).slice(0, c === HUB_OTHER ? 6 : 10)).flat().sort(newest).slice(0, 40);
     // Stories about players on your slips go first, with a gold tag
     if (!["games", "tv"].includes(hubTab)) {
       const mine = myPlayers();
@@ -5354,10 +5352,10 @@
 
   // The Hub tile that leads the games row: how many new stories since your last visit
   function hubTileHtml() {
-    const all = [HUB_MAIN, "fantasy", "games", "tv"].flatMap(c => (DATA.hub && DATA.hub[c]) || []);
+    const all = [HUB_MAIN, HUB_OTHER, "fantasy", "games", "tv"].flatMap(c => (DATA.hub && DATA.hub[c]) || []);
     const fresh = hubSeenAt ? all.filter(x => x.d && new Date(x.d).getTime() > hubSeenAt).length : 0;
     const open = !document.getElementById("hubPanel").classList.contains("hidden");
-    return `<button class="game-box hub-tile ${open ? "active" : ""} ${fresh && !open ? "hub-fresh" : ""}" data-hubtile title="The Hub: ${NBA ? "NBA" : "NFL"}, fantasy and gaming news${fresh ? ` (${fresh} new)` : ""}">
+    return `<button class="game-box hub-tile ${open ? "active" : ""} ${fresh && !open ? "hub-fresh" : ""}" data-hubtile title="The Hub: NFL, NBA, fantasy and gaming news${fresh ? ` (${fresh} new)` : ""}">
       <div class="teams">🌐 Hub${fresh && !open ? ` <span class="hub-dot"></span>` : ""}</div>
       <div class="meta">News · Fantasy · Gaming</div>
     </button>`;

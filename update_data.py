@@ -1567,6 +1567,15 @@ def main():
     except Exception as err:
         print(f"  hub news didn't work ({err})")
         hub = {}
+    # NBA headlines for the NFL side's Hub: borrowed from the NBA data already on the site
+    try:
+        req = urllib.request.Request("https://antcwtd4-gif.github.io/sleeperbuild/nba.js", headers={"User-Agent": "sleeperbuild"})
+        with urllib.request.urlopen(req, timeout=40) as r:
+            txt = r.read().decode("utf-8")
+        hub["nba"] = (json.loads(txt[txt.index("=") + 1:].rstrip().rstrip(";")).get("hub") or {}).get("nba", [])
+        print(f"  NBA headlines: {len(hub['nba'])} from the live site")
+    except Exception as err:
+        print(f"  NBA headlines didn't work ({err})")
 
     # ---------- 6. Save data.js ----------
     data = {

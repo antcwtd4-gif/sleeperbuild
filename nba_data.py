@@ -718,6 +718,7 @@ def main():
         nfl_hub = json.loads(txt[txt.index("=") + 1:].rstrip().rstrip(";")).get("hub", {})
         hub["games"] = nfl_hub.get("games", [])
         hub["tv"] = nfl_hub.get("tv", [])
+        hub["nfl"] = nfl_hub.get("nfl", [])          # NFL headlines show in the NBA side's Hub too
     except Exception:
         pass
     hub["fantasy"] = nba_fantasy_news()
