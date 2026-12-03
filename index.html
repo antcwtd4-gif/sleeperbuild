@@ -1398,6 +1398,10 @@
     .ms-foot button { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 12px; }
     .ms-foot button:hover { color: var(--text); border-color: var(--muted); }
     .ms-foot .ms-del[data-sure] { color: var(--red); border-color: var(--red); }
+    .ms-gcs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .ms-gc { flex: 1 1 auto; text-align: left; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 9px 12px; cursor: pointer; font-size: 13px; font-weight: 700; }
+    .ms-gc:hover { border-color: var(--muted); }
+    .ms-gc.is-live { border-color: rgba(255,90,90,.6); box-shadow: 0 0 0 1px rgba(255,90,90,.25) inset; }
 
     .alerts { position: fixed; inset: 0; pointer-events: none; z-index: 200; display: flex; flex-direction: column; align-items: center; padding-top: 80px; gap: 10px; }
     .toast {
@@ -4639,6 +4643,23 @@
       </div>`;
   }
 
+  // One "watch it" button per game this slip has legs in (this sport's games)
+  function slipGamecastBtns(t) {
+    const seen = new Set(), btns = [];
+    t.legs.forEach(leg => {
+      if (sportOf(leg.id) !== CUR) return;
+      const g = gameForTeam(leg.team, CUR);
+      if (!g || seen.has(g.id)) return;
+      seen.add(g.id);
+      const L = liveFor(g);
+      const tag = L && L.state === "in" ? `<span class="live">🔴</span> ${g.away} ${L.awayScore}–${L.homeScore} ${g.home} <span class="muted">${esc(L.detail)}</span>`
+        : L && L.state === "post" ? `${g.away} ${L.awayScore}–${L.homeScore} ${g.home} <span class="muted">Final</span>`
+        : `${g.away} @ ${g.home} <span class="muted">${niceTime(g.day, g.time)}</span>`;
+      btns.push(`<button class="ms-gc ${L && L.state === "in" ? "is-live" : ""}" data-gamecast="${g.id}">📺 ${L && L.state !== "pre" ? "Gamecast" : "Game"} · ${tag}</button>`);
+    });
+    return btns.length ? `<div class="ms-gcs">${btns.join("")}</div>` : "";
+  }
+
   function renderMySlips() {
     renderMiniSlips();
     const count = document.getElementById("mySlipsCount");
@@ -4685,6 +4706,7 @@
                 ${liveLegHtml(leg)}
                 ${clvHtml(leg)}
               </div>`).join("")}</div>
+            ${slipGamecastBtns(t)}
             <div class="ms-foot">
               ${s.won ? `<button class="ms-load cash-replay" data-celebrate="${t.id}">🎉 Celebrate again</button>` : ""}
               <button class="ms-load ms-breakdown" data-breakdown="${t.id}">🔍 Break it down</button>
@@ -5494,6 +5516,12 @@
   document.getElementById("mySlipsBtn").addEventListener("click", openMySlips);
   document.getElementById("mySlipsPanel").addEventListener("click", e => {
     if (e.target.closest("[data-back]")) return goBack();
+    const gcBtn = e.target.closest("[data-gamecast]");
+    if (gcBtn) {
+      openGame(gcBtn.dataset.gamecast);
+      setTimeout(() => { const gc = document.getElementById("gamecast"); if (gc && !gc.classList.contains("hidden")) gc.scrollIntoView({ behavior: "smooth", block: "start" }); }, 80);
+      return;
+    }
     if (e.target.closest("[data-newslip]")) {
       goBack();
       document.body.classList.add("slip-open");
