@@ -7726,7 +7726,7 @@
   const SCORE_Q = /\bwho(s|se)?\b.*\b(score|scores|scoring|scorer|td|tds|touchdowns?|end ?zone|pay ?dirt)\b|\b(td|touchdown|anytime) (scorers?|picks?|plays?|bets?)\b/;
   const LEAD_Q = /\bwho(s|se)?\b.*\b(most|lead|leads|top|gonna|going to|will|likely|best|biggest|more)\b/;
 
-  async function gameLeaders(t, sp, teams) {
+  async function botGameLeaders(t, sp, teams) {
     botAwake(true, "running the numbers…");
     const D = await ensureSport(sp);
     if (!D) { botAwake(false, "standing by"); return say(`I couldn't load the ${sp.toUpperCase()} data.`); }
@@ -7798,7 +7798,7 @@
     if ((tm.nfl.length || tm.nba.length) && (SCORE_Q.test(t) || LEAD_Q.test(t))) {
       const tdish = /\b(td|tds|touchdowns?|end ?zone)\b/.test(t);
       const gsp = tm.nfl.length >= 2 ? "nfl" : tm.nba.length >= 2 ? "nba" : tdish && tm.nfl.length ? "nfl" : tm[CUR].length ? CUR : tm.nfl.length ? "nfl" : "nba";
-      await gameLeaders(t, gsp, tm[gsp]);
+      await botGameLeaders(t, gsp, tm[gsp]);
       return true;
     }
     if (GAMES_Q.test(t)) { await gamesAnswer(sp); return true; }
