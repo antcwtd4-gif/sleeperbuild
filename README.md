@@ -19,3 +19,17 @@ To turn it on, add one GitHub secret:
 3. GitHub repo → Settings → Secrets and variables → Actions → New repository
    secret: name `CLOUDFLARE_API_TOKEN`, paste the token.
 The next update builds the server, and a 🔔 switch shows up in My Slips.
+
+## Faster updates (10-minute timer)
+
+GitHub's own schedule often only runs the update every ~2 hours. The alerts
+server can start it instead: every 10 minutes during games, every 30 otherwise.
+Needs phone alerts set up first, then one more GitHub secret:
+1. GitHub → your picture → Settings → Developer settings → Personal access tokens
+   → Fine-grained tokens → Generate new token.
+2. Name it `crazybuild-timer`, expiration 1 year, Repository access: "Only select
+   repositories" → `sleeperbuild`. Permissions → Repository → Actions: Read and write.
+   Generate, copy it.
+3. Repo → Settings → Secrets and variables → Actions → New repository secret:
+   name `GH_DISPATCH_TOKEN`, paste the token.
+The next update turns the timer on. Check it at `<alerts server>/timer`.

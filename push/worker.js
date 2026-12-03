@@ -9,11 +9,45 @@
 //
 // Open to the app:     GET /vapid (public key), POST /sync, POST /off
 // Updater only (AUTH): GET /devices, GET /keys, POST /drop
+// Status:              GET /timer (when the 10-minute timer last started an update)
+//
+// The 10-minute timer: GitHub's own schedule often runs only every ~2 hours, so
+// this server starts the "Update data and publish" workflow itself: every 10
+// minutes during game windows, every 30 minutes otherwise. It needs the
+// GH_DISPATCH_TOKEN GitHub secret (see README); without it the timer does nothing.
 
 const MAX_BODY = 60_000;              // one phone's slips, as text
 const KEEP_DAYS = 60;                 // a phone that stops syncing is forgotten after this
 
 export default {
+  async scheduled(event, env, ctx) {
+    if (!env.GH_TOKEN || !env.GH_REPO) return;
+    const t = new Date(event.scheduledTime);
+    const h = t.getUTCHours(), m = t.getUTCMinutes(), day = t.getUTCDay();
+    // Game windows (UTC): every night 0-7 (NBA, TNF/MNF, late Sunday), plus
+    // Saturday and Sunday from 17:00 (NFL afternoons, NBA weekend games)
+    const games = h < 7 || ((day === 0 || day === 6) && h >= 17);
+    if (!games && m % 30 >= 10) return;               // quiet hours: only the :00 and :30 ticks
+    let status = 0, note = "";
+    try {
+      const res = await fetch(`https://api.github.com/repos/${env.GH_REPO}/actions/workflows/publish.yml/dispatches`, {
+        method: "POST",
+        headers: {
+          "Authorization": "Bearer " + env.GH_TOKEN,
+          "Accept": "application/vnd.github+json",
+          "User-Agent": "crazybuild-alerts",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ref: "main" }),
+      });
+      status = res.status;
+      if (!res.ok) note = (await res.text()).slice(0, 200);
+    } catch (err) {
+      note = String(err && err.message || err).slice(0, 200);
+    }
+    await env.KV.put("timer", JSON.stringify({ at: new Date().toISOString(), status, ok: status === 204, note }));
+  },
+
   async fetch(req, env) {
     const url = new URL(req.url);
     const cors = {
@@ -28,6 +62,8 @@ export default {
     try {
       // ---------- for the app ----------
       if (url.pathname === "/vapid") return json({ publicKey: (await keys(env)).publicKey });
+
+      if (url.pathname === "/timer") return json({ on: !!env.GH_TOKEN, last: await env.KV.get("timer", "json") });
 
       if (url.pathname === "/sync" && req.method === "POST") {
         const text = await req.text();

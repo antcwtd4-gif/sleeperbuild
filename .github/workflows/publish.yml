@@ -1,6 +1,7 @@
 # SleeperBuild: refresh the NFL data and publish the site.
 # Runs every 30 minutes (more often around games), whenever you upload new
-# files, or when you press "Run workflow".
+# files, or when you press "Run workflow". The alerts server's 10-minute timer
+# also starts it (GitHub's own schedule below is the backup).
 #
 # GitHub delays or skips scheduled runs when it's busy, especially right on
 # the hour and half hour. So the times are spread out (:13 and :43), and game
@@ -41,6 +42,8 @@ jobs:
       # Phone alerts (optional): a Cloudflare API token turns them on. See README.
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # Lets the alerts server start this update every 10 minutes (see README)
+      GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 

@@ -7,6 +7,8 @@ to be clicked on Cloudflare's site:
   2. makes the storage space for alert sign-ups (once)
   3. uploads push/worker.js as the "sleeperbuild-alerts" server (only when it changed)
   4. turns on its free workers.dev web address
+  5. turns on its 10-minute timer that starts the site update (needs the
+     GH_DISPATCH_TOKEN secret; see README)
 Writes the server's address to push_url.txt for the app and notify.py.
 Without the secret, it does nothing.
 """
@@ -89,7 +91,10 @@ def main():
     # 3. upload the server when it changed (or the token changed)
     code = open(os.path.join(HERE, "worker.js"), "rb").read()
     auth = auth_secret(token)
-    fingerprint = hashlib.sha256(code + auth.encode() + state["kv"].encode()).hexdigest()
+    gh_token = os.environ.get("GH_DISPATCH_TOKEN", "").strip()
+    gh_repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    fingerprint = hashlib.sha256(code + auth.encode() + state["kv"].encode()
+                                 + gh_token.encode() + gh_repo.encode()).hexdigest()
     if state.get("deployed") != fingerprint:
         meta = {
             "main_module": "worker.js",
@@ -99,6 +104,11 @@ def main():
                 {"type": "secret_text", "name": "AUTH", "text": auth},
             ],
         }
+        if gh_token and gh_repo:
+            meta["bindings"] += [
+                {"type": "secret_text", "name": "GH_TOKEN", "text": gh_token},
+                {"type": "plain_text", "name": "GH_REPO", "text": gh_repo},
+            ]
         body, ctype = multipart([
             ("metadata", None, "application/json", json.dumps(meta).encode()),
             ("worker.js", "worker.js", "application/javascript+module", code),
@@ -121,6 +131,13 @@ def main():
         call(token, "POST", f"/accounts/{account}/workers/scripts/{NAME}/subdomain", {"enabled": True})
         state["url"] = f"https://{NAME}.{sub}.workers.dev"
         time.sleep(5)                                   # a new address takes a moment to go live
+
+    # 5. the 10-minute timer (the server decides which ticks actually start an update)
+    if state.get("timer") != "*/10 * * * *":
+        call(token, "PUT", f"/accounts/{account}/workers/scripts/{NAME}/schedules", [{"cron": "*/10 * * * *"}])
+        state["timer"] = "*/10 * * * *"
+        print("  turned on the 10-minute timer")
+    print("  10-minute update timer: " + ("on" if gh_token else "waiting for the GH_DISPATCH_TOKEN secret (see README)"))
 
     json.dump(state, open(STATE, "w"))
     with open(os.path.join(ROOT, "push_url.txt"), "w") as f:
