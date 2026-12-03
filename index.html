@@ -1450,7 +1450,8 @@
     .oc-p.mine { background: rgba(124,255,79,.08); border-radius: 8px; padding-left: 4px; }
     .oc-who { min-width: 0; flex: 1; }
     .oc-who b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
-    .oc-line { font-variant-numeric: tabular-nums; }
+    .oc-line { font-variant-numeric: tabular-nums; display: flex; flex-wrap: wrap; gap: 2px 8px; }
+    .oc-line span { white-space: nowrap; }
     .oc-foul { color: #ff5a5a; font-weight: 800; }
     @media (max-width: 600px) { .oc-cols { gap: 8px; } .oc-p .badge { display: none; } .oc-p { font-size: 12px; } }
     .gl-last { display: none; }
@@ -4142,7 +4143,7 @@
         return `<div class="oc-p ${star ? "mine" : ""}">${teamBadge({ team: abbr, name })}
           <div class="oc-who"><b>${star}${ath.shortName || name}</b>
             <span class="muted small">${ath.position ? ath.position.abbreviation : ""} · ${at(a, "MIN")} min</span>
-            <div class="small oc-line">${at(a, "PTS")} PTS · ${at(a, "REB")} REB · ${at(a, "AST")} AST${pf ? ` · <span class="${pf >= 5 ? "oc-foul" : "muted"}">${pf} PF${pf >= 5 ? " ⚠️" : ""}</span>` : ""}</div>
+            <div class="small oc-line"><span><b>${at(a, "PTS")}</b> PTS</span><span><b>${at(a, "REB")}</b> REB</span><span><b>${at(a, "AST")}</b> AST</span>${pf ? `<span class="${pf >= 5 ? "oc-foul" : "muted"}">${pf} PF${pf >= 5 ? " ⚠️" : ""}</span>` : ""}</div>
           </div></div>`;
       }).join("")}</div>`;
     };
