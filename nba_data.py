@@ -719,6 +719,7 @@ def main():
         hub["games"] = nfl_hub.get("games", [])
         hub["tv"] = nfl_hub.get("tv", [])
         hub["nfl"] = nfl_hub.get("nfl", [])          # NFL headlines show in the NBA side's Hub too
+        hub["fantasy_nfl"] = nfl_hub.get("fantasy", [])   # and NFL fantasy news in the Fantasy tab
     except Exception:
         pass
     hub["fantasy"] = nba_fantasy_news()

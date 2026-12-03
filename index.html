@@ -5020,7 +5020,8 @@
     ["nfl", "ESPN", "https://site.api.espn.com/apis/site/v2/sports/football/nfl/news?limit=40", "json"],
     ["nfl", "CBS Sports", "https://www.cbssports.com/rss/headlines/nfl/"],
     ["fantasy", "ESPN Fantasy", "https://www.espn.com/espn/rss/fantasy/news"],
-    ["fantasy", "RotoWire", "https://www.rotowire.com/rss/news.php?sport=" + (NBA ? "NBA" : "NFL")],
+    ["fantasy", "RotoWire", "https://www.rotowire.com/rss/news.php?sport=NBA", "rss", "nba"],
+    ["fantasy", "RotoWire", "https://www.rotowire.com/rss/news.php?sport=NFL", "rss", "nfl"],
   ];
   let hubTab = load("hubTab", "top");
   let hubLive = { nfl: [], nba: [], fantasy: [], games: [], tv: [] }, hubLiveAt = 0;
@@ -5041,14 +5042,16 @@
     if (Date.now() - hubLiveAt < 5 * 60e3) return;
     hubLiveAt = Date.now();
     const got = { nfl: [], nba: [], fantasy: [], games: [] };
-    await Promise.all(HUB_LIVE.map(async ([cat, source, url, kind]) => {
+    await Promise.all(HUB_LIVE.map(async ([cat, source, url, kind, sp]) => {
       try {
         const res = await fetch(url, { cache: "no-store" });
+        const n0 = got[cat].length;
         if (kind === "json") {         // ESPN's news API: comes with photos
           const j = await res.json();
           got[cat].push(...(j.articles || []).map(a => ({ t: a.headline, u: (a.links && a.links.web && a.links.web.href) || "", s: source,
             d: a.published || "", x: hubPlain(a.description || ""), i: (a.images && a.images[0] && a.images[0].url) || undefined })).filter(x => x.t && x.u));
         } else got[cat].push(...hubParse(await res.text(), source));
+        if (sp) got[cat].slice(n0).forEach(x => { x.sp = sp; });
       } catch {}
     }));
     hubLive = got;
@@ -5074,13 +5077,17 @@
     if (!document.getElementById("hubPanel").classList.contains("hidden")) renderNewsHub();
   }
   function hubItems(cat) {
-    const base = (DATA.hub && DATA.hub[cat]) || [];
+    const hub = DATA.hub || {};
+    // Fantasy: this sport's feed plus the other sport's (each story tagged with its sport)
+    const base = cat === "fantasy"
+      ? [...(hub.fantasy || []).map(x => ({ ...x, sp: x.sp || CUR })), ...(hub["fantasy_" + HUB_OTHER] || []).map(x => ({ ...x, sp: HUB_OTHER }))]
+      : hub[cat] || [];
     const seen = new Set(), out = [];
     const byKey = {};
     [...(hubLive[cat] || []), ...base].forEach(x => {
       const k = hubKey(x.t);
       if (!seen.has(k)) { seen.add(k); byKey[k] = { ...x, cat }; out.push(byKey[k]); }
-      else if (!byKey[k].i && x.i) byKey[k].i = x.i;      // same story from both: keep whichever has a photo
+      else { if (!byKey[k].i && x.i) byKey[k].i = x.i; if (!byKey[k].sp && x.sp) byKey[k].sp = x.sp; }   // same story from both: keep the photo and sport tag
     });
     return out.sort((a, b) => (b.d || "").localeCompare(a.d || ""));
   }
@@ -5214,7 +5221,7 @@
   }
   function hubList() {
     let list;
-    const sportNews = () => { const seen = new Set(); return [HUB_MAIN, "fantasy"].flatMap(c => hubItems(c)).filter(x => { const k = hubKey(x.t); if (seen.has(k)) return false; seen.add(k); return true; }); };
+    const sportNews = () => { const seen = new Set(); return [HUB_MAIN, HUB_OTHER, "fantasy"].flatMap(c => hubItems(c)).filter(x => { const k = hubKey(x.t); if (seen.has(k)) return false; seen.add(k); return true; }); };
     if (hubTab === "inj") list = sportNews().filter(x => HUB_INJ_RE.test(x.t + " " + (x.x || ""))).sort(newest).slice(0, 40);
     else if (hubTab !== "top") list = hubItems(hubTab).slice(0, 40);
     else list = [HUB_MAIN, HUB_OTHER, "fantasy", "games", "tv"].map(c => hubItems(c).slice(0, c === HUB_OTHER ? 6 : 10)).flat().sort(newest).slice(0, 40);
@@ -5262,7 +5269,7 @@
           ${x.mine ? `<div class="hub-mine">⭐ On your slip: ${esc(x.mine)}</div>` : ""}
           <div class="hub-h">${x.d && new Date(x.d).getTime() > hubSeenAt && hubSeenAt ? `<span class="hub-new">NEW</span> ` : ""}${esc(x.t)}</div>
           ${x.x && x.x !== x.t ? `<div class="hub-x">${esc(x.x)}</div>` : ""}
-          <div class="hub-meta">${hubTab === "top" || hubTab === "inj" ? `${catChip[x.cat]} · ` : ""}${esc(x.s)}${x.d ? ` · ${ago(x.d)}` : ""}</div>
+          <div class="hub-meta">${hubTab === "top" || hubTab === "inj" ? `${x.cat === "fantasy" && x.sp ? (x.sp === "nba" ? "🏀" : "🏈") + " Fantasy" : catChip[x.cat]} · ` : hubTab === "fantasy" && x.sp ? (x.sp === "nba" ? "🏀 NBA · " : "🏈 NFL · ") : ""}${esc(x.s)}${x.d ? ` · ${ago(x.d)}` : ""}</div>
           ${["games", "tv"].includes(x.cat) ? "" : (() => { const pl = storyPlayers(x); return pl.length ? `<div class="hub-chips">${pl.map(p => `<span class="hub-chip" role="button" data-hubplayer="${propId(p.id, mainStatFor(p))}">👤 ${esc(shortName(p.name))}</span>`).join("")}</div>` : ""; })()}
         </div>
       </a>`;
