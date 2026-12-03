@@ -270,9 +270,7 @@ def nba_news():
 
 
 NBA_FANTASY_FEEDS = [("RotoWire", "https://www.rotowire.com/rss/news.php?sport=NBA"),
-                     ("FantasyPros", "https://www.fantasypros.com/nba/rss/news.xml"),
-                     ("Razzball", "https://basketball.razzball.com/feed"),
-                     ("ESPN Fantasy", "https://www.espn.com/espn/rss/fantasy/news")]
+                     ("Razzball", "https://basketball.razzball.com/feed")]
 
 
 def nba_fantasy_news():

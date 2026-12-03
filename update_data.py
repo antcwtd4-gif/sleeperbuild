@@ -352,13 +352,10 @@ def red_zone_work(season, tries=3):
 # Tapping a story opens it on the original site.
 # =========================================================
 HUB_FEEDS = {
-    "nfl": [("ESPN", "https://www.espn.com/espn/rss/nfl/news"),
-            ("CBS Sports", "https://www.cbssports.com/rss/headlines/nfl/"),
+    "nfl": [("CBS Sports", "https://www.cbssports.com/rss/headlines/nfl/"),
             ("Yahoo Sports", "https://sports.yahoo.com/nfl/rss/"),
             ("Pro Football Talk", "https://www.nbcsports.com/profootballtalk.rss")],
-    "fantasy": [("ESPN Fantasy", "https://www.espn.com/espn/rss/fantasy/news"),
-                ("RotoWire", "https://www.rotowire.com/rss/news.php?sport=NFL"),
-                ("FantasyPros", "https://www.fantasypros.com/nfl/rss/news.xml"),
+    "fantasy": [("RotoWire", "https://www.rotowire.com/rss/news.php?sport=NFL"),
                 ("Razzball", "https://football.razzball.com/feed")],
     "games": [("IGN", "https://feeds.ign.com/ign/news"),
               ("GameSpot", "https://www.gamespot.com/feeds/news/"),
@@ -763,17 +760,16 @@ def stat_values(row):
 # PRIZEPICKS LINES (optional) through the OddsPapi data service
 # Needs a free key from oddspapi.io, saved in oddspapi_key.txt next to this
 # script, or in the ODDSPAPI_KEY setting (GitHub secret). Without a key this
-# whole part is skipped. The free plan has 250 requests a month, so it pulls
-# each game's lines at most twice before kickoff and keeps count.
+# whole part is skipped. The paid plan has ~5,000 requests a month (shared with
+# the NBA side); MONTHLY_BUDGET keeps count so it never goes over.
 # =========================================================
 ODDS_BASE = "https://api.oddspapi.io/v4"
 NFL_SPORT, NFL_TOURNAMENT = 14, 31
 MONTHLY_BUDGET = 4500                      # paid plan: ~5,000 a month (keeps room for NBA later)
 FIXTURES_EVERY_HOURS = 48                  # the schedule (8 days ahead) rarely changes: every 2 days
 # Each game's lines are pulled twice: ~2.5 days out (the opening line) and a few
-# hours before kickoff (the closing line). 2 pulls x ~16 games a week + a schedule
-# check every 2 days = ~150 a month. The rest of the 250 fills in past weeks'
-# lines from OddsPapi's history (see backfill_history).
+# hours before kickoff (the closing line), plus checks in between (LINE_PULLS_AT_HOURS).
+# Spare requests fill in past weeks' lines from OddsPapi's history (see backfill_history).
 LINE_PULLS_AT_HOURS = [72, 48, 36, 24, 18, 12, 8, 5, 3, 1.5]   # paid plan: check often so moves show up within hours
 MID_PULL = None      # (free plan only: held back the day-before check)
 PP_STATS = [                               # PrizePicks market name -> our stat
@@ -867,11 +863,17 @@ def prizepicks_lines(players, here, schedule=None):
     month = datetime.now().strftime("%Y-%m")
     used = cache["usage"].get(month, 0)
     now = time.time()
+    last_call = [0.0]
 
     def call(path, **params):
         nonlocal used
         if used >= MONTHLY_BUDGET:
             raise RuntimeError(f"monthly budget reached ({used} requests)")
+        # OddsPapi answers "too many requests" (429) if calls come back to back
+        wait = 1.5 - (time.time() - last_call[0])
+        if wait > 0:
+            time.sleep(wait)
+        last_call[0] = time.time()
         params["apiKey"] = key
         url = f"{ODDS_BASE}{path}?{urllib.parse.urlencode(params)}"
         req = urllib.request.Request(url, headers={"User-Agent": "sleeperbuild"})
@@ -921,7 +923,24 @@ def prizepicks_lines(players, here, schedule=None):
             due = [h for h in pulls if hours_away <= h]
             stage = min(due) if due else None
             if 0 < hours_away and stage is not None and stage < prev.get("stage", 10**6):
-                odds = call("/odds", fixtureId=f["id"], bookmakers="prizepicks")
+                # One game failing shouldn't stop the rest: on "too many requests"
+                # wait and try once more, otherwise skip it until the next run.
+                odds = None
+                for attempt in (1, 2):
+                    try:
+                        odds = call("/odds", fixtureId=f["id"], bookmakers="prizepicks")
+                        break
+                    except Exception as err:
+                        if "monthly budget" in str(err):
+                            raise
+                        if attempt == 1 and "429" in str(err):
+                            time.sleep(8)
+                            continue
+                        print(f"    lines for {' vs '.join(f.get('teams') or [])} didn't work ({err}), next run tries again")
+                        note = note or f"some games skipped this run: {err}"
+                        break
+                if odds is None:
+                    continue
                 props = []
                 pp = ((odds.get("bookmakerOdds") or {}).get("prizepicks") or {}).get("markets") or {}
                 for mid, market in pp.items():

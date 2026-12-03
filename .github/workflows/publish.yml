@@ -48,8 +48,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      # Remembers the PrizePicks line cache between runs, so the free plan's
-      # 250 requests a month aren't used up by the 30-minute schedule.
+      # Remembers the PrizePicks line cache between runs, so the monthly
+      # OddsPapi requests aren't used up by the frequent schedule.
       - uses: actions/cache@v4
         with:
           path: |
