@@ -1762,7 +1762,7 @@
     .pc-lvl div { height: 100%; background: linear-gradient(90deg, var(--green), #c6ff9e); border-radius: 99px; }
     .pc-edit { margin-top: 10px; background: rgba(0,0,0,.35); border: 1px solid rgba(124,255,79,.5); color: var(--green); border-radius: 999px; padding: 7px 14px; font-weight: 800; font-size: 13px; cursor: pointer; }
     .pc-avatar { position: relative; z-index: 1; flex: none; margin-right: -4px; filter: drop-shadow(0 8px 16px rgba(0,0,0,.55)); }
-    .pc-avatar.pose-lean { margin-right: -2px; align-self: flex-end; }      /* his back + foot on the card's right edge */
+    .pc-avatar.pose-lean { margin-right: -14px; align-self: flex-end; }   /* the wall sits on the card's right edge */      /* his back + foot on the card's right edge */
     .av-svg { display: block; }
     .pc-editor { margin-top: 10px; padding: 12px 14px; border-radius: 14px; background: var(--panel-2); border: 1px solid var(--line); display: grid; gap: 10px; }
     .pc-row { display: grid; grid-template-columns: 82px 1fr; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
@@ -5000,50 +5000,73 @@
       ${pocketSlits}${sneaker(false)}${sneaker(true)}${head}
     </svg>`;
 
-    // ----- pose 2: leaning back on the wall (right edge of the card), one foot up on it -----
-    if (pose === "lean") return `<svg class="av-svg pose-lean" viewBox="4 0 106 340" width="${size * 106 / 340}" height="${size}" aria-hidden="true">
-      <ellipse cx="54" cy="334" rx="30" ry="4.5" fill="rgba(0,0,0,.42)"/>
-      <g transform="rotate(4.5 50 330) translate(4 4)">
-        ${back}${armPocket}<g transform="translate(120 0) scale(-1 1)">${armPocket}</g>${tee}
-        <path d="M42 161h36l3 17H39z" fill="${PANTS}" ${o}/>
-        <path d="M38 177h23l-3 122 3 19H41l2-19z" fill="${PANTS}" ${o}/><path d="M49 190l-1 120" stroke="${PANTSL}" stroke-width="1"/>
-        <path d="M41 298q6 3 12-1M42 307q6 2 11 0" fill="none" stroke="${INK}" stroke-width=".9" opacity=".6"/>
-        ${a.pants === "jeans" ? "" : `<path d="M36.5 214h10v15h-10z" fill="${PANTSD}" ${o}/><path d="M36.5 214h10v4h-10z" fill="${PANTS}" ${o}/>`}
-        ${acc.has("pocketchain") ? `<path d="M44 168c-6 14-4 28 6 30s12-12 10-22" fill="none" stroke="${CH}" stroke-width="1.6" stroke-dasharray="1.6 1"/>` : ""}
-        <path d="M47 240q4 2 8 0" fill="none" stroke="${INK}" stroke-width=".9" opacity=".55"/>
-        <path d="M61 177h19l-14 62-13.5-4.5z" fill="${PANTSD}" ${o}/>
-        <path d="M52.5 234.5L66 239l20 25-8.5 7z" fill="${PANTS}" ${o}/>
-        <path d="M58 238l22 26" stroke="${PANTSL}" stroke-width="1"/>
-        ${pocketSlits}${sneaker(false)}
-        <g transform="translate(85 268) rotate(-62)"><path d="M-9 -4c-4 1-7 5-6.5 10 0 1.5 1 2.5 2.5 2.5H4l.5-12.5z" fill="#f4f4f4" ${o}/><path d="M-13 6h16" stroke="${sh}" stroke-width="2"/></g>
-        ${head}
-      </g>
-    </svg>`;
+    // ----- pose 2: leaning on a brick wall: shoulder on it, one foot planted flat on it, phone in hand -----
+    if (pose === "lean") {
+      const bricks = Array.from({ length: 34 }, (_, r) => { const y = r * 10, off = r % 2 ? 0 : 7; return `<path d="M92 ${y}h28" stroke="#3f1c19" stroke-width="1.2"/>${[off + 92, off + 106].map(x => `<path d="M${x} ${y}v10" stroke="#3f1c19" stroke-width="1.2"/>`).join("")}`; }).join("");
+      const armPhone = `
+        <path d="M${longSleeve ? "81.5 66C89 68 92 77 91.6 90c" : "90 94c"}-.4 10-.6 20-.4 30l-9.6 2-1.6-26${longSleeve ? "c0-12 0-20 2.4-28" : "c0-2 0-4 .2-6"}z" fill="${armC}" ${o}/>
+        ${longSleeve ? "" : `<g transform="translate(120 0) scale(-1 1)">${sleeve}</g>`}
+        <path d="M91 121l-9 6-15-10 4-7z" fill="${armC}" ${o}/><path d="M85 123l-14-9-1 2 13 9z" fill="${armD}" opacity=".85"/>
+        ${longSleeve ? `<path d="M74 109l-4.5 7.5-4-2.5 4.5-7.5z" fill="${top === "letterman" ? sh : slvD}" ${o}/>` : ""}
+        <g transform="translate(63 105) rotate(-12)"><rect x="-5.5" y="-10" width="11" height="19" rx="2" fill="#14161c" ${o}/><rect x="-4" y="-8.4" width="8" height="15.5" rx="1" fill="#7cff4f" opacity=".9"/><path d="M-2.5 -4h5M-2.5 -1h5M-2.5 2h3" stroke="#0b0f16" stroke-width=".9"/></g>
+        <circle cx="67.5" cy="112" r="4.4" fill="${sk}" ${o}/>`;
+      return `<svg class="av-svg pose-lean" viewBox="0 0 120 340" width="${size * 120 / 340}" height="${size}" aria-hidden="true">
+        <rect x="92" y="0" width="28" height="334" fill="#7a3a33"/>${bricks}
+        <path d="M92 0v334" stroke="${INK}" stroke-width="1.6"/><rect x="92" y="0" width="5" height="334" fill="rgba(0,0,0,.25)"/>
+        <ellipse cx="58" cy="334" rx="36" ry="4.5" fill="rgba(0,0,0,.42)"/>
+        <g transform="rotate(2.5 50 330)">
+          ${back}
+          <!-- planted foot: thigh forward, shin back to the wall, sole flat on it -->
+          <path d="M60 172h18l4 14-6 44-15-2z" fill="${PANTSD}" ${o}/>
+          <ellipse cx="68" cy="230" rx="9.5" ry="6.5" fill="${PANTS}" ${o}/>
+          <path d="M60 232l15-3 13 32-9 5z" fill="${PANTS}" ${o}/><path d="M68 236l13 26" stroke="${PANTSL}" stroke-width="1"/>
+          <g transform="translate(88.5 266) rotate(-90)"><path d="M-6 -8c-4 1-6 4-6 8s2 7 6 8h12c1.5 0 2.5-1 2.5-2.5v-11c0-1.5-1-2.5-2.5-2.5z" fill="#f4f4f4" ${o}/><path d="M7.5 -7v14" stroke="${sh}" stroke-width="2"/></g>
+          ${armPocket}
+          ${tee}
+          <!-- standing leg -->
+          <path d="M42 161h36l1 14H40z" fill="${PANTS}" ${o}/>
+          <path d="M38 174h24l-2 125 3 19H40l3-19z" fill="${PANTS}" ${o}/><path d="M50 188l-1 120" stroke="${PANTSL}" stroke-width="1"/>
+          <path d="M41 297q6 3 12-1M42 307q6 2 11 0" fill="none" stroke="${INK}" stroke-width=".9" opacity=".6"/>
+          ${a.pants === "jeans" ? "" : `<path d="M36.5 212h10v15h-10z" fill="${PANTSD}" ${o}/><path d="M36.5 212h10v4h-10z" fill="${PANTS}" ${o}/>`}
+          ${acc.has("pocketchain") ? `<path d="M44 168c-6 14-4 28 6 30s12-12 10-22" fill="none" stroke="${CH}" stroke-width="1.6" stroke-dasharray="1.6 1"/>` : ""}
+          <path d="M43.5 163c3 4 6 9 6.5 16" fill="none" stroke="${INK}" stroke-width="1.3"/><path d="M45 166c2 2 3.5 5 4 9" fill="none" stroke="${shade(sk, .6)}" stroke-width="2.4" stroke-linecap="round" opacity=".85"/>
+          ${sneaker(false)}
+          ${armPhone}
+          <g transform="rotate(-4 60 50)">${head}</g>
+        </g>
+      </svg>`;
+    }
 
-    // ----- pose 4: crouched low, forearms resting on the knees, holding a slip -----
+    // ----- pose 4: deep crouch: knees up high, shins straight down, elbows on knees, slip in hand -----
     if (pose === "squat") {
+      const DY = 104;                                  // upper body drops this much
+      // elbows rest on top of the knees (knees pushed out wide), hands hang between them
       const crArm = (flip) => `<g ${flip ? `transform="translate(120 0) scale(-1 1)"` : ""}>
-        <path d="M38.5 66C31 68 28 78 28.5 90L27 124l10 2 4.5-36c0-9-1-16-3-24z" fill="${longSleeve ? armC : sk}" ${o}/>
-        ${longSleeve ? "" : `<path d="M38.5 66C31 68 27 76 27.2 89l1.6 10 13.5-2.5.3-24z" fill="${slv}" ${o}/>`}
-        <path d="M27 121l10 4 14 17-7 5z" fill="${armC}" ${o}/><path d="M33 126l11 14 2-1-10-13z" fill="${armD}" opacity=".85"/>
-        ${longSleeve ? `<path d="M42 138l6 6-4 4-6-6z" fill="${top === "letterman" ? sh : slvD}" ${o}/>` : ""}
-        <circle cx="47.5" cy="145.5" r="4.4" fill="${sk}" ${o}/></g>`;
-      const leg = (flip) => `<g ${flip ? `transform="translate(120 0) scale(-1 1)"` : ""}>
-        <path d="M21 242h20l3 76H27z" fill="${PANTS}" ${o}/><path d="M33 246l2 70" stroke="${PANTSL}" stroke-width="1"/>
-        <path d="M27 304q8 3 16 0M28 312q7 2 14 0" fill="none" stroke="${INK}" stroke-width=".9" opacity=".6"/>
-        <path d="M43 273h17l-.5 4L41 243l-19-4z" fill="${PANTSD}" ${o}/>
-        <ellipse cx="31" cy="240" rx="11" ry="6.5" fill="${PANTS}" ${o}/>
-        ${a.pants === "jeans" ? "" : `<path d="M22 258h9v12h-9z" fill="${PANTSD}" ${o}/>`}
+        <path d="M38.5 66C31 68 27 78 27 90l-7.5 38 11 3L41 92c.3-11-.6-19-2.5-26z" fill="${longSleeve ? armC : sk}" ${o}/>
+        ${longSleeve ? "" : sleeve}
+        <path d="M19.5 125l11 5.5 14 27-8 4.5z" fill="${armC}" ${o}/><path d="M26 130l13 25 2-1-12.5-25z" fill="${armD}" opacity=".85"/>
+        ${longSleeve ? `<path d="M34.5 150.5l7.8-4.2 3.2 6-7.6 4.4z" fill="${top === "letterman" ? sh : slvD}" ${o}/>` : ""}
+        <ellipse cx="41.5" cy="162" rx="4.4" ry="5" fill="${sk}" ${o}/></g>`;
+      const shin = (flip) => `<g ${flip ? `transform="translate(120 0) scale(-1 1)"` : ""}>
+        <path d="M16 238h21l5 78H26z" fill="${PANTSD}" ${o}/><path d="M27 244l6 68" stroke="${PANTSL}" stroke-width="1"/>
+        <path d="M25 300q9 3 17 0M26 309q8 2 15 0" fill="none" stroke="${INK}" stroke-width=".9" opacity=".6"/>
         <g transform="translate(-14 -2)">${sneaker(false)}</g></g>`;
+      const knee = (flip) => `<g ${flip ? `transform="translate(120 0) scale(-1 1)"` : ""}>
+        <path d="M44 270l18-3-24-30-21-2z" fill="${PANTS}" ${o}/>
+        <path d="M48 262l-14-18" stroke="${PANTSL}" stroke-width="1"/>
+        ${a.pants === "jeans" ? "" : `<path d="M31 252l8-3 5 7-8 3z" fill="${PANTSD}" ${o}/>`}
+        <ellipse cx="27" cy="236" rx="11" ry="7.5" fill="${PANTS}" ${o}/><path d="M20 236q7 4 14 0" fill="none" stroke="${PANTSL}" stroke-width="1"/></g>`;
       return `<svg class="av-svg" viewBox="0 0 120 340" width="${size * 120 / 340}" height="${size}" aria-hidden="true">
-        <ellipse cx="60" cy="333" rx="46" ry="5" fill="rgba(0,0,0,.42)"/>
-        <g transform="translate(0 118)">${back}${tee}</g>
-        ${leg(false)}${leg(true)}
-        ${acc.has("pocketchain") ? `<path d="M44 280c-4 10 2 20 10 18" fill="none" stroke="${CH}" stroke-width="1.6" stroke-dasharray="1.6 1"/>` : ""}
-        <g transform="translate(0 118)">${crArm(false)}${crArm(true)}
-          <!-- a slip in his right hand -->
-          <g transform="translate(76 147) rotate(14)"><rect x="-7" y="-1" width="14" height="19" rx="1.2" fill="#f7f7f2" ${o}/><path d="M-4 4h8M-4 8h8M-4 12h5" stroke="#9aa0aa" stroke-width="1"/><path d="M2 12.5l1.5 1.6 3-3.4" fill="none" stroke="#2fbf5f" stroke-width="1.4" stroke-linecap="round"/></g>
-          ${head}
+        <ellipse cx="60" cy="333" rx="44" ry="5" fill="rgba(0,0,0,.45)"/>
+        ${shin(false)}${shin(true)}
+        <g transform="translate(0 ${DY}) rotate(3 60 160)">${back}${tee}</g>
+        ${knee(false)}${knee(true)}
+        ${acc.has("pocketchain") ? `<path d="M36 250c-3 12 4 22 12 18" fill="none" stroke="${CH}" stroke-width="1.6" stroke-dasharray="1.6 1"/>` : ""}
+        <g transform="translate(0 ${DY})">${crArm(false)}${crArm(true)}
+          <!-- a slip dangling from his right hand -->
+          <g transform="translate(78.5 167) rotate(6)"><rect x="-6.5" y="-1" width="13" height="18" rx="1.2" fill="#f7f7f2" ${o}/><path d="M-4 4h8M-4 8h8M-4 12h5" stroke="#9aa0aa" stroke-width="1"/><path d="M2 12.5l1.5 1.6 3-3.4" fill="none" stroke="#2fbf5f" stroke-width="1.4" stroke-linecap="round"/></g>
+          <ellipse cx="78.5" cy="162" rx="4.4" ry="5" fill="${sk}" ${o}/>
+          <g transform="rotate(5 60 54)">${head}</g>
         </g>
       </svg>`;
     }
