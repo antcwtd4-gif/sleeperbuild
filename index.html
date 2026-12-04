@@ -4912,27 +4912,30 @@
       <ellipse cx="${cx + (flip ? -1 : 1)}" cy="68" rx="5.6" ry="4.6" fill="${shade(ey.startsWith("#") ? ey : "#5a3a22", .7)}" opacity=".6"/>
       <ellipse cx="${cx + (flip ? -1 : 1)}" cy="65" rx="2.6" ry="4" fill="${INK}"/>
       <circle cx="${cx - 2.5}" cy="60.5" r="2.4" fill="#fff"/><circle cx="${cx + 2.6}" cy="70" r="1.2" fill="#fff"/>`;
-    // Manga proportions: small head (~1/6 of the height), broad shoulders, narrow waist, long legs
-    const X = (d) => d;   // left side drawn, right side mirrored with a transform
-    const arm = `<path d="M33 86C23 90 18 100 18 112l2 14 15-2z" fill="${shD}" ${o}/>
-      <path d="M20 124l-6 74 12 2 9-76z" fill="${sk}" ${o}/><path d="M28 126l-6 72 4 1 9-75z" fill="${skD}" opacity=".7"/>
-      <circle cx="20" cy="202" r="7.5" fill="${sk}" ${o}/>`;
-    const leg = `<path d="M47 172h22l-4 98H52z" fill="#2b3240" ${o}/><path d="M60 176l-2 92" stroke="#3d4658" stroke-width="3"/>
-      <path d="M53 222q6 3 12 0" fill="none" stroke="${INK}" stroke-width="1.6" opacity=".6"/>
-      <path d="M42 280c0-6 5-10 11-10h13v14H44c-2 0-2-2-2-4z" fill="#f4f4f4" ${o}/><path d="M44 280h22" stroke="${sh}" stroke-width="3"/>`;
-    return `<svg class="av-svg" viewBox="0 0 140 300" width="${size * 140 / 300}" height="${size}" aria-hidden="true">
-      <ellipse cx="70" cy="290" rx="44" ry="7" fill="rgba(0,0,0,.4)"/>
-      <g transform="translate(70 6) scale(.72) translate(-70 -8)">${back}</g>
+    // Athletic manga build: small head, wide shoulders, muscular arms, narrow waist, long legs
+    const arm = `<path d="M31 90C18 90 11 102 13 116c-2 12 0 20 4 27l-6 62 14 2 9-58c4-10 4-24 1-36z" fill="${sk}" ${o}/>
+      <path d="M31 90c-8 2-12 8-13 16 6-4 12-5 17-3z" fill="${skD}" opacity=".8"/>
+      <path d="M17 118c2 8 8 12 14 12" fill="none" stroke="${INK}" stroke-width="1.6" opacity=".55"/>
+      <path d="M26 152l-6 52 5 1 8-52z" fill="${skD}" opacity=".7"/>
+      <path d="M15 146q6 4 13 2" fill="none" stroke="${INK}" stroke-width="1.6" opacity=".5"/>
+      <circle cx="17" cy="208" r="8" fill="${sk}" ${o}/>`;
+    const leg = `<path d="M47 178h23l-5 106H52z" fill="#2b3240" ${o}/><path d="M60 182l-2 100" stroke="#3d4658" stroke-width="3"/>
+      <path d="M52 232q7 3 14 0" fill="none" stroke="${INK}" stroke-width="1.6" opacity=".6"/>
+      <path d="M41 296c0-7 5-12 12-12h13v16H43c-2 0-2-2-2-4z" fill="#f4f4f4" ${o}/><path d="M43 296h23" stroke="${sh}" stroke-width="3"/>`;
+    return `<svg class="av-svg" viewBox="0 0 140 312" width="${size * 140 / 312}" height="${size}" aria-hidden="true">
+      <ellipse cx="70" cy="304" rx="46" ry="7" fill="rgba(0,0,0,.4)"/>
+      <g transform="translate(70 4) scale(.68) translate(-70 -8)">${back}</g>
       ${leg}<g transform="translate(140 0) scale(-1 1)">${leg}</g>
       ${arm}<g transform="translate(140 0) scale(-1 1)">${arm}</g>
-      <rect x="62" y="64" width="16" height="16" rx="4" fill="${skD}" ${o}/>
-      <path d="M30 88C40 79 54 76 70 76s30 3 40 12l-8 62c-3 9-8 15-12 18H50c-4-3-9-9-12-18z" fill="${sh}" ${o}/>
-      <path d="M100 86c5 2 8 4 10 2l-8 62c-3 9-8 15-12 18l6-70z" fill="${shD}"/>
-      <path d="M57 77l13 15 13-15" fill="none" stroke="${INK}" stroke-width="${W}" stroke-linejoin="round"/>
-      <path d="M40 112q30 8 60 0" fill="none" stroke="${shD}" stroke-width="2" opacity=".6"/>
-      <text x="68" y="144" text-anchor="middle" font-family="Impact, 'Arial Black', system-ui, sans-serif" font-weight="900" font-size="30" fill="${light ? "#0b0f16" : "#fff"}" stroke="${light ? "#fff" : INK}" stroke-width="1.6" paint-order="stroke">${Math.max(0, Math.min(99, a.num | 0))}</text>
-      <rect x="46" y="164" width="48" height="10" rx="3" fill="#15181f" ${o}/><rect x="66" y="165" width="8" height="8" rx="1.5" fill="#c9a227"/>
-      <g transform="translate(70 6) scale(.72) translate(-70 -8)">
+      <path d="M60 58h20v20H60z" fill="${skD}" ${o}/>
+      <path d="M26 96c6-12 24-20 44-20s38 8 44 20l-10 26H36z" fill="${sk}" ${o}/>
+      <path d="M96 84c8 4 14 8 18 12l-10 26h-8z" fill="${skD}" opacity=".7"/>
+      <path d="M39 86c6-3 12-5 19-5l12 15 12-15c7 0 13 2 19 5-3 16-2 38 2 64-3 10-9 17-13 22H50c-4-5-10-12-13-22 4-26 5-48 2-64z" fill="${sh}" ${o}/>
+      <path d="M95 88c3 1 5 2 6 3-3 16-2 38 2 64-3 10-9 17-13 22l4-50c1-14 1-26 1-39z" fill="${shD}"/>
+      <path d="M50 116q20 6 40 0M58 156q12 4 24 0" fill="none" stroke="${shD}" stroke-width="2" opacity=".55"/>
+      <text x="69" y="146" text-anchor="middle" font-family="Impact, 'Arial Black', system-ui, sans-serif" font-weight="900" font-size="30" fill="${light ? "#0b0f16" : "#fff"}" stroke="${light ? "#fff" : INK}" stroke-width="1.6" paint-order="stroke">${Math.max(0, Math.min(99, a.num | 0))}</text>
+      <rect x="46" y="170" width="48" height="10" rx="3" fill="#15181f" ${o}/><rect x="66" y="171" width="8" height="8" rx="1.5" fill="#c9a227"/>
+      <g transform="translate(70 4) scale(.68) translate(-70 -8)">
         <ellipse cx="36" cy="64" rx="6" ry="9" fill="${sk}" ${o}/><ellipse cx="104" cy="64" rx="6" ry="9" fill="${sk}" ${o}/>
         <path d="M36 54C36 28 52 14 70 14s34 14 34 40c0 22-12 40-34 48C48 94 36 76 36 54z" fill="${sk}" ${o}/>
         <path d="M92 32c10 12 12 30 6 46-4 10-12 18-22 22 12-10 18-24 18-40 0-10-1-20-2-28z" fill="${skD}" opacity=".75"/>
