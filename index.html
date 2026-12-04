@@ -1739,6 +1739,41 @@
     .profile-btn { display: inline-flex; align-items: center; justify-content: center; color: var(--green); border-color: rgba(124,255,79,.55); box-shadow: 0 0 10px rgba(124,255,79,.18); }
     .profile-btn:hover { color: var(--green); }
     .pf-ico { color: var(--green); vertical-align: -0.12em; }
+    /* Player card: console-dashboard style */
+    .pc-card { margin-bottom: 14px; }
+    .pc-blade { position: relative; display: flex; align-items: flex-end; gap: 10px; padding: 16px 12px 0 18px; border-radius: 18px; overflow: hidden;
+      background: radial-gradient(120% 140% at 85% 20%, rgba(124,255,79,.28), transparent 55%), linear-gradient(160deg, #1f2a22 0%, #151b17 55%, #0f1411 100%);
+      border: 1px solid rgba(124,255,79,.45); box-shadow: 0 0 22px rgba(124,255,79,.15), inset 0 1px 0 rgba(255,255,255,.06); }
+    .pc-blade::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(115deg, rgba(255,255,255,.025) 0 2px, transparent 2px 14px); pointer-events: none; }
+    .pc-main { flex: 1; min-width: 0; padding-bottom: 16px; position: relative; z-index: 1; }
+    .pc-name { font-size: 24px; font-weight: 900; letter-spacing: -.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pc-stars { color: #ffd54a; font-size: 18px; letter-spacing: 2px; margin: 2px 0 10px; text-shadow: 0 0 8px rgba(255,213,74,.4); }
+    .pc-stars span { color: rgba(255,255,255,.15); text-shadow: none; }
+    .pc-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin-bottom: 10px; }
+    .pc-stats div { display: flex; flex-direction: column; }
+    .pc-stats span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; font-weight: 700; }
+    .pc-stats b { font-size: 19px; font-weight: 900; color: var(--green); }
+    .pc-lvl { height: 6px; border-radius: 99px; background: rgba(0,0,0,.4); overflow: hidden; margin-bottom: 4px; }
+    .pc-lvl div { height: 100%; background: linear-gradient(90deg, var(--green), #c6ff9e); border-radius: 99px; }
+    .pc-edit { margin-top: 10px; background: rgba(0,0,0,.35); border: 1px solid rgba(124,255,79,.5); color: var(--green); border-radius: 999px; padding: 7px 14px; font-weight: 800; font-size: 13px; cursor: pointer; }
+    .pc-avatar { position: relative; z-index: 1; flex: none; filter: drop-shadow(0 6px 14px rgba(0,0,0,.5)); }
+    .av-svg { display: block; }
+    .pc-editor { margin-top: 10px; padding: 12px 14px; border-radius: 14px; background: var(--panel-2); border: 1px solid var(--line); display: grid; gap: 10px; }
+    .pc-row { display: grid; grid-template-columns: 82px 1fr; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
+    .pc-row > span { color: var(--muted); }
+    .pc-row input { background: var(--bg); border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 8px 10px; font-size: 15px; font-weight: 700; width: 100%; max-width: 220px; }
+    .av-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .av-chip { min-width: 30px; height: 30px; border-radius: 999px; border: 2px solid var(--line); background: var(--c, var(--bg)); color: var(--text); font-size: 12px; font-weight: 800; padding: 0 10px; cursor: pointer; }
+    .av-chip[style] { padding: 0; width: 30px; }
+    .av-chip.on { border-color: var(--green); box-shadow: 0 0 0 2px rgba(124,255,79,.35); }
+    .pc-ach { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 10px; }
+    .ach { display: grid; grid-template-columns: 34px 1fr; grid-template-rows: auto auto; column-gap: 8px; align-items: center; padding: 8px 10px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); font-size: 12px; opacity: .45; filter: grayscale(1); }
+    .ach .ach-ico { grid-row: span 2; font-size: 22px; text-align: center; }
+    .ach b { font-size: 13px; }
+    .ach.got { opacity: 1; filter: none; border-color: rgba(124,255,79,.45); box-shadow: 0 0 10px rgba(124,255,79,.12); }
+    .ach.got .muted { color: var(--green); }
+    @media (max-width: 420px) { .pc-name { font-size: 20px; } .pc-stats b { font-size: 17px; } .pc-avatar .av-svg { width: 92px; height: 160px; } }
+
     .ms-tabs { display: flex; gap: 8px; margin: 4px 0 14px; flex-wrap: wrap; }
     .ms-tab { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 999px; padding: 7px 14px; font-weight: 800; font-size: 13px; cursor: pointer; }
     .ms-tab.on { border-color: var(--green); color: var(--green); box-shadow: 0 0 12px rgba(124,255,79,.18); }
@@ -4820,6 +4855,130 @@
     return btns.length ? `<div class="ms-gcs">${btns.join("")}</div>` : "";
   }
 
+
+  // =========================================================
+  // PLAYER CARD: your avatar, name, rank, CrazyScore, achievements
+  // (console-dashboard style, CrazyBuild's own design)
+  // =========================================================
+  const AV_OPTS = {
+    skin: ["#f6d3b3", "#e7b48d", "#c98d62", "#9a6440", "#6b4128"],
+    hair: ["bald", "buzz", "fade", "curly", "long", "locs"],
+    hairColor: ["#1b1b1f", "#4a2f1d", "#8a5a2b", "#d9b25a", "#b5482b", "#7cff4f"],
+    shirt: ["#7cff4f", "#e6394a", "#2f7cf6", "#f5b400", "#8b5cf6", "#22262f", "#f2f2f2"],
+    hat: ["none", "cap", "beanie", "hardhat"],
+  };
+  const AV_LABEL = { hair: { bald: "Bald", buzz: "Buzz", fade: "Fade", curly: "Curly", long: "Long", locs: "Locs" }, hat: { none: "None", cap: "Cap", beanie: "Beanie", hardhat: "Hard hat" } };
+  let me = Object.assign({ name: "", skin: AV_OPTS.skin[2], hair: "fade", hairColor: AV_OPTS.hairColor[0], shirt: AV_OPTS.shirt[0], hat: "none", num: 7 }, load("me", {}));
+  let editingMe = false;
+  const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16); const c = x => Math.max(0, Math.min(255, Math.round(x * f))); return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`; };
+  function avatarSvg(a, size = 150) {
+    const sk = a.skin, hc = a.hairColor, sh = a.shirt, skD = shade(sk, .85), shD = shade(sh, .78);
+    const light = ["#f2f2f2", "#f5b400", "#7cff4f"].includes(sh);
+    const hair = {
+      bald: "",
+      buzz: `<path d="M35 44c0-17 11-27 25-27s25 10 25 27c-4-8-13-13-25-13s-21 5-25 13z" fill="${hc}" opacity=".85"/>`,
+      fade: `<path d="M34 46c-1-19 11-31 26-31s27 12 26 31c-3-4-6-6-8-6 0-6-7-12-18-12s-18 6-18 12c-2 0-5 2-8 6z" fill="${hc}"/>`,
+      curly: `<g fill="${hc}"><circle cx="38" cy="36" r="10"/><circle cx="50" cy="24" r="11"/><circle cx="64" cy="21" r="11"/><circle cx="78" cy="28" r="10"/><circle cx="84" cy="40" r="8"/><circle cx="35" cy="47" r="7"/></g>`,
+      long: `<path d="M32 50c-2-22 10-35 28-35s30 13 28 35l2 30c-6 2-10 0-12-4V44c-4-8-12-12-18-12s-14 4-18 12v32c-2 4-6 6-12 4z" fill="${hc}"/>`,
+      locs: `<g fill="${hc}"><path d="M34 44c0-18 11-29 26-29s26 11 26 29c-6-6-15-10-26-10s-20 4-26 10z"/>${[36, 44, 76, 84].map(x => `<rect x="${x - 3}" y="40" width="6" height="${x < 60 ? 34 : 32}" rx="3"/>`).join("")}</g>`,
+    }[a.hair] || "";
+    const hat = {
+      none: "",
+      cap: `<path d="M33 40c0-16 12-26 27-26s27 10 27 26z" fill="${sh}"/><path d="M60 40h34c3 0 3 5 0 6H60z" fill="${shD}"/><circle cx="60" cy="15" r="2.5" fill="${shD}"/>`,
+      beanie: `<path d="M33 42c0-18 12-29 27-29s27 11 27 29z" fill="${sh}"/><rect x="31" y="37" width="58" height="9" rx="4.5" fill="${shD}"/><circle cx="60" cy="12" r="5" fill="${shD}"/>`,
+      hardhat: `<path d="M32 40c0-17 12-28 28-28s28 11 28 28z" fill="#f28c1b"/><rect x="26" y="38" width="68" height="7" rx="3.5" fill="#d97510"/><rect x="56" y="13" width="8" height="26" rx="3" fill="#ffa940"/>`,
+    }[a.hat] || "";
+    const hideHair = a.hat !== "none" && ["buzz", "fade"].includes(a.hair);
+    return `<svg class="av-svg" viewBox="0 0 120 210" width="${size * 120 / 210}" height="${size}" aria-hidden="true">
+      <ellipse cx="60" cy="202" rx="34" ry="6" fill="rgba(0,0,0,.35)"/>
+      <rect x="42" y="142" width="15" height="52" rx="7" fill="#2b3240"/><rect x="63" y="142" width="15" height="52" rx="7" fill="#2b3240"/>
+      <rect x="38" y="188" width="21" height="10" rx="5" fill="#f2f2f2"/><rect x="61" y="188" width="21" height="10" rx="5" fill="#f2f2f2"/>
+      <rect x="22" y="80" width="14" height="52" rx="7" fill="${shD}" transform="rotate(8 29 80)"/><rect x="84" y="80" width="14" height="52" rx="7" fill="${shD}" transform="rotate(-8 91 80)"/>
+      <circle cx="26" cy="134" r="7" fill="${sk}"/><circle cx="94" cy="134" r="7" fill="${sk}"/>
+      <rect x="53" y="64" width="14" height="14" rx="5" fill="${skD}"/>
+      <path d="M34 82c0-8 7-12 14-12h24c7 0 14 4 14 12v64H34z" fill="${sh}"/>
+      <path d="M50 70l10 10 10-10" fill="none" stroke="${shD}" stroke-width="4" stroke-linecap="round"/>
+      <text x="60" y="124" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="900" font-size="26" fill="${light ? "#0b0f16" : "#fff"}" opacity=".9">${Math.max(0, Math.min(99, a.num | 0))}</text>
+      <ellipse cx="33" cy="47" rx="5" ry="7" fill="${skD}"/><ellipse cx="87" cy="47" rx="5" ry="7" fill="${skD}"/>
+      <ellipse cx="60" cy="45" rx="26" ry="28" fill="${sk}"/>
+      ${hideHair ? "" : hair}
+      <ellipse cx="50" cy="48" rx="3.2" ry="4.2" fill="#1b1b1f"/><ellipse cx="70" cy="48" rx="3.2" ry="4.2" fill="#1b1b1f"/>
+      <circle cx="51" cy="46.5" r="1.1" fill="#fff"/><circle cx="71" cy="46.5" r="1.1" fill="#fff"/>
+      <path d="M43 40q7-4 13 0M64 40q6-4 13 0" fill="none" stroke="${a.hair === "bald" ? skD : hc}" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M51 60q9 7 18 0" fill="none" stroke="#7a3b2e" stroke-width="3" stroke-linecap="round"/>
+      ${hat}
+    </svg>`;
+  }
+  // Points: hit legs, cashed slips (bigger slips = more), beating the closing line
+  function crazyScore() {
+    let pts = 0, cashes = 0, bigCash = false, longShot = false, beat = 0, sports = new Set(), legsTracked = 0;
+    tracked.forEach(t => {
+      const s = slipLive(t);
+      t.legs.forEach((leg, i) => {
+        legsTracked++; sports.add(leg.sport || sportOf(leg.id));
+        if (s.lvs[i].state === "hit") { pts += 10; if (typeof leg.pre === "number" && leg.pre < 35) longShot = true; }
+        const c = legClv(leg); if (c && c.final && c.edge > 0) { pts += 5; beat++; }
+      });
+      if (s.won) { cashes++; pts += 25 * t.legs.length; if (t.legs.length >= 5) bigCash = true; }
+    });
+    const level = 1 + Math.floor(pts / 250);
+    const ach = [
+      { ico: "📌", name: "Locked In", how: "Track your first slip", got: tracked.length >= 1 },
+      { ico: "💰", name: "First Cash", how: "Cash a slip", got: cashes >= 1 },
+      { ico: "🔥", name: "Heater", how: "Cash 3 slips", got: cashes >= 3 },
+      { ico: "🎰", name: "Big Ticket", how: "Cash a 5+ leg slip", got: bigCash },
+      { ico: "🧠", name: "Big Brain", how: "Hit a leg Jim Bot gave under 35%", got: longShot },
+      { ico: "📏", name: "Sharp", how: "Beat the closing line on 10 legs", got: beat >= 10 },
+      { ico: "🗂️", name: "Grinder", how: "Track 25 slips", got: tracked.length >= 25 },
+      { ico: "🏈🏀", name: "Two Sport", how: "Track NFL and NBA legs", got: sports.has("nfl") && sports.has("nba") },
+    ];
+    return { pts, level, ach, legsTracked, cashes };
+  }
+  function rankStars(r) {
+    const done = r.won + r.lost;
+    if (done < 3) return 1;
+    const cash = r.won / done, legs = r.legs[1] ? r.legs[0] / r.legs[1] : 0;
+    const cap = done < 5 ? 2 : done < 15 ? 4 : 5;       // stars unlock as your record grows
+    return Math.max(1, Math.min(cap, Math.round(1 + cash * 6 + (legs - .45) * 6)));
+  }
+  function playerCardHtml() {
+    const r = recordStats(), sc = crazyScore(), stars = rankStars(r), done = r.won + r.lost;
+    const got = sc.ach.filter(a => a.got).length;
+    const name = me.name || "Set your name";
+    const chips = (key, labelFn) => AV_OPTS[key].map(v => `<button class="av-chip ${me[key] === v ? "on" : ""}" data-avset="${key}" data-avval="${v}" ${key.toLowerCase().includes("color") || key === "skin" || key === "shirt" ? `style="--c:${v}"` : ""}>${labelFn ? labelFn(v) : ""}</button>`).join("");
+    return `
+      <div class="pc-card">
+        <div class="pc-blade">
+          <div class="pc-main">
+            <div class="pc-name">${esc(name)}</div>
+            <div class="pc-stars" title="Rank">${"★".repeat(stars)}<span>${"★".repeat(5 - stars)}</span></div>
+            <div class="pc-stats">
+              <div><span>CrazyScore</span><b>${sc.pts.toLocaleString()}</b></div>
+              <div><span>Level</span><b>${sc.level}</b></div>
+              <div><span>Record</span><b>${r.won}-${r.lost}</b></div>
+              <div><span>Cash rate</span><b>${done ? Math.round(r.won / done * 100) + "%" : "–"}</b></div>
+            </div>
+            <div class="pc-lvl"><div style="width:${(sc.pts % 250) / 2.5}%"></div></div>
+            <div class="muted small">${250 - (sc.pts % 250)} to level ${sc.level + 1} · 🏅 ${got}/${sc.ach.length} achievements</div>
+            <button class="pc-edit" data-editme>${editingMe ? "✅ Done" : "✏️ Edit profile &amp; avatar"}</button>
+          </div>
+          <div class="pc-avatar">${avatarSvg(me, 190)}</div>
+        </div>
+        ${editingMe ? `
+          <div class="pc-editor">
+            <label class="pc-row"><span>Name</span><input id="meName" maxlength="16" placeholder="Your name" value="${esc(me.name)}"></label>
+            <div class="pc-row"><span>Skin</span><div class="av-chips">${chips("skin")}</div></div>
+            <div class="pc-row"><span>Hair</span><div class="av-chips">${chips("hair", v => AV_LABEL.hair[v])}</div></div>
+            <div class="pc-row"><span>Hair color</span><div class="av-chips">${chips("hairColor")}</div></div>
+            <div class="pc-row"><span>Jersey</span><div class="av-chips">${chips("shirt")}</div></div>
+            <div class="pc-row"><span>Hat</span><div class="av-chips">${chips("hat", v => AV_LABEL.hat[v])}</div></div>
+            <label class="pc-row"><span>Number</span><input id="meNum" type="number" min="0" max="99" inputmode="numeric" value="${me.num}"></label>
+          </div>` : ""}
+        <div class="pc-ach">${sc.ach.map(a => `<div class="ach ${a.got ? "got" : ""}" title="${a.how}"><span class="ach-ico">${a.ico}</span><b>${a.name}</b><span class="muted">${a.got ? "Unlocked" : a.how}</span></div>`).join("")}</div>
+      </div>`;
+  }
+  function saveMe() { save("me", me); }
+
   const PROFILE_ICON = `<svg class="pf-ico" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true"><circle cx="12" cy="8" r="4.2" fill="currentColor"/><path d="M3.8 21c.6-4.3 4-7 8.2-7s7.6 2.7 8.2 7z" fill="currentColor"/></svg>`;
   let msView = "active";              // "active" = My Slips, "profile" = record + history
   let histFilter = "all";
@@ -4883,6 +5042,7 @@
             <div class="muted small">Your record and every slip that's finished. Saved on this phone.</div></div>
           <button class="new-slip-btn" data-msview="active">🎯 My Slips${active.length ? ` (${active.length})` : ""}</button>
         </div>
+        ${playerCardHtml()}
         ${reportCardHtml()}
         ${recordHtml() || `<div class="ms-empty">No finished slips yet. Track a slip with <b>📌 Track this slip</b>. When it cashes or loses, it moves here and counts toward your record.</div>`}
         ${done.length ? `
@@ -5726,6 +5886,10 @@
   });
   document.getElementById("mySlipsBtn").addEventListener("click", openMySlips);
   document.getElementById("profileBtn").addEventListener("click", openProfile);
+  document.getElementById("mySlipsPanel").addEventListener("input", e => {
+    if (e.target.id === "meName") { me.name = e.target.value.slice(0, 16); saveMe(); const n = document.querySelector(".pc-name"); if (n) n.textContent = me.name || "Set your name"; }
+    if (e.target.id === "meNum") { me.num = Math.max(0, Math.min(99, parseInt(e.target.value, 10) || 0)); saveMe(); const a = document.querySelector(".pc-avatar"); if (a) a.innerHTML = avatarSvg(me, 190); }
+  });
   document.getElementById("mySlipsPanel").addEventListener("click", e => {
     if (e.target.closest("[data-back]")) return goBack();
     const vw = e.target.closest("[data-msview]");
@@ -5736,6 +5900,9 @@
         () => { prompt("Copy this:", txt); });
       return;
     }
+    if (e.target.closest("[data-editme]")) { editingMe = !editingMe; saveMe(); renderMySlips(); return; }
+    const av = e.target.closest("[data-avset]");
+    if (av) { me[av.dataset.avset] = av.dataset.avval; saveMe(); renderMySlips(); return; }
     const hf = e.target.closest("[data-histf]");
     if (hf) { histFilter = hf.dataset.histf; renderMySlips(); return; }
     const gcBtn = e.target.closest("[data-gamecast]");
