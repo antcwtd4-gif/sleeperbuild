@@ -4221,8 +4221,8 @@
             ${NBA ? (() => { try { return courtHtml(g, L); } catch (err) { window.__report && window.__report("court", err.message, err.stack); return ""; } })() : L.state === "in" ? fieldSVG(g, L) : ""}
             ${s.lastPlay && s.lastPlay.text ? `<div class="last-play"><b>Last play:</b> ${s.lastPlay.text}</div>`
               : NBA && plays[0] && L.state === "in" ? `<div class="last-play"><b>Last play:</b> ${plays[0].text || ""}</div>` : ""}
-            ${(() => { const inj = gameInjuries(L.eventId); return inj.length ? `<div class="gc-inj"><b>🚑 Injuries this game</b>${inj.map(h =>
-              `<div><b>${h.name}</b> <span class="muted">${h.team} ${h.pos} · ${h.when}</span><div class="small muted">${h.text}</div></div>`).join("")}</div>` : ""; })()}
+            ${(() => { const inj = gameInjuries(L.eventId).sort((a, b) => a.returned - b.returned); return inj.length ? `<div class="gc-inj"><b>🚑 Injuries this game</b>${inj.map(h =>
+              `<div${h.returned ? ` style="opacity:.6"` : ""}><b>${h.returned ? "✅ " : ""}${h.name}</b> <span class="muted">${h.team} ${h.pos} · ${h.when}${h.returned ? " · back in" : ""}</span><div class="small muted">${h.text}</div></div>`).join("")}</div>` : ""; })()}
           </div>
           <aside class="gc-side mini-slips" id="gcSide">${miniSlipsHtml()}</aside>
         </div>
@@ -4430,10 +4430,10 @@
     const notes = [];
     if (p && p.injury) notes.push(`🩹 ${p.injury}`);
     if (lv.L) {
-      const h = gameInjuries(lv.L.eventId).find(x => nameKeyInj(x.name) === nameKeyInj(leg.name));
+      const h = activeInjuries(lv.L.eventId).find(x => nameKeyInj(x.name) === nameKeyInj(leg.name));
       if (h) notes.push(`🚑 ${h.when}: ${h.text.length > 120 ? h.text.slice(0, 120) + "…" : h.text}`);
       // His QB got hurt? That changes every pass catcher's leg.
-      const qbHurt = gameInjuries(lv.L.eventId).find(x => x.team === leg.team && x.pos === "QB" && nameKeyInj(x.name) !== nameKeyInj(leg.name));
+      const qbHurt = activeInjuries(lv.L.eventId).find(x => x.team === leg.team && x.pos === "QB" && nameKeyInj(x.name) !== nameKeyInj(leg.name));
       if (qbHurt && /Rec|Receptions/.test(leg.stat)) notes.push(`🚑 His QB ${qbHurt.name} got hurt (${qbHurt.when}). A backup QB changes everything for this leg.`);
     }
     return notes;
@@ -4447,6 +4447,46 @@
   // =========================================================
   const INJ_RE = /\binjur|being evaluated|evaluated for|concussion protocol|questionable to return|doubtful to return|ruled out|will not return|is out for the|left the game|helped off|carted off|medical tent|blue tent/i;
   const injCache = {};
+  const BACK_RE = /\b(has |have )?returned to the game|\bis back in the game|\breturns? to the game|\bback on the field/i;
+  // Reads ESPN play-by-play (newest first) and returns who's hurt RIGHT NOW in this game.
+  // Only the injury note counts ("** Injury Update: KC-F.Anudike-Uzomah has returned..."),
+  // and only the player that note is about, never the passer, target or tackler in the play.
+  // A later "returned to the game" clears him (kept with returned: true so the game page can say so).
+  function injuriesFromPlays(plays, roster) {
+    const status = new Map();                                     // player id -> newest note about him
+    const clean = n => n.replace(/\b(jr|sr|ii|iii|iv)\.?$/i, "").trim();
+    const lastOf = p => { const w = clean(p.name).split(" "); return w.slice(1).join(" "); };
+    const findIn = (clause) => {
+      // ESPN style: optional "KC-" team, initial, dot, last name ("KC-F.Anudike-Uzomah", "J.Smith-Njigba")
+      const re = /(?:\b([A-Z]{2,3})-)?\b([A-Z][a-z]?)\.\s?([A-Z][A-Za-z'’]+(?:[-\s][A-Z][A-Za-z'’]+)*)/g;
+      let m;
+      while ((m = re.exec(clause))) {
+        const [, tm, ini, lastRaw] = m;
+        const last = lastRaw.replace(/\s(Jr|Sr|II|III|IV)$/, "");
+        const hits = roster.filter(p => lastOf(p).toLowerCase() === last.toLowerCase() && p.name[0] === ini[0] && (!tm || p.team === tm || !roster.some(q => q.team === tm)));
+        if (hits.length === 1) return hits[0];
+      }
+      // Full name written out ("Patrick Mahomes was injured")
+      const full = roster.filter(p => clause.includes(p.name) || clause.includes(clean(p.name)));
+      return full.length === 1 ? full[0] : null;
+    };
+    plays.forEach(pl => {                                         // newest first
+      const full = pl.text || "";
+      if (!INJ_RE.test(full) && !BACK_RE.test(full)) return;
+      // The injury note is its own clause: after "**", or its own sentence
+      const clauses = full.split(/\*\*|(?<=[.)\]])\s+(?=[A-Z])/).map(x => x.replace(/^\s*injury update:\s*/i, "").trim()).filter(Boolean)
+        .filter(x => INJ_RE.test(x) || BACK_RE.test(x) || /^[A-Z]{2,3}-[A-Z]\./.test(x));
+      clauses.forEach(clause => {
+        const p = findIn(clause);
+        if (!p || status.has(p.id)) return;                       // a newer note already decided his status
+        status.set(p.id, { id: p.id, name: p.name, team: p.team, pos: p.pos, text: clause, returned: BACK_RE.test(clause),
+          when: `Q${pl.period ? pl.period.number : "?"} ${pl.clock ? pl.clock.displayValue : ""}`.trim() });
+      });
+    });
+    return [...status.values()];
+  }
+  // Only the players still out of the game
+  const activeInjuries = eventId => gameInjuries(eventId).filter(h => !h.returned);
   function gameInjuries(eventId) {
     const sum = liveSummary[eventId];
     if (!sum || !sum.drives) return [];
@@ -4458,29 +4498,7 @@
     const L = Object.values(live).find(x => x.eventId === eventId);
     const g = L && (DATA.weekGames || []).find(w => live[w.away + "@" + w.home] === L);
     const roster = g ? DATA.players.filter(p => p.team === g.home || p.team === g.away) : [];
-    const seen = new Set(), list = [];
-    plays.forEach(pl => {
-      const full = pl.text || "";
-      if (!INJ_RE.test(full)) return;
-      // Only look at the sentence that has the injury words, so the tackler
-      // named earlier in the play ("(M.Crosby)") doesn't get flagged
-      const text = full.split(/(?<=[.)])\s+(?=[A-Z])/).filter(x => INJ_RE.test(x)).join(" ") || full;
-      // Full name, "D.Watson", or a last name that's unique in this game
-      const hits = roster.filter(p => {
-        const parts = p.name.split(" ").filter(w => !/^(jr|sr|ii|iii|iv)\.?$/i.test(w));
-        const last = parts[parts.length - 1], first = parts[0];
-        if (text.includes(p.name)) return true;
-        if (new RegExp(`\\b${first[0]}\\.\\s?${last}\\b`).test(text)) return true;
-        return new RegExp(`\\b${last}\\b`).test(text) && roster.filter(q => q.name.endsWith(" " + last) || q.name.split(" ").includes(last)).length === 1;
-      });
-      // Prefer the player named right next to the injury words
-      hits.forEach(p => {
-        if (seen.has(p.id)) return;
-        seen.add(p.id);
-        list.push({ id: p.id, name: p.name, team: p.team, pos: p.pos, text,
-          when: `Q${pl.period ? pl.period.number : "?"} ${pl.clock ? pl.clock.displayValue : ""}`.trim() });
-      });
-    });
+    const list = injuriesFromPlays(plays, roster).map(h => ({ ...h, eventId }));
     injCache[eventId] = { key, list };
     return list;
   }
@@ -4491,7 +4509,7 @@
     if (liveHurt.ver === ver) return liveHurt.memo;
     const out = {};
     liveHurt.ver = ver; liveHurt.memo = out;
-    Object.values(live).forEach(L => { if (L.state !== "pre") gameInjuries(L.eventId).forEach(h => (out[h.id] = h)); });
+    Object.values(live).forEach(L => { if (L.state !== "pre") activeInjuries(L.eventId).forEach(h => (out[h.id] = h)); });
     return out;
   }
 
@@ -5651,6 +5669,14 @@
   function checkAlerts() {
     let changed = false;
     const once = (key, fn) => { if (!alerted[key]) { alerted[key] = Date.now(); changed = true; fn(); } };
+    // Leg alerts are grouped by player: the same leg on 6 slips = ONE pop-up that lists the 6 slips
+    const groups = new Map();
+    const addGroup = (gk, slipKey, info, slipName) => {
+      if (alerted[slipKey]) return;                       // this slip already heard about it
+      alerted[slipKey] = Date.now(); changed = true;
+      if (!groups.has(gk)) groups.set(gk, { ...info, slips: [] });
+      groups.get(gk).slips.push(slipName);
+    };
     tracked.forEach(t => {
       const s = slipLive(t);
       if (s.won && !alerted[t.id + "|cash"]) {
@@ -5660,22 +5686,35 @@
       }
       t.legs.forEach((leg, i) => {
         const lv = s.lvs[i], k = t.id + "|" + i;
-        const what = `${leg.name} ${leg.side === "Over" ? "over" : "under"} ${leg.line} ${leg.stat}`;
-        if (lv.state === "hit") once(k + "|hit", () => {
-          const bold = boldCall(leg, lv);
-          if (bold) toast(`<b>🧠 BIG BRAIN CALL!!!</b><br>${bold.facts.join(" ")}` +
-            (bold.why.length ? `<div class="bold-why">You saw what the numbers missed:<br>${bold.why.join(" · ")}</div>` : "") +
-            `<div class="small">${t.name} · props to you 👏</div>`, "cash");
-          else toast(`<b>BANG!!! 💥 YOU HIT!</b><br>${what}${lv.cur !== null ? ` (${lv.cur})` : ""}<div class="small">${t.name}</div>`, "bang");
-        });
-        if (lv.state === "busted" || lv.state === "missed") once(k + "|miss", () => toast(`💀 ${what} didn't make it.<div class="small">${t.name} · keep your head up</div>`, "miss"));
+        const same = `${leg.id}|${leg.side}|${leg.line}|${leg.week || ""}`;     // the same bet on different slips
+        if (lv.state === "hit") addGroup("hit|" + same, k + "|hit", { kind: "hit", leg, lv }, t.name);
+        if (lv.state === "busted" || lv.state === "missed") addGroup("miss|" + same, k + "|miss", { kind: "miss", leg, lv }, t.name);
         if (lv.state === "live" && leg.side === "Over" && !leg.stat.includes("TD") && leg.stat !== "Sacks" && lv.need <= Math.max(1, leg.line * 0.12))
-          once(k + "|close", () => toast(`👀 <b>${leg.name}</b> needs just ${lv.need} more!<div class="small">${t.name}</div>`, "close"));
+          addGroup("close|" + same, k + "|close", { kind: "close", leg, lv }, t.name);
+        // Ruled out: only for legs still to be decided (not old, finished slips)
         const pl = playerById(leg.id.split("|")[0]);
-        if (pl && isOut(pl) && lv.state !== "hit")
-          once(k + "|out", () => toast(`🚨 <b>${leg.name} is OUT</b><div class="small">${t.name}. Most apps void a leg when the player doesn't play. Check your app.</div>`, "miss"));
+        if (pl && isOut(pl) && !lv.settled && ["pre", "live", "loading", "void"].includes(lv.state))
+          addGroup("out|" + leg.id.split("|")[0], k + "|out", { kind: "out", leg, lv }, t.name);
       });
       if (s.won) once(t.id + "|cash", () => celebrateSlip(t));
+    });
+    const onSlips = g => g.slips.length === 1 ? g.slips[0] : g.slips.length <= 3 ? g.slips.join(", ") : `${g.slips.length} of your slips`;
+    groups.forEach((g, gk) => {
+      // the same thing already popped up for another slip earlier: stay quiet
+      if (alerted["g|" + gk]) return;
+      alerted["g|" + gk] = Date.now(); changed = true;
+      const { leg, lv } = g;
+      const what = `${leg.name} ${leg.side === "Over" ? "over" : "under"} ${leg.line} ${leg.stat}`;
+      if (g.kind === "hit") {
+        const bold = boldCall(leg, lv);
+        if (bold) toast(`<b>🧠 BIG BRAIN CALL!!!</b><br>${bold.facts.join(" ")}` +
+          (bold.why.length ? `<div class="bold-why">You saw what the numbers missed:<br>${bold.why.join(" · ")}</div>` : "") +
+          `<div class="small">${onSlips(g)} · props to you 👏</div>`, "cash");
+        else toast(`<b>BANG!!! 💥 YOU HIT!</b><br>${what}${lv.cur !== null ? ` (${lv.cur})` : ""}<div class="small">${onSlips(g)}</div>`, "bang");
+      }
+      if (g.kind === "miss") toast(`💀 ${what} didn't make it.<div class="small">${onSlips(g)} · keep your head up</div>`, "miss");
+      if (g.kind === "close") toast(`👀 <b>${leg.name}</b> needs just ${lv.need} more!<div class="small">${onSlips(g)}</div>`, "close");
+      if (g.kind === "out") toast(`🚨 <b>${leg.name} is OUT</b><div class="small">On ${onSlips(g)}. Most apps void a leg when the player doesn't play. Check your app.</div>`, "miss");
     });
     // In-game injuries for teams you care about (your slips, the slip you're building, the game you have open)
     const care = new Set(tracked.flatMap(t => t.legs.map(l => l.team)));
@@ -5687,7 +5726,7 @@
       const mine = tracked.flatMap(t => t.legs.filter(l => l.team === h.team).map(l => ({ l, t })));
       const direct = mine.filter(x => nameKeyInj(x.l.name) === nameKeyInj(h.name));
       const viaQB = h.pos === "QB" ? mine.filter(x => x.l.name !== h.name && /Rec|Receptions|Pass/.test(x.l.stat)) : [];
-      once("inj|" + h.id, () => toast(`🚑 <b>Injury: ${h.name}</b> <span class="muted">${h.team} ${h.pos} · ${h.when}</span>` +
+      once("inj|" + h.id + "|" + (h.eventId || ""), () => toast(`🚑 <b>Injury: ${h.name}</b> <span class="muted">${h.team} ${h.pos} · ${h.when}</span>` +
         `<div class="small" style="margin-top:4px">${h.text.length > 140 ? h.text.slice(0, 140) + "…" : h.text}</div>` +
         (direct.length ? `<div class="inj-hit">⚠️ He's on ${direct.map(x => x.t.name).join(", ")}</div>` : "") +
         (viaQB.length ? `<div class="inj-hit">⚠️ Your QB-dependent legs: ${[...new Set(viaQB.map(x => x.l.name))].join(", ")}</div>` : ""), "miss"));
@@ -5731,7 +5770,7 @@
 
   // Did the play-by-play say this player got hurt?
   function hurtInGame(eventId, name) {
-    const h = gameInjuries(eventId).find(x => nameKeyInj(x.name) === nameKeyInj(name));
+    const h = activeInjuries(eventId).find(x => nameKeyInj(x.name) === nameKeyInj(name));
     return h ? h.text : null;
   }
 
