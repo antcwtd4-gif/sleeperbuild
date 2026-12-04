@@ -5067,37 +5067,87 @@
       </svg>`;
     }
 
-    // ----- pose 4: deep crouch: knees up high, shins straight down, elbows on knees, slip in hand -----
+    // ----- pose 4: side-on crouch (facing left): low on his heels, forearm over the knee, slip in hand -----
     if (pose === "squat") {
-      const DY = 104;                                  // upper body drops this much
-      // elbows rest on top of the knees (knees pushed out wide), hands hang between them
-      const crArm = (flip) => `<g ${flip ? `transform="translate(120 0) scale(-1 1)"` : ""}>
-        <path d="M38.5 66C31 68 27 78 27 90l-7.5 38 11 3L41 92c.3-11-.6-19-2.5-26z" fill="${longSleeve ? armC : sk}" ${o}/>
-        ${longSleeve ? "" : sleeve}
-        <path d="M19.5 125l11 5.5 14 27-8 4.5z" fill="${armC}" ${o}/><path d="M26 130l13 25 2-1-12.5-25z" fill="${armD}" opacity=".85"/>
-        ${longSleeve ? `<path d="M34.5 150.5l7.8-4.2 3.2 6-7.6 4.4z" fill="${top === "letterman" ? sh : slvD}" ${o}/>` : ""}
-        <ellipse cx="41.5" cy="162" rx="4.4" ry="5" fill="${sk}" ${o}/></g>`;
-      const shin = (flip) => `<g ${flip ? `transform="translate(120 0) scale(-1 1)"` : ""}>
-        <path d="M16 238h21l5 78H26z" fill="${PANTSD}" ${o}/><path d="M27 244l6 68" stroke="${PANTSL}" stroke-width="1"/>
-        <path d="M25 300q9 3 17 0M26 309q8 2 15 0" fill="none" stroke="${INK}" stroke-width=".9" opacity=".6"/>
-        <g transform="translate(-14 -2)">${sneaker(false)}</g></g>`;
-      const knee = (flip) => `<g ${flip ? `transform="translate(120 0) scale(-1 1)"` : ""}>
-        <path d="M44 270l18-3-24-30-21-2z" fill="${PANTS}" ${o}/>
-        <path d="M48 262l-14-18" stroke="${PANTSL}" stroke-width="1"/>
-        ${a.pants === "jeans" ? "" : `<path d="M31 252l8-3 5 7-8 3z" fill="${PANTSD}" ${o}/>`}
-        <ellipse cx="27" cy="236" rx="11" ry="7.5" fill="${PANTS}" ${o}/><path d="M20 236q7 4 14 0" fill="none" stroke="${PANTSL}" stroke-width="1"/></g>`;
+      const O = `stroke="${INK}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"`;   // bolder retro ink
+      const sideShoe = (x, y, r = 0, far = false) => `<g transform="translate(${x} ${y}) rotate(${r})">
+        <path d="M-17 5C-19-1-14-7-6-8l15-2c5 0 8 3 8 7v8z" fill="${far ? "#d9dbe0" : "#f4f4f4"}" ${O}/>
+        <path d="M-18 5h36v4.5H-15c-2 0-3.4-2-3-4.5z" fill="#c9ccd2" ${O}/>
+        <path d="M-11-1l17-4" stroke="${sh}" stroke-width="2.4"/><path d="M-4-7l3 3M0-8l3 3M4-9l3 3" stroke="#9aa0aa" stroke-width="1" stroke-linecap="round"/></g>`;
+      // profile head facing left
+      const hairSide = {
+        spiky: `<path d="M64 124C64 110 76 102 90 104l8-9 2 10 10-4-4 10 8 2-8 6 4 8h-8c-2-8-8-12-16-12-10 0-18 4-22 9z" fill="${hc}" ${O}/><path d="M80 108l6-3M92 104l4-4" stroke="${hcL}" stroke-width="1.2" opacity=".7"/>`,
+        fade: `<path d="M64 124C64 110 76 104 88 104c12 0 20 10 19 24-5-8-13-12-21-12-10 0-18 4-22 8z" fill="${hc}" ${O}/>`,
+        buzz: `<path d="M65 122C66 111 76 106 88 106c11 0 18 8 18 20-5-7-12-10-20-10-9 0-16 3-21 6z" fill="${hc}" ${O}/>`,
+        curly: `<g fill="${hc}" ${O}>${[[70, 114, 8], [80, 106, 9], [92, 104, 9], [102, 110, 8], [107, 122, 7], [104, 133, 6]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join("")}</g>`,
+        long: `<path d="M64 124C64 110 76 103 88 103c13 0 21 9 20 24l2 46c-5 3-10 2-12-1l-4-40c-3-10-10-14-18-14-10 0-17 3-22 6z" fill="${hc}" ${O}/>`,
+        locs: `<path d="M65 122C66 110 76 104 88 104c12 0 20 9 19 22-5-7-12-10-20-10-9 0-16 3-22 6z" fill="${hc}" ${O}/><g ${O}>${[96, 101, 106].map((x, i) => `<rect x="${x - 2.4}" y="118" width="4.8" height="${48 - i * 4}" rx="2.4" fill="${i % 2 ? hcD : hc}"/>`).join("")}</g>`,
+        bald: `<path d="M80 110q8-3 16 1" fill="none" stroke="#fff" stroke-width="1.4" opacity=".35"/>`,
+      }[a.hair] || "";
+      const hatSide = {
+        cap: `<path d="M64 122C64 108 76 101 88 101s20 8 20 21z" fill="${sh}" ${O}/><path d="M67 121l-20 4 1 3 20-2z" fill="${shD}" ${O}/>`,
+        beanie: `<path d="M63 124C63 106 75 99 88 99s21 9 21 25z" fill="${sh}" ${O}/><path d="M62 120h47v7H62z" fill="${shD}" ${O}/>`,
+        bandana: `<path d="M64 121c8-5 26-7 43-1l-1 6c-16-5-33-4-42 1z" fill="${sh}" ${O}/><path d="M106 122l9 1-4 4 6 6-9-3z" fill="${shD}" ${O}/>`,
+        hardhat: `<path d="M63 121C63 106 75 99 88 99s21 8 21 22z" fill="#f28c1b" ${O}/><path d="M56 120h58v5H56z" fill="#d97510" ${O}/><path d="M85 100v20" stroke="#ffa940" stroke-width="4"/>`,
+      };
+      const headSide = `
+        ${hatOn && a.hat !== "bandana" && ["spiky", "curly"].includes(a.hair) ? "" : hairSide}
+        <path d="M86 114c14 0 22 12 20 26-1 10-6 18-16 22H76c-4 0-8-2-10-6l-2-4 2-2-3-4 2-2-5-4 4-6c-1-8 2-16 10-19 4-1 8-1 12-1z" fill="${sk}" ${O}/>
+        <path d="M98 122c6 6 8 16 6 24-2 8-6 13-14 16h-6c8-4 12-10 13-18 1-8 1-15 1-22z" fill="${skD}" opacity=".85"/>
+        ${hatOn && a.hat !== "bandana" && ["spiky", "curly"].includes(a.hair) ? "" : ""}
+        <ellipse cx="91" cy="139" rx="4.4" ry="6" fill="${sk}" ${O}/><path d="M90 136q2 3 0 6" fill="none" stroke="${skDD}" stroke-width="1"/>
+        <path d="M64 127l11-2" stroke="${a.hair === "bald" ? INK : shade(hc, .7)}" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M65 133q5-3 10 0-4 3-10 0z" fill="#fff"/><circle cx="68" cy="133.4" r="2" fill="${ey}"/><circle cx="68" cy="133.4" r=".9" fill="${INK}"/>
+        <path d="M64.5 132.4q5.5-4 11 0" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round"/>
+        <path d="M64 150.5q3 .8 5.5-.4" fill="none" stroke="${INK}" stroke-width="1.5" stroke-linecap="round"/>
+        ${acc.has("glasses") ? `<path d="M62.5 130h12l-1 5c-.4 1.4-1.4 2-2.8 2h-5c-1.4 0-2.4-.6-2.8-2z" fill="#14161c" ${O}/><path d="M74.5 131l14 4" stroke="${INK}" stroke-width="1.4"/>` : ""}
+        ${acc.has("eyepatch") ? `<ellipse cx="69" cy="133" rx="5.6" ry="4.8" fill="#14161c" ${O}/><path d="M73 129l20-8M74 136l17 1" stroke="${INK}" stroke-width="1.3"/>` : ""}
+        ${hatOn ? hatSide[a.hat] : ""}
+        ${acc.has("headphones") ? `<path d="M86 132C84 112 92 104 100 108" fill="none" stroke="${INK}" stroke-width="4.4"/><path d="M86 132C84 112 92 104 100 108" fill="none" stroke="${sh}" stroke-width="2.2"/><rect x="85" y="130" width="11" height="16" rx="5" fill="#1d2129" ${O}/><rect x="88" y="133" width="5" height="10" rx="2.5" fill="${sh}"/>` : ""}`;
+      // top, seen from the side
+      const topSide = `
+        ${top === "hoodie" ? `<path d="M84 172c8-4 18-2 22 6 2 6 0 12-4 14l-18-6z" fill="${shD}" ${O}/>` : ""}
+        <path d="M70 182c10-7 26-6 32 6 4 22 6 48 5 74l-36 4c-5-18-8-42-7-66 0-8 2-14 6-18z" fill="${top === "puffer" ? "#2a2f3a" : sh}" ${O}/>
+        ${top === "puffer" ? `<path d="M74 184c8-5 20-5 26 4 4 22 6 48 5 74l-28 3c-4-16-6-40-6-62 0-9 1-15 3-19z" fill="${sh}" ${O}/>${[200, 216, 232, 248].map(y => `<path d="M72 ${y}q16 3 32-1" fill="none" stroke="${shD}" stroke-width="1.6"/>`).join("")}<path d="M70 178c6-4 14-5 20-3l-2 10-16 2z" fill="${sh}" ${O}/>` : ""}
+        <path d="M96 186c4 20 6 44 6 76l5-1c1-26-1-52-5-74z" fill="${top === "puffer" ? shD : shD}" opacity=".9"/>
+        ${top === "polo" ? `<path d="M72 180l8 8 6-9z" fill="${sh}" ${O}/>` : ""}
+        ${top === "letterman" ? `<path d="M70 182c2 30 2 58 3 84" stroke="#efe6d2" stroke-width="3"/><text x="82" y="214" font-family="Georgia, serif" font-weight="900" font-style="italic" font-size="9" fill="#efe6d2" stroke="${INK}" stroke-width=".7" paint-order="stroke">CRXZY</text>` : ""}
+        ${["sweater", "hoodie", "letterman"].includes(top) ? `<path d="M71 258l36-3v8l-35 4z" fill="${top === "letterman" ? "#efe6d2" : shD}" ${O}/>` : ""}
+        <path d="M80 200q4 14 2 30M90 236q6 10 4 22" fill="none" stroke="${shD}" stroke-width="1.2" opacity=".8"/>
+        ${acc.has("neckchain") ? `<path d="M74 176q4 12 12 10" fill="none" stroke="${CH}" stroke-width="2" stroke-dasharray="1.8 1"/><path d="M78 186l2.4 3.4-2.4 3.4-2.4-3.4z" fill="${CH}" stroke="${INK}" stroke-width=".6"/>` : ""}`;
+      // near arm: shoulder -> elbow resting on the knee -> forearm draped forward, slip dangling
+      const armSide = `
+        <path d="M60 226c-4 6-10 14-16 20l-6 8 10 6 6-8c5-6 10-12 15-18z" fill="${longSleeve ? armC : sk}" ${O}/>
+        ${longSleeve ? "" : `<path d="M61 224c-3 4-6 9-9 13l10 7c3-4 6-8 8-12z" fill="${slv}" ${O}/>`}
+        <path d="M39 250l8 10-23 12-5-9z" fill="${armC}" ${O}/><path d="M43 256l-21 11 1 2 21-11z" fill="${armD}" opacity=".85"/>
+        ${longSleeve ? `<path d="M27 259l4 8-6 3-4-8z" fill="${top === "letterman" ? sh : slvD}" ${O}/>` : ""}
+        <g transform="translate(13 275) rotate(-6)"><rect x="-7" y="0" width="14" height="19" rx="1.2" fill="#f7f7f2" ${O}/><path d="M-4 5h8M-4 9h8M-4 13h5" stroke="#9aa0aa" stroke-width="1"/><path d="M2 13.5l1.5 1.6 3-3.4" fill="none" stroke="#2fbf5f" stroke-width="1.5" stroke-linecap="round"/></g>
+        <path d="M20 262c-4 0-7 3-7 7s3 7 6 7c3 0 6-3 6-6z" fill="${sk}" ${O}/>`;
       return `<svg class="av-svg" viewBox="0 0 120 340" width="${size * 120 / 340}" height="${size}" aria-hidden="true">
-        <ellipse cx="60" cy="333" rx="44" ry="5" fill="rgba(0,0,0,.45)"/>
-        ${shin(false)}${shin(true)}
-        <g transform="translate(0 ${DY}) rotate(3 60 160)">${back}${tee}</g>
-        ${knee(false)}${knee(true)}
-        ${acc.has("pocketchain") ? `<path d="M36 250c-3 12 4 22 12 18" fill="none" stroke="${CH}" stroke-width="1.6" stroke-dasharray="1.6 1"/>` : ""}
-        <g transform="translate(0 ${DY})">${crArm(false)}${crArm(true)}
-          <!-- a slip dangling from his right hand -->
-          <g transform="translate(78.5 167) rotate(6)"><rect x="-6.5" y="-1" width="13" height="18" rx="1.2" fill="#f7f7f2" ${o}/><path d="M-4 4h8M-4 8h8M-4 12h5" stroke="#9aa0aa" stroke-width="1"/><path d="M2 12.5l1.5 1.6 3-3.4" fill="none" stroke="#2fbf5f" stroke-width="1.4" stroke-linecap="round"/></g>
-          <ellipse cx="78.5" cy="162" rx="4.4" ry="5" fill="${sk}" ${o}/>
-          <g transform="rotate(5 60 54)">${head}</g>
+        <ellipse cx="62" cy="331" rx="52" ry="5" fill="rgba(0,0,0,.45)"/>
+        <!-- far leg (behind): knee peeks over, shin down to the far shoe -->
+        <path d="M50 250l14-4 22 62-14 8z" fill="${PANTSD}" ${O}/>
+        ${sideShoe(84, 322, -14, true)}
+        <!-- upper body: sits low over the heels, leaning forward -->
+        <g transform="translate(-4 40) rotate(-12 88 262)">
+          ${topSide}
+          <path d="M77 169l10-1 1 15-12 2z" fill="${skD}" ${O}/>
+          <g transform="translate(0 8)">${headSide}</g>
         </g>
+        <ellipse cx="56" cy="244" rx="9" ry="8" fill="${PANTSD}" ${O}/>
+        <!-- near leg: thigh angles UP from the hip to a high knee, shin straight down -->
+        <path d="M106 306c-2-10-8-16-18-18L48 242c-7-3-14 2-14 9l2 8 50 52c9 4 18 3 20-5z" fill="${PANTS}" ${O}/>
+        <path d="M92 290L58 252M82 304L54 270" fill="none" stroke="${INK}" stroke-width="1" opacity=".45"/>
+        ${a.pants === "jeans" ? `<path d="M100 306L48 250" fill="none" stroke="${PANTSL}" stroke-width="1" stroke-dasharray="2 1.2"/>`
+          : `<path d="M62 262l14 15-10 9-14-15z" fill="${PANTSD}" ${O}/><path d="M62 262l14 15-3 3-14-15z" fill="${PANTS}" ${O}/>`}
+        <path d="M32 252c-1 22 1 42 5 60l24-2c-2-20-4-38-8-56z" fill="${PANTS}" ${O}/>
+        <path d="M48 258l6 48" stroke="${PANTSD}" stroke-width="6" opacity=".7"/>
+        ${sideShoe(44, 322)}
+        <path d="M35 296c-2 8-1 16 2 21h26c2-6 2-14 0-22z" fill="${PANTS}" ${O}/>
+        <path d="M37 302q6 5 12 1q6 4 13-1M38 311q7 3 13 0q6 3 11-1" fill="none" stroke="${INK}" stroke-width="1" opacity=".6"/>
+        <ellipse cx="41" cy="250" rx="10" ry="9" fill="${PANTS}" ${O}/><path d="M35 247q6-4 12 0" fill="none" stroke="${PANTSL}" stroke-width="1"/>
+        ${acc.has("pocketchain") ? `<path d="M100 300c-2 12 6 18 13 13" fill="none" stroke="${CH}" stroke-width="1.8" stroke-dasharray="1.6 1"/>` : ""}
+        ${armSide}
       </svg>`;
     }
 
