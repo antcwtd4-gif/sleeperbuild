@@ -1736,7 +1736,8 @@
     }
     .help-btn:hover { color: var(--green); border-color: var(--green); box-shadow: 0 0 14px rgba(124,255,79,.25); }
     .help-btn + .myslips-btn, .help-btn + .help-btn { margin-left: 0; }
-    .profile-btn { font-size: 17px; color: var(--text); }
+    .profile-btn { display: inline-flex; align-items: center; justify-content: center; color: var(--green); border-color: rgba(124,255,79,.55); box-shadow: 0 0 10px rgba(124,255,79,.18); }
+    .profile-btn:hover { color: var(--green); }
     .ms-tabs { display: flex; gap: 8px; margin: 4px 0 14px; flex-wrap: wrap; }
     .ms-tab { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 999px; padding: 7px 14px; font-weight: 800; font-size: 13px; cursor: pointer; }
     .ms-tab.on { border-color: var(--green); color: var(--green); box-shadow: 0 0 12px rgba(124,255,79,.18); }
@@ -1892,7 +1893,7 @@
     <input id="search" class="search" placeholder="Search players, teams" autocomplete="off">
     <div id="searchDrop" class="search-drop hidden"></div>
     <button id="helpBtn" class="help-btn" title="How CrazyBuild works">?</button>
-    <button id="profileBtn" class="help-btn profile-btn" title="Your profile: record and slip history" aria-label="Profile">👤</button>
+    <button id="profileBtn" class="help-btn profile-btn" title="Your profile: record and slip history" aria-label="Profile"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="8" r="4.2" fill="currentColor"/><path d="M3.8 21c.6-4.3 4-7 8.2-7s7.6 2.7 8.2 7z" fill="currentColor"/></svg></button>
     <button id="mySlipsBtn" class="myslips-btn">🎯 My Slips <span id="mySlipsCount" class="ms-count"></span></button>
   </header>
 
