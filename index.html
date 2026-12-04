@@ -1738,6 +1738,7 @@
     .help-btn + .myslips-btn, .help-btn + .help-btn { margin-left: 0; }
     .profile-btn { display: inline-flex; align-items: center; justify-content: center; color: var(--green); border-color: rgba(124,255,79,.55); box-shadow: 0 0 10px rgba(124,255,79,.18); }
     .profile-btn:hover { color: var(--green); }
+    .pf-ico { color: var(--green); vertical-align: -0.12em; }
     .ms-tabs { display: flex; gap: 8px; margin: 4px 0 14px; flex-wrap: wrap; }
     .ms-tab { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 999px; padding: 7px 14px; font-weight: 800; font-size: 13px; cursor: pointer; }
     .ms-tab.on { border-color: var(--green); color: var(--green); box-shadow: 0 0 12px rgba(124,255,79,.18); }
@@ -4819,6 +4820,7 @@
     return btns.length ? `<div class="ms-gcs">${btns.join("")}</div>` : "";
   }
 
+  const PROFILE_ICON = `<svg class="pf-ico" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true"><circle cx="12" cy="8" r="4.2" fill="currentColor"/><path d="M3.8 21c.6-4.3 4-7 8.2-7s7.6 2.7 8.2 7z" fill="currentColor"/></svg>`;
   let msView = "active";              // "active" = My Slips, "profile" = record + history
   let histFilter = "all";
   function msCardHtml(t, s, finished) {
@@ -4877,7 +4879,7 @@
       box.innerHTML = `
         <button class="back-btn" data-back title="Back" aria-label="Back">‹</button>
         <div class="gp-head">
-          <div><h2>👤 Your Profile</h2>
+          <div><h2>${PROFILE_ICON} Your Profile</h2>
             <div class="muted small">Your record and every slip that's finished. Saved on this phone.</div></div>
           <button class="new-slip-btn" data-msview="active">🎯 My Slips${active.length ? ` (${active.length})` : ""}</button>
         </div>
@@ -4900,9 +4902,8 @@
           <button class="new-slip-btn" data-newslip>➕ Build a slip</button>
         </div>
         ${alertsCardHtml()}
-        <button class="prof-link" data-msview="profile">👤 Your record &amp; slip history ${done.length ? `<span class="muted small">· ${done.filter(x => x.s.won).length}-${done.filter(x => x.s.lost).length}</span>` : ""} ›</button>
-        ${active.length ? "" : `<div class="ms-empty">No active slips right now.<br>Pick your legs on the board, then tap <b>📌 Track this slip</b>. Finished slips move to your <b>👤 Profile</b>.
-          <button class="new-slip-btn" data-newslip style="margin:12px auto 0;display:flex">➕ Build a slip</button></div>`}
+        <button class="prof-link" data-msview="profile">${PROFILE_ICON} Your record &amp; slip history ${done.length ? `<span class="muted small">· ${done.filter(x => x.s.won).length}-${done.filter(x => x.s.lost).length}</span>` : ""} ›</button>
+        ${active.length ? "" : `<div class="ms-empty">No active slips right now.<br>Pick your legs on the board, then tap <b>📌 Track this slip</b>. Finished slips move to your <b>${PROFILE_ICON} Profile</b>.</div>`}
         <div class="ms-list">${active.map(x => msCardHtml(x.t, x.s, false)).join("")}</div>`;
     }
     window.scrollTo(0, y);
