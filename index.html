@@ -4897,11 +4897,12 @@
         <div class="gp-head">
           <div><h2>🎯 My Slips</h2>
             <div class="muted small">Your active slips. Live chance updates every 20 seconds while games are on.</div></div>
-          <button class="new-slip-btn" data-newslip>➕ New slip</button>
+          <button class="new-slip-btn" data-newslip>➕ Build a slip</button>
         </div>
         ${alertsCardHtml()}
         <button class="prof-link" data-msview="profile">👤 Your record &amp; slip history ${done.length ? `<span class="muted small">· ${done.filter(x => x.s.won).length}-${done.filter(x => x.s.lost).length}</span>` : ""} ›</button>
-        ${active.length ? "" : `<div class="ms-empty">No active slips. Build one on the right, then tap <b>📌 Track this slip</b>. Finished slips move to your <b>👤 Profile</b>.</div>`}
+        ${active.length ? "" : `<div class="ms-empty">No active slips right now.<br>Pick your legs on the board, then tap <b>📌 Track this slip</b>. Finished slips move to your <b>👤 Profile</b>.
+          <button class="new-slip-btn" data-newslip style="margin:12px auto 0;display:flex">➕ Build a slip</button></div>`}
         <div class="ms-list">${active.map(x => msCardHtml(x.t, x.s, false)).join("")}</div>`;
     }
     window.scrollTo(0, y);
@@ -5743,10 +5744,8 @@
       return;
     }
     if (e.target.closest("[data-newslip]")) {
-      goBack();
-      document.body.classList.add("slip-open");
-      document.querySelector(".slip").classList.add("open");
-      return toast("Pick legs from the board, then hit 📌 Track this slip.", "info");
+      goHome();                                   // back to the main board of picks, at the top
+      return toast("Tap <b>Over</b> or <b>Under</b> on any player to start your slip, then 📌 Track this slip.", "info");
     }
     const del = e.target.closest("[data-delslip]");
     if (del) {
