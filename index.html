@@ -831,6 +831,7 @@
       font-size: 14px;
     }
     .gc-cols { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; margin-top: 14px; }
+    .gc-plays { margin-top: 14px; }
     @media (max-width: 800px) { .gc-cols { grid-template-columns: 1fr; } }
     .play { padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
     .play.scoring { color: var(--green); font-weight: 700; }
@@ -1546,6 +1547,7 @@
     }
     @media (min-width: 901px) { .gp-mini { display: none !important; } }
     @media (max-width: 1149px) and (min-width: 901px) {
+      body:has(#gamePanel:not(.hidden) #gpMini:not(:empty)) .slip > .mini-slips { display: none; }   /* no double copy */
       #gamePanel .gp-mini:not(:empty) { display: block !important; }
       #gamePanel .gp-mini .mini-list { display: flex; overflow-x: auto; gap: 8px; }
       #gamePanel .gp-mini .mini-card { min-width: 230px; }
@@ -1592,8 +1594,9 @@
       content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0;
       border: 1.5px solid rgba(124, 255, 79, .85);
       box-shadow: inset 0 0 16px rgba(124, 255, 79, .32), inset 0 0 3px rgba(124, 255, 79, .5);
-      opacity: .3; animation: cardGlow 3s ease-in-out infinite; will-change: opacity;
+      opacity: .45;
     }
+    .prop.on-screen::after { animation: cardGlow 3s ease-in-out infinite; }
     @keyframes cardGlow { 50% { opacity: 1; } }
     @media (prefers-reduced-motion: reduce) { .prop::after { animation: none; opacity: .6; } }
     .prop:hover { transform: translateY(-2px); box-shadow: 0 0 0 1px rgba(124,255,79,.35), 0 12px 30px rgba(0,0,0,.35), 0 0 24px rgba(124,255,79,.08); }
@@ -2968,6 +2971,18 @@
       (p.name + p.team).toLowerCase().includes(q);
   }
 
+  // The card glow only runs on cards you can see. 100+ glowing layers at once can
+  // run Chrome on Android out of graphics memory and leave cards drawn as empty boxes.
+  (function glowOnScreen() {
+    if (!("IntersectionObserver" in window)) return;
+    const io = new IntersectionObserver(es => es.forEach(e => e.target.classList.toggle("on-screen", e.isIntersecting)), { rootMargin: "100px" });
+    const seen = new WeakSet();
+    const scan = () => document.querySelectorAll(".prop").forEach(c => { if (!seen.has(c)) { seen.add(c); io.observe(c); } });
+    let t = null;
+    new MutationObserver(() => { clearTimeout(t); t = setTimeout(scan, 50); }).observe(document.body, { childList: true, subtree: true });
+    scan();
+  })();
+
   function card(p, removable) {
     return `
       <div class="card prop ${wxClass(p.weather)} ${p.id === selectedId ? "selected" : ""} ${p.out ? "is-out" : ""}" data-id="${p.id}">
@@ -4227,7 +4242,7 @@
         </div>
         ${NBA && L.state === "in" ? (() => { try { return onCourtHtml(L.eventId, g); } catch (err) { return ""; } })() : ""}
         ${leadersHtml(L.eventId, g)}
-        <div class="gc-cols">
+        <div class="gc-plays">
           <div>
             <h4>Play by play</h4>
             ${plays.length ? plays.map(pl => `
@@ -4236,11 +4251,6 @@
                 ${pl.text || ""}
               </div>`).join("") : `<div class="muted small">Loading plays…</div>`}
             ${plays.length ? `<button class="more-plays" data-moreplays>${gcMorePlays ? "Show fewer plays ▴" : "Show more plays ▾"}</button>` : ""}
-          </div>
-          <div>
-            <h4>Your slips in this game</h4>
-            ${gameLegs.map(l => `<div class="live-prop"><b class="leg-link" data-openleg="${l.id}" data-line="${l.line}">${l.name}</b> <span class="muted small">${l.slipName}</span>${liveLegHtml(l)}</div>`).join("")
-              || `<div class="muted small">None of your slips have a leg in this game. Track a slip with 📌 and its legs show up here.</div>`}
           </div>
         </div>
         ${ideasHtml(g, L)}
