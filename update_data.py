@@ -838,6 +838,9 @@ def _week_of(schedule, team, start_iso):
     return None
 
 
+PP_ALTS = {}   # "playerId|stat" -> every line PrizePicks posts for it (goblin, standard, demon), for Jim Bot's screenshot check
+
+
 def prizepicks_lines(players, here, schedule=None):
     """Returns ({"playerId|stat": line}, note, updated, {"playerId|stat": kickoff}, backfilled).
 
@@ -1000,6 +1003,8 @@ def prizepicks_lines(players, here, schedule=None):
     for k, vals in found.items():
         pid, stat = k.split("|", 1)
         out[k] = pick_standard(vals, players.get(pid), stat)    # the standard line, not a goblin/demon
+        if len(set(vals)) > 1:
+            PP_ALTS[k] = sorted(set(vals))
         if k.endswith("|Rush + Rec TDs") and out[k] == 0.5:
             out[k.replace("Rush + Rec TDs", "Anytime TD")] = 0.5
             starts[k.replace("Rush + Rec TDs", "Anytime TD")] = starts.get(k)
@@ -1613,6 +1618,7 @@ def main():
         "teamInjuries": team_injuries,
         "teamRz": team_rz,   # red-zone trips + TD rate, for offense and defense
         "ppLines": pp_lines,
+        "ppAlts": PP_ALTS,
         "ppHistory": pp_history,   # PrizePicks line by week: {"id|stat": {"13": [opening, latest]}}
         "hub": hub,          # news headlines for the Hub page
         "ppNote": pp_note,

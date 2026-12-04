@@ -348,6 +348,9 @@ def _pick_standard(vals, player, stat):
     return vals[len(vals) // 2]
 
 
+PP_ALTS = {}
+
+
 def prizepicks_nba(players, dnum):
     key = os.environ.get("ODDSPAPI_KEY", "").strip()
     if not key:
@@ -470,6 +473,8 @@ def prizepicks_nba(players, dnum):
     for k, vals in cands.items():
         pid, stat = k.split("|", 1)
         lines[k] = _pick_standard(vals, players.get(pid), stat)
+        if len(set(vals)) > 1:
+            PP_ALTS[k] = sorted(set(vals))       # goblin / standard / demon, for Jim Bot's screenshot check
     used = shared["usage"].get(month, 0)
     print(f"  PrizePicks NBA: {len(lines)} lines · {made} requests this run · {used}/{MONTHLY_BUDGET} used this month (NFL + NBA)")
     updated = datetime.now(timezone.utc).isoformat(timespec="seconds") if lines else ""
@@ -748,7 +753,7 @@ def main():
         "featured": featured,
         "teamInjuries": team_injuries,
         "teamRz": {},
-        "ppLines": pp_lines, "ppHistory": pp_hist, "ppNote": pp_note, "ppUpdated": pp_updated,
+        "ppLines": pp_lines, "ppAlts": PP_ALTS, "ppHistory": pp_hist, "ppNote": pp_note, "ppUpdated": pp_updated,
         "hub": hub,
     }
     # Smaller file: combo stats (PRA, Pts+Rebs...) are added back by the app, and fields it never reads are dropped

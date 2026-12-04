@@ -7468,6 +7468,7 @@
     { label: "⌨️ Type my picks", style: "cyan", do: typeHelp },
     { label: "🏟️ Best games", do: () => gamesAnswer(CUR) },
     { label: "💬 Ask me anything", style: "pink", do: helpAnswer },
+    { label: "🆕 How the app works", style: "cyan", do: () => faqAnswer("tour") },
   ];
 
   async function boot() {
@@ -7481,6 +7482,7 @@
     await say(`Yo! I'm <b>J4-B4</b> 🤖 but everybody calls me <b>Jim Bot</b>.<br><br>Show me a slip from <b>PrizePicks</b>, <b>Kalshi</b> or any app.
       I'll pull it into CrazyBuild and show you what the app doesn't: real hit rates on your exact lines, streaks,
       matchups and injuries. NFL, NBA, or both on one slip.<br><br>
+      New here? Tap <b>🆕 How the app works</b>, or ask me anything about the app.<br><br>
       Or just ask me: <b>"best games tonight?"</b>, <b>"what do you think of ${NBA ? "Brunson over 26.5 points" : "Walker anytime TD"}?"</b>, <b>"who's out?"</b>`, menuButtons());
   }
 
@@ -7876,8 +7878,135 @@
       🔥 <b>"Best ${NBA ? "rebounds" : "rec yards"} plays tonight"</b> my top picks for a stat<br>
       🏈 <b>"Who's most likely to score in ${NBA ? "Lakers vs Pelicans" : "Chiefs vs Rams"}?"</b> ${NBA ? "top scorers" : "TD odds"} for one game<br>
       🚑 <b>"Who's out tonight?"</b> or <b>"Lakers injuries"</b><br>
-      🧾 Or type picks / send a screenshot and I'll grade the slip.`,
-      [{ label: "🏟️ Best games", do: () => gamesAnswer(CUR) }, { label: "🔥 Best plays", style: "cyan", do: () => bestPlays("", CUR) }, { label: "🚑 Who's out?", style: "pink", do: () => whoIsOut("", CUR) }]);
+      🧾 Or type picks / send a screenshot and I'll grade the slip.<br>
+      🆕 New here? Ask <b>"how does this app work?"</b>, <b>"what does the % mean?"</b>, <b>"how do alerts work?"</b> and more.`,
+      [{ label: "🏟️ Best games", do: () => gamesAnswer(CUR) }, { label: "🔥 Best plays", style: "cyan", do: () => bestPlays("", CUR) }, { label: "🚑 Who's out?", style: "pink", do: () => whoIsOut("", CUR) },
+       { label: "🆕 How the app works", style: "cyan", do: () => faqAnswer("tour") }, { label: "❓ App questions", style: "cyan", do: () => faqAnswer("list") }]);
+  }
+
+
+  // =========================================================
+  // JIM BOT: NEW-USER QUESTIONS ("how does this app work?")
+  // Strong ones are checked before player names; soft ones only when no player matched.
+  // =========================================================
+  const goBtn = (label, fn, style) => ({ label, style, do: fn });
+  const tourBtns = () => [
+    goBtn("🧾 Build a slip", () => faqAnswer("build"), "cyan"), goBtn("📊 What the % means", () => faqAnswer("chance"), "cyan"),
+    goBtn("🎯 Tracking + alerts", () => faqAnswer("track"), "cyan"), goBtn("📸 Scan a slip", () => faqAnswer("screenshot"), "cyan"),
+    goBtn("📲 Put it on my phone", () => faqAnswer("install"), "cyan"), goBtn("❓ More questions", () => faqAnswer("list"), "pink"),
+  ];
+  const FAQ = {
+    tour: { strong: /\bhow (does|do|to|can i|should i)\b.*\b(this|the|it|crazybuild|app|site|website)\b.*\b(work|use|works)\b|\bhow (do|can) i use (this|it|the app|crazybuild)\b|\bwhat is (this|crazybuild|this app|this site|the app)\b|\bwhat does (this|the) app do\b|\bhow it works\b|\bnew here\b|\bfirst time\b|\bget(ting)? started\b|\bwhere do i (start|begin)\b|\btutorial\b|\bwalk me through\b|\bexplain (the|this) app\b|\bhow does crazybuild\b/,
+      say: () => `Welcome in! 🤖 Here's CrazyBuild in 30 seconds:<br><br>
+        <b>1. 📊 Do your homework.</b> The board shows ${NBA ? "NBA" : "NFL"} players with their real PrizePicks lines, how often they've hit them (last 5 / last 10 games), matchups, injuries${NBA ? "" : " and weather"}. Switch NFL / NBA up top.<br>
+        <b>2. 🧾 Build a slip.</b> Tap <b>Over</b> or <b>Under</b> on any player. Your slip at the bottom shows each leg's chance and the whole slip's chance vs what the payout needs.<br>
+        <b>3. 📲 Lock it in on your app.</b> We don't take bets. You place it on PrizePicks, Underdog or whatever you use. Or snap your slip and send it to me, and I'll grade every leg.<br>
+        <b>4. 🔴 Sweat it live.</b> Hit <b>📌 Track this slip</b>. My Slips shows live stats and your chance as the games play, plus phone alerts if you want them.<br><br>
+        It's free, no account. Tap anything below for more.`, btns: tourBtns },
+    build: { strong: /\b(how|where)\b.*\b(build|make|create|start|set up)\b.*\b(slip|lineup|parlay|entry)\b|\bhow (do|can) i (add|pick|choose)\b|\badd (a |an )?(leg|player|pick|prop)s? (to|on)\b|\bhow (do|can) i (make|build) (a )?(slip|lineup|parlay)\b/,
+      say: () => `Building a slip:<br>
+        1️⃣ Find a player on the board (or search up top). Use the stat buttons to show everyone for one stat.<br>
+        2️⃣ Tap <b>Over</b> or <b>Under</b>. The line is PrizePicks' when they've posted one. Yours is different? Type your number on his card.<br>
+        3️⃣ Your slip pops up at the bottom with each leg's chance. Pick your payout (3x, 5x, 10x…) and entry.<br>
+        4️⃣ <b>🔍 Break it down</b> for my take, <b>📌 Track this slip</b> once you've placed it, <b>📤 Save &amp; share</b> to send it to the group chat.<br><br>
+        Tap a game at the top for that game's full player board, odds${NBA ? "" : ", weather"} and injury reports.`,
+      btns: () => [goBtn("🔥 Show me the best plays", () => bestPlays("", CUR)), goBtn("📸 I already have a slip", () => $("botFile").click(), "cyan")] },
+    chance: { strong: /\b(chance|percent|percentage|hit rate|l10|l5|probability|est)\b.*\b(mean|means|calculated|work|come from|figure|get|accurate)\b|\bwhat (does|do|is|are) (the )?(%|percent|green|yellow|red|orange|colors?|emojis?|grades?|circles?|dots?|l10|l5|hit rate)\b|\bhow (do|does) you (grade|rate|figure|calculate|get)\b|\bbreak ?even\b/,
+      say: () => `How I grade:<br>
+        📈 <b>Hit rate</b>: how many of his last games went over (or under) your exact line. <b>L5 / L10</b> = last 5 / last 10 games.<br>
+        🎯 <b>The %</b> (≈60% etc.): my estimate he hits. I start from his hit rate (smoothed so 3 games can't fake you out), then adjust for the matchup, the defense, injuries, his role${NBA ? ", minutes and pace" : ", weather"}${NBA ? "" : ", and red-zone work for TDs"}.<br>
+        🟢 60%+ · 🟡 35–59% · 🔴 under 35% on the slip. In my report cards: 🟢 I like it · 🟡 playable · 🟠 coin flip · 🔴 I'd stay away.<br>
+        💵 <b>Break-even</b>: a 10x slip needs a 10% chance to be worth it long term, 20x needs 5%. I tell you if your slip's chance is above or below that.<br><br>
+        <span class="muted">It's math on past games, not a guarantee. Nobody has locks.</span>`, btns: () => [goBtn("🔍 Break down my slip", pickSlipToBreak)] },
+    track: { strong: /\btrack(ing|er)?\b.*\b(slip|bet|lineup|work)\b|\bmy slips\b|\bhow (do|can) i (track|follow|sweat)\b|\blive (slip|tracker|tracking|chances?|updates?)\b|\bsweat\b/,
+      say: () => `Tracking a slip:<br>
+        📌 Build it (or send me a screenshot), then hit <b>📌 Track this slip</b>.<br>
+        🎯 <b>My Slips</b> (top right) shows every tracked slip: live stats for each leg, your chance as the game goes, ✅ when a leg hits, and 💰 BANG!!! when it cashes. Old slips keep their results so you can see your record.<br>
+        📺 Tap a game button on a slip to open the live gamecast with your slip beside it.<br>
+        🔔 Turn on phone alerts in My Slips to get pinged even with the app closed.<br>
+        ${NBA ? "" : "🔴 Placed a bet on a game that already started? Open that game from the strip up top and add the leg from its player board. Live NFL legs can only be added from the game's own page."}`,
+      btns: () => [goBtn("🎯 Open My Slips", () => { closeBot(); openMySlips(); })] },
+    alerts: { strong: /\b(alerts?|notifications?|notify|push|ping|pinged|buzz)\b/,
+      say: () => `🔔 Phone alerts: open <b>My Slips</b> and tap <b>Turn on</b> on the alerts card. You'll get pinged when a leg hits, a slip cashes, a player on your slip is ruled out, or his line moves before the game. They work with the app closed.<br>
+        📱 iPhone: add CrazyBuild to your Home Screen first (Share → Add to Home Screen), then turn alerts on from the app. Android: Chrome works.<br>
+        During games I check every 10–20 minutes. Only slips you 📌 track get alerts.`,
+      btns: () => [goBtn("🎯 Open My Slips", () => { closeBot(); openMySlips(); }), goBtn("📲 Install steps", () => faqAnswer("install"), "cyan")] },
+    install: { strong: /\b(install|download|home ?screen|get the app|app store|play store|google play|apk)\b|\b(put|add|save|get) (it|this|crazybuild|the app) (on|to) (my )?(phone|iphone|android|home)\b|\bis there an app\b/,
+      say: () => `📲 CrazyBuild installs like an app, no app store needed:<br>
+        🤖 <b>Android (Chrome)</b>: tap <b>⋮</b> at the top right → <b>Install app</b> (or <b>Add to Home screen</b> → Install). Samsung Internet: tap <b>☰</b> → <b>Add page to</b> → <b>Home screen</b>.<br>
+        🍎 <b>iPhone</b>: open it in <b>Safari</b> → tap <b>Share</b> (square with the arrow) → <b>Add to Home Screen</b>.<br>
+        Then open it from your home screen. It opens full screen, updates itself, and can send alerts.${typeof installPrompt !== "undefined" && installPrompt ? "" : ""}`,
+      btns: () => (typeof installPrompt !== "undefined" && installPrompt) ? [goBtn("📲 Install now", () => installPrompt.prompt())] : [] },
+    free: { strong: /\b(is (it|this|crazybuild) free|cost|how much (is|does)|subscription|subscribe|premium|sign ?up|account|log ?in|login|register|password)\b/,
+      say: () => `💸 It's <b>free</b>. No account, no sign-up, no password. Your slips and settings stay saved on your phone (in this browser / app).<br>
+        Heads up: clearing your browser data wipes your slips, and they don't move between phones.`, btns: () => [] },
+    bethere: { strong: /\b(place|make|put) (a |my )?(bet|bets|wager|entry)\b.*\b(here|on (this|crazybuild|the app))\b|\bcan i (bet|wager|deposit|withdraw|cash out)\b|\b(deposit|withdraw)\b|\bis this a (sportsbook|betting app|casino)\b|\bdo you take bets\b/,
+      say: () => `Nope, CrazyBuild doesn't take bets or hold money. It's the research + tracking side. 🧠<br>
+        Build and check your slip here → place it on <b>PrizePicks</b>, <b>Underdog</b>, <b>Sleeper</b>, <b>Kalshi</b> or whatever you use → come back and 📌 track it (or send me the screenshot).`, btns: () => [] },
+    lines: { strong: /\b(where|how)\b.*\b(lines?|odds|data|stats|numbers|info)\b.*\b(come|from|get|pull|update|updated|refresh|fresh|current)\b|\bhow (often|fast)\b.*\b(update|refresh)\b|\b(are|is) (the )?(lines?|odds|data|stats)\b.*\b(real|live|accurate|current|right|up to date)\b|\bline moves?\b/,
+      say: () => `📡 Where it comes from:<br>
+        📏 <b>Lines</b>: PrizePicks' posted lines, pulled before each game and checked more often as kickoff/tip-off gets close. Line moves show on the player's page.<br>
+        📊 <b>Stats</b>: ${NBA ? "ESPN box scores" : "nflverse game logs, snap counts and red-zone data"}, plus ESPN for live scores and injuries${NBA ? "" : ", and a weather service for forecasts"}.<br>
+        ⏱️ The app updates every 10–30 minutes (more often during games). The time at the top of the board says when it last did.<br>
+        <span class="muted">Lines can move between updates. Always check the number in your app before you lock in.</span>`, btns: () => [] },
+    goblin: { strong: /\b(goblins?|demons?)\b/,
+      say: () => `👺 <b>Goblins and demons</b> (PrizePicks): for some props they post an easier line (goblin 🟢, pays less) and a harder one (demon 😈, pays more) next to the standard line.<br>
+        The board shows the <b>standard</b> line. Playing a goblin or demon? Type that number on his card (or send me the screenshot), and I'll grade your exact line.`, btns: () => [] },
+    payout: { strong: /\b(power|flex) (play|plays)?\b|\bpayouts?\b|\bmultiplier\b|\bentry (fee|amount)\b|\bhow much (do|would|will|can) i win\b|\bwhat does \d+x mean\b/,
+      say: () => `💵 Payouts: pick your multiplier on the slip (3x, 5x, 10x, 20x, 37.5x…) and type your entry. That's what you'd win if every leg hits.<br>
+        On PrizePicks, <b>Power</b> means every leg must hit, and <b>Flex</b> lets you miss one (or two on bigger slips) for a smaller payout. My chances here are for <b>every leg hitting</b>. If you send me a screenshot, I copy the payout and entry from it.<br>
+        I compare your slip's chance to what that payout needs to break even, so you can see if the price is worth it.`, btns: () => [] },
+    sports: { strong: /\b(switch|change|go) (to )?(sport|sports|nba|nfl|basketball|football)\b|\bwhat sports\b|\bdo you (have|do|cover|support) (nba|nfl|basketball|football|mlb|nhl|soccer|college|ncaa|other sports)\b|\b(mlb|nhl|baseball|hockey|soccer|ufc|mma|tennis|golf|college football|cfb|ncaa)\b/,
+      say: () => `🏈🏀 CrazyBuild covers <b>NFL</b> and <b>NBA</b> player props. Switch with the NFL / NBA buttons at the top. One slip can mix both, and I can read mixed screenshots.<br>
+        Other sports aren't in yet.`, btns: () => [] },
+    hub: { strong: /\b(the )?hub\b|\bwhere (is|are|can i (find|see|read)) (the )?news\b|\bnews (tab|section|feed)\b/,
+      say: () => `📰 <b>The Hub</b> (button near the top) is the news feed: 🔥 Top stories, NFL and NBA headlines, 🚑 Injuries, 📊 Fantasy, plus 🎮 Gaming and 🎬 Movies &amp; TV. Tap a story to read it on the original site.<br>
+        ${NBA ? "Tonight" : "This week"}'s quick preview card lives there too.`, btns: () => [goBtn("📰 Open the Hub", () => { closeBot(); openNewsHub(); })] },
+    gamecast: { strong: /\bgame ?cast\b|\blive (game|games|legs?|bets?|scores?)\b|\bwatch (the )?games?\b|\bgame (page|screen)\b|\bgame already started\b/,
+      say: () => `📺 Tap any game in the strip up top to open its page. Before the game: the full player board, odds${NBA ? "" : ", weather"} and injury reports. Once it's live: the <b>live gamecast</b> (score, plays, box score) with your tracked slips right beside it.<br>
+        ${NBA ? "" : "🔴 Live NFL games: that page is the only place to add a leg from a game that's already going. Use its <b>➕ Add a live leg</b> board right under the gamecast."}`, btns: () => [] },
+    screenshot: { strong: /\b(screenshots?|screen ?shots?|scan|scanning|photo|picture|pic|image|upload)\b/,
+      say: () => `📸 Send me a screenshot of your slip (tap 📸 next to the chat box) and I'll pull every pick in, grade it, and copy your payout.<br>
+        For the best read:<br>
+        ✅ Screenshot the <b>whole lineup</b>: names, lines, More/Less, and the "5-Pick $…" header<br>
+        ✅ A screenshot, not a photo of a screen. Crop out ads or other apps if you can<br>
+        ✅ Dark or light mode both work. PrizePicks, Underdog, Sleeper and Kalshi all work<br>
+        I check every number against PrizePicks' real lines. If I still got something wrong, tap <b>✏️ Fix a leg</b> after I read it, or type <b>fix</b>.`,
+      btns: () => [goBtn("📸 Upload screenshot", () => $("botFile").click())] },
+    fixit: { strong: /\b(you|jim|bot|it) (got|read|has|have|put)\b.*\b(wrong|incorrect|off|messed)\b|\bwrong (line|number|side|stat|player)\b|\b(change|edit|fix) (a |my |the )?(line|leg|number|pick|side)\b/,
+      say: () => slip.length ? `No stress. Pick the leg and tell me what's off. 🔧` : `Your slip is empty right now. Send me a screenshot or add legs from the board, and if I read anything wrong you can fix it right here.`,
+      btns: () => slip.length ? [goBtn("✏️ Fix a leg", fixLegMenu)] : [goBtn("📸 Upload screenshot", () => $("botFile").click())] },
+    share: { strong: /\bshare\b|\bsend (my |the |a )?slip\b|\b(save|download) (my |the )?slip\b|\bgroup ?chat\b/,
+      say: () => `📤 <b>Save &amp; share</b> (on your slip) makes an image of your slip with the chances, ready for the group chat. Tracked slips have their own share button in My Slips, and a cashed slip gets a BANG!!! card made for flexing. 💰`, btns: () => [] },
+    privacy: { strong: /\bprivacy|private|my data|who can see|track me|personal info|delete (my )?(data|slips|everything)\b/,
+      say: () => `🔒 No account, so I don't know who you are. Your slips and settings are saved on your phone.<br>
+        If you turn on phone alerts, your tracked slips are sent to the CrazyBuild alerts server so it knows what to ping you about (no name or email). Turn alerts off and your phone is removed from it.`, btns: () => [] },
+    help: { strong: /\b(gambling (problem|addiction)|problem gambl\w*|addict(ed|ion)?|can'?t stop (betting|gambling)|lost (too much|everything|all my)|chasing (losses|my losses)|betting too much|gambling too much|i need help with (betting|gambling))\b/,
+      say: () => `Real talk, thanks for saying it. 💙 Betting should stay fun money only. If it's not feeling that way, free and confidential help is there 24/7:<br>
+        📞 <b>National Problem Gambling Helpline</b>: call <b>1-800-522-4700</b>, text <b>800GAM</b>, or chat at <b>ncpgambling.org/chat</b><br>
+        Most betting apps also let you set deposit limits or take a break. Look for "Responsible Gaming" in your account settings.`, btns: () => [] },
+    jim: { strong: /\bwho (are|r) (you|u)\b|\bwhat (are|r) (you|u)\b|\bwhat('?s| is) (your name|jim bot|j4 ?b4)\b|\bare you (an? )?(ai|bot|robot|real|chatgpt)\b/,
+      say: () => `I'm <b>J4-B4</b>, everybody calls me <b>Jim Bot</b> 🤖. CrazyBuild's built-in analyst. I run right here in the app on CrazyBuild's own numbers. No outside AI, no account.<br>
+        I read slips, grade legs, rank games, find the best plays, and answer questions about how the app works.`, btns: () => menuButtons() },
+    trust: { soft: /\b(how accurate|can i trust|are you (ever )?right|guarantee|guaranteed|sure thing|locks?\b(?! in))\b/,
+      say: () => `I'm math on real games, not a crystal ball. 🔮 A 70% leg still misses 3 times out of 10, and a 5-leg slip of 70% legs only hits about 17% of the time. Use me to skip the bad legs and find the value, and only bet what you're cool losing.`, btns: () => [] },
+    list: { say: () => `Ask me anything about the app, like:<br>
+        • "How does this app work?" · "How do I build a slip?"<br>
+        • "What does the % mean?" · "What are goblins?"<br>
+        • "How do I track a slip?" · "How do alerts work?"<br>
+        • "How do I put it on my phone?" · "Is it free?"<br>
+        • "Where do the lines come from?" · "Can I bet here?"<br>
+        • "Screenshot tips" · "You read my line wrong"<br>
+        Or the betting stuff: "best games tonight?", "what do you think of ${NBA ? "Brunson over 26.5 points" : "Walker anytime TD"}?", "who's out?"`, btns: () => [] },
+  };
+  function faqMatch(t, soft) {
+    for (const [k, f] of Object.entries(FAQ)) if ((soft ? f.soft : f.strong) && (soft ? f.soft : f.strong).test(t)) return k;
+    return null;
+  }
+  async function faqAnswer(k) {
+    const f = FAQ[k];
+    if (!f) return;
+    await say(f.say(), f.btns ? f.btns() : []);
   }
 
   // Returns true when the message was a question (and got answered)
@@ -7894,6 +8023,7 @@
       return true;
     }
     if (/^(help|what can you do|commands|menu)\b/.test(t)) { await helpAnswer(); return true; }
+    { const k = faqMatch(t.replace(/\./g, " ")); if (k) { await faqAnswer(k); return true; } }
     // "who scores / who leads" in a named game
     const tm = teamsInText(t, clean);
     if ((tm.nfl.length || tm.nba.length) && (SCORE_Q.test(t) || LEAD_Q.test(t))) {
@@ -7910,6 +8040,7 @@
       if (await loadOtherSport()) { const h2 = findPlayer(clean, true); if (h2) hit = h2; }
     }
     if (!hit) {
+      { const k = faqMatch(t, true); if (k) { await faqAnswer(k); return true; } }
       if (PLAYS_Q.test(t)) { await bestPlays(t, sp); return true; }
       if (Q_WORDS.test(t) || raw.includes("?")) { await helpAnswer(); return true; }
       return false;
@@ -7955,6 +8086,12 @@
     $("botText").value = "";
     addMsg("user", esc(text).replace(/\n/g, "<br>"));
     if (!bot.booted) bot.booted = true;
+    if (bot.awaitLine) {                                        // answering "Type the line"
+      const id = bot.awaitLine, m = text.match(/^\s*(?:[ou]\s*)?(\d{1,3}(?:\.\d)?)\s*\+?\s*$/i);
+      bot.awaitLine = null;
+      if (m && slip.some(l => l.id === id)) return setLegLine(id, Number(m[1]));
+    }
+    if (/^\s*(fix|edit|change|wrong)\b/i.test(text) && text.length < 40 && slip.length) return fixLegMenu();
     if (/^\s*(break\s*(it\s*)?down|breakdown|analy[sz]e|check)\b.*\b(slip|slips|lineup|picks?)?\s*$/i.test(text) && text.length < 40) return pickSlipToBreak();
     try { if (await answerQuestion(text)) return; } catch (e) { console.error(e); botAwake(false, "standing by"); }
     await handleParsed(await parseMixed(text, true), "typed");
@@ -7995,6 +8132,9 @@
     c.height = Math.round(img.height * scale);
     const ctx = c.getContext("2d");
     ctx.drawImage(img, 0, 0, c.width, c.height);
+    const color = document.createElement("canvas");             // untouched copy: arrow colors (green More / red Less)
+    color.width = c.width; color.height = c.height;
+    color.getContext("2d").drawImage(c, 0, 0);
     const d = ctx.getImageData(0, 0, c.width, c.height);
     let sum = 0;
     for (let i = 0; i < d.data.length; i += 4) sum += (d.data[i] + d.data[i + 1] + d.data[i + 2]) / 3;
@@ -8006,6 +8146,7 @@
       d.data[i] = d.data[i + 1] = d.data[i + 2] = v;
     }
     ctx.putImageData(d, 0, 0);
+    c.color = color;
     return c;
   }
 
@@ -8018,7 +8159,25 @@
     const ctx = canvas.getContext("2d");
     const W = canvas.width, H = canvas.height;
     const px = ctx.getImageData(0, 0, W, H).data;
-    const ink = (x, y) => px[(y * W + x) * 4] < 120;          // canvas is dark text on light
+    const cpx = canvas.color ? canvas.color.getContext("2d").getImageData(0, 0, W, H).data : null;
+    const ink = (x, y) => {                                     // canvas is dark text on light
+      const i = (y * W + x) * 4;
+      if (px[i] < 120) return true;
+      if (!cpx) return false;
+      const R = cpx[i], G = cpx[i + 1], B = cpx[i + 2];
+      return Math.max(R, G, B) - Math.min(R, G, B) > 90;       // a colored arrow
+    };
+    // Arrow color: green-ish = More, red/pink = Less (most apps color them)
+    const colorOf = (xa, xb, ya, yb) => {
+      if (!cpx) return null;
+      let g = 0, r = 0;
+      for (let y = ya; y < yb; y++) for (let x = xa; x < xb; x++) {
+        const i = (y * W + x) * 4, R = cpx[i], G = cpx[i + 1], B = cpx[i + 2];
+        if (G > R + 45 && G > B + 10) g++;
+        else if (R > G + 60 && R > B - 20) r++;
+      }
+      return g > 8 && g > 2.5 * r ? "MORE" : r > 8 && r > 2.5 * g ? "LESS" : null;
+    };
     const arrowNear = w => {
       const h = w.bbox.y1 - w.bbox.y0;
       const x0 = Math.max(0, Math.round(w.bbox.x0 - 1.8 * h)), x1 = Math.min(W, Math.round(w.bbox.x0 + 0.7 * h));
@@ -8039,8 +8198,12 @@
           const prof = rows.slice(first, last + 1), third = Math.max(1, Math.floor(prof.length / 3));
           const top = prof.slice(0, third).reduce((a, b) => a + b, 0) / third;
           const bot = prof.slice(-third).reduce((a, b) => a + b, 0) / third;
-          const dir = top > bot * 1.4 ? "MORE" : bot > top * 1.4 ? "LESS" : null;
-          return dir ? { dir, inside: x >= w.bbox.x0 - 2 } : null;
+          const shape = top > bot * 1.4 ? "MORE" : bot > top * 1.4 ? "LESS" : null;
+          const col = colorOf(x, end, y0 + first, y0 + last + 1);
+          const inside = x >= w.bbox.x0 - 2;
+          if (inside && !col && /^[0-9]/.test(w.text)) return null;   // that's just his first digit ("71.5"), not an arrow
+          const dir = col || shape;
+          return dir ? { dir, inside, x0: x } : null;
         }
         x = end + 1;
       }
@@ -8049,16 +8212,17 @@
     return data.lines.map(line => {
       let words = (line.words || []).map(w => ({ ...w, out: w.text }));
       let side = null;
-      if (findPlayer(line.text || "", false)) {               // only rows with a player on them
-        for (const w of words) {
-          if (!/^[TtFf£+4Ll|]?[0-9OoSs.]{1,5}$/.test(w.text)) continue;
-          const a = arrowNear(w);
-          if (!a) continue;
-          side = a.dir;
-          if (a.inside && w.text.length >= 2) w.out = w.text.slice(1);   // "T05" -> "05", "40.5" -> "0.5"
-        }
-      }
-      const txt = words.length ? words.map(w => w.out).join(" ") : (line.text || "").trim();
+      // Any line number can have an arrow: PrizePicks puts it on the row under the name
+      words.forEach((w, wi) => {
+        if (!/^[TtFf£+4Ll|]?[0-9OoSs.]{1,5}$/.test(w.text) || !/[0-9]/.test(w.text)) return;
+        const a = arrowNear(w);
+        if (!a) return;
+        side = a.dir;
+        if (a.inside && w.text.length >= 2) w.out = w.text.slice(1);     // "T05" -> "05", "40.5" -> "0.5"
+        const prev = words[wi - 1];                                       // the arrow read as its own junk word ("*", "t", "¥")
+        if (prev && prev.text.length <= 2 && !/^[0-9]+$/.test(prev.text) && prev.bbox.x1 >= a.x0 - 4) prev.out = "";
+      });
+      const txt = words.length ? words.map(w => w.out).filter(Boolean).join(" ") : (line.text || "").trim();
       return (side ? side + " " : "") + txt;
     }).join("\n");
   }
@@ -8082,6 +8246,7 @@
       }
       const result = await bot.worker.recognize(canvas);
       text = readArrows(result.data, canvas) || result.data.text || "";
+      bot.scanGeom = { lines: result.data.lines || [], canvas };
       bot.lastScan = text;
       bar.style.width = "100%";
     } catch (err) {
@@ -8090,6 +8255,28 @@
         [{ label: "⌨️ Type my picks", style: "cyan", do: typeHelp }]);
     }
     await handleParsed(await parseMixed(text, false), "screenshot");
+  }
+
+  // No arrow in the text for a player? Look at the colors on his card instead:
+  // a green arrow = More, a red one = Less (right side of the card, below his name)
+  function colorSideFor(player) {
+    const g = bot.scanGeom;
+    if (!g || !g.canvas || !g.canvas.color) return null;
+    const L = g.lines, W = g.canvas.width, H = g.canvas.height;
+    const rows = L.map((l, i) => ({ i, y: l.bbox ? l.bbox.y0 : 0, h: l.bbox ? l.bbox.y1 - l.bbox.y0 : 20, hit: findPlayer(l.text || "", false) }));
+    const me = rows.find(r => r.hit && !r.hit.ambiguous && r.hit.p.id === player.id);
+    if (!me) return null;
+    const next = rows.find(r => r.y > me.y + me.h && r.hit && !r.hit.ambiguous && r.hit.p.id !== player.id);
+    const y0 = Math.max(0, Math.round(me.y - me.h)), y1 = Math.min(H, Math.round(next ? next.y - me.h * 0.3 : me.y + me.h * 5));
+    const x0 = Math.round(W * 0.45);
+    if (y1 <= y0) return null;
+    const px = g.canvas.color.getContext("2d").getImageData(x0, y0, W - x0, y1 - y0).data;
+    let gr = 0, rd = 0;
+    for (let i = 0; i < px.length; i += 8) {
+      const R = px[i], G = px[i + 1], B = px[i + 2];
+      if (G > R + 45 && G > B + 10) gr++; else if (R > G + 60 && R > B - 20) rd++;
+    }
+    return gr > 25 && gr > 3 * rd ? "Over" : rd > 25 && rd > 3 * gr ? "Under" : null;
   }
 
   // ---------- Matching players ----------
@@ -8174,6 +8361,10 @@
       const hits = nameIndex().filter(e => { const ln = e.last.split(" ").pop();
         return e.playing && ln.length >= 5 && !STATWORDS.has(ln) && words.some(w => w === ln || (w.length >= 5 && Math.abs(w.length - ln.length) <= 1 && similarity(w, ln) >= 0.8)); });
       if (hits.length === 1) return { p: hits[0].p, score: 0.84, lastOnly: true };
+      // Name cut off: "Brock Pur" -> Brock Purdy (first name exact, start of the last name)
+      const cut = nameIndex().filter(e => e.playing && e.first.length >= 3 && e.last.length >= 4 &&
+        words.some((w, i) => w === e.first && words[i + 1] && words[i + 1].length >= 3 && e.last.startsWith(words[i + 1])));
+      if (cut.length === 1) return { p: cut[0].p, score: 0.84, lastOnly: true };
     }
     // Typed picks: last name alone is OK if it's not ambiguous
     if (typed) {
@@ -8237,7 +8428,10 @@
     .replace(/\bs[aoe]c?ks?\b/g, "sacks")
     .replace(/\by[ae]r?ds\b/g, "yards")
     .replace(/\banyt[il]?me\b/g, "anytime")
-    .replace(/\brecept[il1]ons\b/g, "receptions");
+    .replace(/\brecept[il1]ons\b/g, "receptions")
+    .replace(/\b(?:r?e)?ceiv(?:ing|in)\b/g, "receiving")                   // first letters cut off: "eceiving"
+    .replace(/\b(?:r)?ushing\b/g, "rushing")
+    .replace(/\b(?:p)?assing\b/g, "passing");
 
   // The line printed next to a player's name. Apps print lines like 49.5 or 0.5,
   // and the scanner often turns them into "495", "O05", "TOS" (T = the arrow).
@@ -8252,6 +8446,44 @@
     else if (t.endsWith("5")) v = Number(t.slice(0, -1) + ".5");       // "495" -> 49.5, "05" -> 0.5
     else v = Number(t);
     return Number.isFinite(v) && v > 0 && v < 600 ? v : null;
+  }
+
+  // PrizePicks lines we know for him (goblin, standard, demon)
+  function ppCands(pid, stat) {
+    const id = propId(pid, stat), D = dataOf(id);
+    if (!D) return [];
+    const alts = (D.ppAlts || {})[id];
+    if (alts && alts.length) return alts.slice();
+    const l = (D.ppLines || {})[id];
+    return l != null ? [l] : [];
+  }
+  const lineDigits = v => String(v).replace(/[OoQD]/g, "0").replace(/[Ss]/g, "5").replace(/[Il|]/g, "1").replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+  // Screenshots: the scanner drops or mangles numbers ("495", "665", nothing at all).
+  // Check what we read against the lines PrizePicks actually posted for him.
+  function ppCheck(p, stat, line, win) {
+    const toks = win.flatMap(r => (stripNoise(r).match(/[0-9OoSs][0-9OoSs.]{0,5}/g) || []).filter(t => /\d/.test(t)))
+      .flatMap(t => t.length >= 3 ? [t, t.slice(1)] : [t]);
+    const stats = stat ? [stat] : statsWithLines(p);
+    const found = [];
+    for (const st of stats) {
+      const cands = ppCands(p.id, st);
+      if (!cands.length) continue;
+      if (line != null && cands.includes(line)) return { stat: st, line, ok: true };
+      // same digits, dot lost or misplaced: "495" = 49.5, "665" = 66.5
+      const hit = cands.find(c => toks.some(t => lineDigits(t) === lineDigits(c)))
+        // the .5 got cut off: "66" next to a 66.5 line
+        ?? cands.find(c => toks.some(t => !t.includes(".") && lineDigits(c) === lineDigits(t) + "5"));
+      if (hit != null) found.push({ stat: st, line: hit, ok: true });
+    }
+    if (found.length === 1 || (stat && found.length)) return found[0];
+    if (stat && line == null) {
+      const cands = ppCands(p.id, stat);
+      if (cands.length) {
+        const std = (dataOf(propId(p.id, stat)).ppLines || {})[propId(p.id, stat)] ?? cands[Math.floor(cands.length / 2)];
+        return { stat, line: std, filled: true };
+      }
+    }
+    return null;
   }
 
   // Entry and payout from any app's screenshot:
@@ -8342,7 +8574,26 @@
         if (line !== null && line !== 0.5 && !(plus && line === 0.5)) note = `Anytime TD is a yes/no bet, so I set it to 0.5`;
         line = 0.5;
       }
-      if (stat && (stat.includes("TD") || stat === "Sacks") && line === null) line = 0.5;
+      let defaulted = false;
+      if (stat && (stat.includes("TD") || stat === "Sacks") && line === null) { line = 0.5; defaulted = true; }
+
+      // Screenshots: double-check the stat and line against PrizePicks' real lines
+      let ppOk = false, filled = false;
+      if (!typed && !unsupported) {
+        const chk = ppCheck(hit.p, stat, defaulted && stat !== "Anytime TD" ? null : line, win);
+        if (chk) {
+          if (chk.line !== line && line != null && !chk.filled) note = `read ${line}, PrizePicks has ${chk.line}`;
+          stat = chk.stat; line = chk.line; ppOk = !!chk.ok; filled = !!chk.filled;
+          if (filled) note = `couldn't read his number, so I used PrizePicks' current line. Check it`;
+        }
+        // No PrizePicks match and way off his numbers: maybe an arrow got glued on the front ("479.5" = 79.5, "41.5" = 1.5)
+        if (!ppOk && stat && line != null && lineDigits(line).length >= 3 && stat !== "Anytime TD") {
+          const vals = (hit.p.games || []).slice(0, 10).map(g => g[stat]).filter(v => typeof v === "number");
+          const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+          const cut = Number(String(line).slice(1));
+          if (avg && line > avg * 3 && cut > avg * 0.3 && cut < avg * 3 && cut > 0) line = cut;
+        }
+      }
 
       // Sanity check against his real numbers (catches typos like 3 instead of 30.5)
       if (stat && line !== null && !note && !stat.includes("TD")) {
@@ -8351,7 +8602,7 @@
         if (avg >= 5 && (line < avg * 0.3 || line > avg * 3))
           note = `⚠️ that line looks off: he averages ${avg.toFixed(1)}. Typo?`;
       }
-      legs.push({ player: hit.p, stat, line, side, unsupported, note, rows: win });
+      legs.push({ player: hit.p, stat, line, side, unsupported, note, rows: win, ppOk, filled });
     }
     // A stat + a line on rows no player claimed = a pick I couldn't put a name to
     legs.orphans = [];
@@ -8393,7 +8644,7 @@
 
     if (usable.length) {
       await say(`Found <b>${usable.length}</b> pick${usable.length > 1 ? "s" : ""}:<br>` + usable.map(l =>
-        `✔ ${l.player.name} <span class="muted">${l.player.team} ${l.player.pos}</span> · ${l.line} ${l.stat}${l.side ? ` · <b>${l.side === "Over" ? "More" : "Less"}</b>` : ""}${l.note ? `<br><span class="muted">&nbsp;&nbsp;${l.note}</span>` : ""}${isOut(l.player) ? `<br><span style="color:var(--red)">&nbsp;&nbsp;🚫 ${injuryOf(l.player)}. He's not playing, so most apps will drop this leg.</span>` : ""}`).join("<br>"));
+        `✔ ${l.player.name} <span class="muted">${l.player.team} ${l.player.pos}</span> · ${l.line} ${l.stat}${l.ppOk ? ` <span class="muted" title="matches PrizePicks">✓PP</span>` : ""}${l.side ? ` · <b>${l.side === "Over" ? "More" : "Less"}</b>` : ""}${l.note ? `<br><span class="muted">&nbsp;&nbsp;${l.note}</span>` : ""}${isOut(l.player) ? `<br><span style="color:var(--red)">&nbsp;&nbsp;🚫 ${injuryOf(l.player)}. He's not playing, so most apps will drop this leg.</span>` : ""}`).join("<br>"));
     }
     if (skipped.length) {
       await say(`Couldn't use: ` + skipped.map(l => `${l.player.name} ${l.unsupported
@@ -8411,7 +8662,17 @@
     }
     if (!usable.length) return;
 
-    // Ask More/Less for anything the screenshot didn't show clearly
+    // Couldn't read his number and PrizePicks has a few (goblin / standard / demon): ask which
+    for (const l of usable.filter(l => l.filled)) {
+      const cands = ppCands(l.player.id, l.stat);
+      if (cands.length < 2) continue;
+      await new Promise(resolve => say(`Couldn't read <b>${l.player.name}</b>'s ${l.stat} line. Which one is it?`,
+        [...cands.map(c => ({ label: `${c}`, do: () => { l.line = c; l.note = null; resolve(); } })),
+         { label: "⌨️ Something else", style: "cyan", do: () => { l.askType = true; resolve(); } }], 250));
+    }
+
+    // Ask More/Less for anything the screenshot didn't show clearly (after one last look at the arrow colors)
+    if (source === "screenshot") usable.filter(l => !l.side).forEach(l => { try { l.side = colorSideFor(l.player); } catch {} });
     const unknown = usable.filter(l => !l.side);
     if (unknown.length >= 2) {
       const all = await new Promise(resolve => say(
@@ -8444,6 +8705,57 @@
         : `Set your payout to <b>${legs.entry.payout}x</b>, same as your slip.`);
     }
     await report();
+    if (source === "screenshot") await say(`Did I read anything wrong? Tap to fix it.`, [{ label: "✏️ Fix a leg", style: "cyan", do: fixLegMenu }], 250);
+  }
+
+  // ---------- ✏️ Fix a leg (anything I read wrong) ----------
+  const NFL_STATS_ALL = ["Rec Yds", "Receptions", "Rush Yds", "Rush + Rec Yds", "Pass Yds", "Pass TDs", "Anytime TD", "Rush + Rec TDs"];
+  const fixMoreBtns = () => [{ label: "✏️ Fix another", style: "cyan", do: fixLegMenu }, { label: "🔍 Break it down", do: () => report() }];
+  function fixLegMenu() {
+    if (!slip.length) return say(`Your slip is empty. Send me a screenshot or add legs from the board.`, menuButtons().slice(1, 3));
+    return say(`Which leg should I fix?`, slip.map(l => {
+      const p = byId(l.id);
+      return p ? { label: `${shortName(p.name)} · ${sideWord(l.side)} ${p.line} ${p.stat}`, do: () => fixLeg(l.id) } : null;
+    }).filter(Boolean));
+  }
+  function fixLeg(id) {
+    const leg = slip.find(l => l.id === id), p = byId(id);
+    if (!leg || !p) return fixLegMenu();
+    const cands = ppCands(p.playerId, p.stat).filter(c => c !== p.line);
+    return say(`<b>${p.name}</b> · ${sideWord(leg.side)} ${p.line} ${p.stat}. What's off?`, [
+      { label: leg.side === "Over" ? "⬇️ It's Less" : "⬆️ It's More", do: () => { leg.side = leg.side === "Over" ? "Under" : "Over"; legFixed(id); } },
+      ...cands.map(c => ({ label: `📏 Line is ${c}`, style: "cyan", do: () => setLegLine(id, c) })),
+      { label: "⌨️ Type the line", style: "cyan", do: () => { bot.awaitLine = id; say(`Type ${shortName(p.name)}'s line, like <b>${p.line}</b>.`); $("botText").focus(); } },
+      { label: "📊 Wrong stat", style: "cyan", do: () => fixStat(id) },
+      { label: "🗑️ Remove him", style: "pink", do: () => { slip = slip.filter(l => l.id !== id); renderSlip(); refreshPicks(); say(`Took <b>${p.name}</b> off your slip.`, fixMoreBtns()); } },
+    ]);
+  }
+  function setLegLine(id, v) {
+    lines[id] = v; recordLine(id, v); save("lines", lines);
+    legFixed(id);
+  }
+  function legFixed(id) {
+    const leg = slip.find(l => l.id === id), p = byId(id);
+    if (!leg || !p) return;
+    leg.chance = estimateChance(id, leg.side); leg.manual = false;
+    Object.assign(leg, { stat: p.stat, line: p.line });
+    renderSlip(); refreshPicks();
+    say(`Fixed ✅ <b>${p.name}</b> ${sideWord(leg.side)} ${p.line} ${p.stat}`, fixMoreBtns());
+  }
+  function fixStat(id) {
+    const leg = slip.find(l => l.id === id), p = byId(id), pl = playerById(p.playerId);
+    if (!leg || !pl) return;
+    const nba = sportOf(id) === "nba";
+    const all = nba ? [...NBA_STAT_NAMES] : isDef(pl.pos) ? ["Sacks"] : NFL_STATS_ALL;
+    const posted = statsWithLines(pl);
+    const opts = [...new Set([...posted, ...all])].filter(st => st !== p.stat).slice(0, 10);
+    return say(`What stat is <b>${shortName(p.name)}</b>'s leg?`, opts.map(st => ({ label: st + (posted.includes(st) && ppCands(pl.id, st).length ? ` · ${ppCands(pl.id, st).join("/")}` : ""), style: "cyan", do: () => {
+      const nid = propId(pl.id, st);
+      if (slip.some(l => l.id === nid)) return say(`He's already on your slip for ${st}.`, fixMoreBtns());
+      leg.id = nid;
+      if (!(nid in lines) && ppLine(nid) == null && /TD|Sacks/.test(st)) { lines[nid] = 0.5; save("lines", lines); }
+      legFixed(nid);
+    } })));
   }
 
   function askSide(leg) {
