@@ -1504,6 +1504,7 @@
     .mini-headrow .mini-head { flex: 1; }
     .mini-all { flex: none; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 999px; padding: 5px 11px; font-size: 12px; font-weight: 700; cursor: pointer; }
     .mini-empty { padding: 8px 2px; }
+    .mini-cur { color: var(--green); }
     .mini-slips:empty { display: none; }
     .mini-slips { margin-bottom: 14px; }
     .mini-head { width: 100%; display: flex; align-items: center; gap: 6px; background: none; border: none; color: var(--text); font-weight: 800; font-size: 15px; padding: 0 0 8px; cursor: pointer; }
@@ -4348,7 +4349,21 @@
   function liveLeg(leg) {
     const out = { g: null, L: null, cur: null, chance: leg.pre, state: "pre" };
     if (leg.result) {                                           // already settled
-      return { ...out, state: leg.result.state, cur: leg.result.cur, chance: ["hit", "void"].includes(leg.result.state) ? 100 : 0, settled: true };
+      const res = { ...out, state: leg.result.state, cur: leg.result.cur, chance: ["hit", "void"].includes(leg.result.state) ? 100 : 0, settled: true };
+      // Decided but his game is still going: keep his stat counting up (hit at 37, now 52)
+      if (["hit", "busted", "missed"].includes(leg.result.state)) {
+        try {
+          const g = ((dataOf(leg.id) || {}).weekGames || []).find(x => (x.home === leg.team || x.away === leg.team) && (!leg.week || Number(x.week) === leg.week)) || null;
+          const L = liveFor(g);
+          if (L && L.state !== "pre") {
+            const cur = liveStat(L.eventId, leg.name, leg.stat);
+            if (cur !== null && cur !== leg.result.cur) settleLeg(leg, leg.result.state, cur);
+            if (cur !== null) res.cur = cur;
+            res.g = g; res.L = L;
+          }
+        } catch {}
+      }
+      return res;
     }
     // the game this leg is for (NBA: a team can be on the slate two nights in a row)
     let g = ((dataOf(leg.id) || {}).weekGames || []).find(x => (x.home === leg.team || x.away === leg.team) && (!leg.week || Number(x.week) === leg.week)) || null;
@@ -4772,7 +4787,7 @@
             return `
               <div class="mini-leg leg-link" data-openleg="${leg.id}" data-line="${leg.line}" title="See ${leg.name}'s breakdown">
                 <div class="mini-row"><span>${short(leg.name)} <span class="muted">${leg.side === "Over" ? "▲" : "▼"} ${leg.line} ${abbr[leg.stat] || leg.stat}</span></span>
-                  <b style="color:${done ? (won ? "var(--green)" : "var(--red)") : chanceColor(lv.chance)}">${lv.state === "void" ? "🚫 OUT" : done ? (won ? "✅" : "❌") : lv.state === "pre" ? lv.chance + "%" : lv.cur === null ? "…" : `${lv.cur} · ${lv.chance}%`}</b></div>
+                  <b style="color:${done ? (won ? "var(--green)" : "var(--red)") : chanceColor(lv.chance)}">${lv.state === "void" ? "🚫 OUT" : done ? `${lv.cur != null ? `<span class="mini-cur">${lv.cur}</span> ` : ""}${won ? "✅" : "❌"}` : lv.state === "pre" ? lv.chance + "%" : lv.cur === null ? "…" : `<span class="mini-cur">${lv.cur}</span> · ${lv.chance}%`}</b></div>
                 <div class="mini-bar"><div style="width:${bar}%;background:${done ? (won ? "var(--green)" : "var(--red)") : "var(--yellow)"}"></div></div>
               </div>`;
           }).join("")}
