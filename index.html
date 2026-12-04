@@ -135,6 +135,14 @@
     @media (max-width: 900px) {
       .layout { grid-template-columns: 1fr; }
     }
+    /* Big screens: the slip column only shows while you're building a slip
+       (first leg added -> it slides in on the right and follows you down the page) */
+    @media (min-width: 901px) {
+      body.slip-empty .layout { grid-template-columns: 1fr; }
+      body.slip-empty .layout > aside.slip { display: none; }
+      body:not(.slip-empty) .layout > aside.slip { animation: slipIn .3s ease-out; }
+    }
+    @keyframes slipIn { from { opacity: 0; transform: translateX(28px); } }
 
     .card {
       background: var(--panel);
@@ -1257,6 +1265,8 @@
        ========================================================= */
     .slip-handle { display: none; }
     html, body { overflow-x: hidden; }
+    /* "clip" stops sideways scrolling without breaking the slip panel following you (sticky) */
+    @supports (overflow: clip) { html, body { overflow-x: clip; } }
     main, .grid > *, .add-prop > *, .layout > * { min-width: 0; }
     body.slip-open .bot-fab { display: none; }
     @media (max-width: 900px) {
@@ -1853,7 +1863,7 @@
     }
   </style>
 </head>
-<body>
+<body class="slip-empty">
 
   <!-- ===== TOP BAR ===== -->
   <header class="topbar">
@@ -7130,6 +7140,7 @@
   }
 
   function renderSlip() {
+    document.body.classList.toggle("slip-empty", !slip.length);
     // Drop legs for players who aren't in the data anymore, then save
     // legs from the other sport stay even before its data loads (they're re-checked once it's here)
     if (DATA) slip = slip.filter(l => byId(l.id) || (isForeign(l.id) && !dataOf(l.id)));
