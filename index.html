@@ -1504,8 +1504,6 @@
     .mini-headrow .mini-head { flex: 1; }
     .mini-all { flex: none; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 999px; padding: 5px 11px; font-size: 12px; font-weight: 700; cursor: pointer; }
     .mini-empty { padding: 8px 2px; }
-    .mini-leg.other-game { opacity: .45; }
-    .mini-leg.this-game { border-left: 3px solid var(--green); padding-left: 6px; }
     .mini-slips:empty { display: none; }
     .mini-slips { margin-bottom: 14px; }
     .mini-head { width: 100%; display: flex; align-items: center; gap: 6px; background: none; border: none; color: var(--text); font-weight: 800; font-size: 15px; padding: 0 0 8px; cursor: pointer; }
@@ -4771,9 +4769,8 @@
             const done = ["hit", "busted", "missed"].includes(lv.state);
             const won = lv.state === "hit";
             const bar = Math.min((lv.cur ?? 0) / Math.max(leg.line, 0.5), done ? 1 : 0.95) * 100;
-            const here = gid && lv.g && lv.g.id === gid;
             return `
-              <div class="mini-leg leg-link ${gid ? (here ? "this-game" : "other-game") : ""}" data-openleg="${leg.id}" data-line="${leg.line}" title="See ${leg.name}'s breakdown">
+              <div class="mini-leg leg-link" data-openleg="${leg.id}" data-line="${leg.line}" title="See ${leg.name}'s breakdown">
                 <div class="mini-row"><span>${short(leg.name)} <span class="muted">${leg.side === "Over" ? "▲" : "▼"} ${leg.line} ${abbr[leg.stat] || leg.stat}</span></span>
                   <b style="color:${done ? (won ? "var(--green)" : "var(--red)") : chanceColor(lv.chance)}">${lv.state === "void" ? "🚫 OUT" : done ? (won ? "✅" : "❌") : lv.state === "pre" ? lv.chance + "%" : lv.cur === null ? "…" : `${lv.cur} · ${lv.chance}%`}</b></div>
                 <div class="mini-bar"><div style="width:${bar}%;background:${done ? (won ? "var(--green)" : "var(--red)") : "var(--yellow)"}"></div></div>
