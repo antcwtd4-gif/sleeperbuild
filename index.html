@@ -711,6 +711,17 @@
     .rec-top > div { display: flex; flex-direction: column; gap: 2px; padding: 8px 4px; border-radius: 10px; background: rgba(255,255,255,.03); }
     .rec-top b { font-size: 22px; }
     .rec-rows { display: grid; gap: 5px; line-height: 1.4; }
+    .ap { margin-top: 10px; padding: 12px; border-radius: 12px; background: rgba(255,77,94,.06); border: 1px solid rgba(255,77,94,.25); display: grid; gap: 10px; }
+    .ap-h { font-weight: 800; }
+    .ap-warn { padding: 8px 10px; border-radius: 10px; background: rgba(255,210,79,.08); border: 1px solid rgba(255,210,79,.3); }
+    .ap-leg { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+    .ap-facts { margin: 0; padding-left: 18px; display: grid; gap: 2px; line-height: 1.4; }
+    .ap-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .ap-chip { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 999px; padding: 7px 11px; min-height: 36px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .ap-chip.sug { border-style: dashed; border-color: var(--yellow); }
+    .ap-chip.on { background: var(--red); border-color: var(--red); color: #fff; }
+    .ap-card { border-color: rgba(255,77,94,.35); }
+    .ap-lessons { display: grid; gap: 8px; line-height: 1.45; }
     .rc-rows { display: grid; gap: 10px; }
     .rc-pair { display: grid; grid-template-columns: 118px 1fr; align-items: center; gap: 8px; margin-top: 3px; }
     .rc-bar { height: 7px; border-radius: 99px; background: var(--bg); overflow: hidden; }
@@ -5286,6 +5297,154 @@
   const PROFILE_ICON = `<svg class="pf-ico" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true"><circle cx="12" cy="8" r="4.2" fill="currentColor"/><path d="M3.8 21c.6-4.3 4-7 8.2-7s7.6 2.7 8.2 7z" fill="currentColor"/></svg>`;
   let msView = "active";              // "active" = My Slips, "profile" = record + history
   let histFilter = "all";
+  // =========================================================
+  // SLIP AUTOPSY: why each missed leg missed, so you learn from losses.
+  // Jim Bot guesses the reason from the box score (workload vs normal,
+  // final score, closing line); you confirm it or pick another with one tap.
+  // Your tags are saved on the leg (leg.why) and add up in "Why you lose".
+  // =========================================================
+  const WHY = [
+    ["role", "🔄", "Role change", "Someone else got his work, or he got way more than usual"],
+    ["injury", "🩹", "Injury", "Hurt before or during the game"],
+    ["script", "📜", "Game script", "A blowout or clock-killing changed the game plan"],
+    ["matchup", "🛡️", "Matchup", "He got the work, the defense took it away"],
+    ["luck", "🎲", "Bad luck", "A close miss or a fluky play"],
+    ["read", "🤦", "Bad read", "The signs were there and I missed them"],
+  ];
+  const WHY_MAP = Object.fromEntries(WHY.map(w => [w[0], w]));
+  const WHY_LESSON = {
+    role: "Check the carry and target split before you lock in a player. Split backfields and crowded receiver rooms are traps, and a guy who was limited in practice can lose work to his backup.",
+    injury: "Wait for the final injury report before you play a banged-up player (Friday for NFL, about 30 minutes before tip for NBA).",
+    script: "Look at the spread. Big favorites sit starters or run out the clock late, and big underdogs abandon the run.",
+    matchup: "Respect the defense rank on the player card. Normal volume isn't enough against a top defense.",
+    luck: "Close misses happen. Don't change your process over these. They even out over time.",
+    read: "Slow down before you track a slip. Run every leg past Jim Bot's breakdown first.",
+  };
+  const fmtN = v => Number.isInteger(+v) ? +v : (+v).toFixed(1);
+
+  // Look back at one finished leg: how far off it was, his workload vs normal, the game's score
+  function legAutopsy(leg, lv) {
+    if (!lv || !["missed", "busted"].includes(lv.state)) return null;
+    const cur = lv.cur ?? (leg.result ? leg.result.cur : null);
+    const over = leg.side === "Over";
+    const by = cur == null ? null : +(over ? leg.line - cur : cur - leg.line).toFixed(1);      // how much it missed by
+    const nba = sportOf(leg.id) === "nba";
+    const pl = playerById(leg.id.split("|")[0]);
+    const gs = pl ? pl.games : [];
+    const g = leg.week ? gs.find(x => Number(x.week) === Number(leg.week)) : null;
+    const before = g ? gs.filter(x => Number(x.week) < Number(g.week)).slice(0, 5) : [];
+    const vol = x => nba ? (x.min || 0) : (x.Touches || 0);
+    const volNow = g ? vol(g) : null;
+    const volAvg = before.length >= 2 ? avgOf(before.map(vol)) : null;
+    const volWord = nba ? "minutes" : leg.pos === "QB" ? "attempts + carries" : "touches + targets";
+    const ratio = volNow != null && volAvg ? volNow / volAvg : null;
+    const margin = g && g.margin != null ? g.margin : null;
+    const blowout = margin != null && Math.abs(margin) >= (nba ? 18 : 17);
+    const clv = legClv(leg);
+    const close = by != null && by <= Math.max(Math.abs(leg.line) * 0.12, leg.line <= 2.5 ? 0.5 : 1.5);
+    const facts = [];
+    if (by != null) facts.push(`${close ? "Missed by just" : "Missed by"} <b>${fmtN(by)}</b> (finished at ${fmtN(cur)})`);
+    if (ratio != null) {
+      const txt = `<b>${fmtN(volNow)}</b> ${volWord} vs his usual ${volAvg.toFixed(1)}`;
+      facts.push(ratio <= 0.65 ? `📉 Workload dropped: ${txt}` : ratio >= 1.4 ? `📈 Workload jumped: ${txt}` : `Normal workload: ${txt}`);
+    }
+    if (blowout) facts.push(`📜 Blowout: his team ${margin > 0 ? "won" : "lost"} by ${Math.abs(margin)}`);
+    if (clv && clv.final && clv.edge < 0) facts.push(`📏 The line closed ${-clv.edge} better than yours. The market leaned the other way.`);
+    if (clv && clv.final && clv.edge > 0) facts.push(`📏 You beat the closing line by ${clv.edge}. Good number, bad result.`);
+    // Jim Bot's best guess at the reason
+    let guess = null;
+    if (ratio != null && over && ratio <= 0.65) guess = blowout ? "script" : "role";
+    else if (ratio != null && !over && ratio >= 1.4) guess = "role";
+    else if (blowout) guess = "script";
+    else if (close) guess = "luck";
+    else if (ratio != null) guess = "matchup";
+    return { by, cur, close, facts, guess, have: !!g };
+  }
+
+  function autopsyHtml(t, s) {
+    if (!s.lost) return "";
+    const rows = t.legs.map((leg, i) => ({ leg, i, a: legAutopsy(leg, s.lvs[i]) })).filter(x => x.a);
+    if (!rows.length) return "";
+    const teams = rows.map(x => x.leg.team);
+    const sameTeam = teams.find((tm, k) => tm && teams.indexOf(tm) !== k);
+    return `
+      <div class="ap">
+        <div class="ap-h">🩻 Slip autopsy <span class="muted small">${rows.length === 1 ? "One leg away. Here's what got it." : `${rows.length} of ${t.legs.length} legs missed.`}</span></div>
+        ${sameTeam ? `<div class="ap-warn small">🔗 ${rows.length === 2 ? "Both misses" : "More than one miss"} came from <b>${sameTeam}</b>. One bad game for one team sank this slip. Spread your legs across different games.</div>` : ""}
+        ${rows.map(({ leg, i, a }) => {
+          const pick = leg.why && WHY_MAP[leg.why] ? leg.why : null;
+          return `
+          <div class="ap-leg">
+            <div><b>${shortName(leg.name)}</b> <span class="muted small">${leg.side} ${leg.line} ${leg.stat}</span></div>
+            <ul class="ap-facts small">${a.facts.map(f => `<li>${f}</li>`).join("")}${a.have ? "" : `<li class="muted">Workload and final score show up after the stats update, usually the next morning.</li>`}</ul>
+            ${pick ? `<div class="small ap-guess">You tagged it: <b>${WHY_MAP[pick][1]} ${WHY_MAP[pick][2]}</b></div>`
+              : a.guess ? `<div class="small ap-guess">🤖 Jim Bot thinks: <b>${WHY_MAP[a.guess][1]} ${WHY_MAP[a.guess][2]}</b>. Tap it to confirm, or pick what really happened.</div>`
+              : `<div class="small ap-guess">What got this one? Tag it so you can spot your patterns.</div>`}
+            <div class="ap-chips">${WHY.map(([k, ic, nm, tip]) => `<button class="ap-chip ${pick === k ? "on" : !pick && a.guess === k ? "sug" : ""}" data-why="${k}" data-whyslip="${t.id}" data-whyleg="${i}" title="${tip}">${ic} ${nm}</button>`).join("")}</div>
+          </div>`;
+        }).join("")}
+      </div>`;
+  }
+
+  function whyStats() {
+    const r = { reasons: {}, tagged: 0, missed: 0, oneAway: 0, lostSlips: 0, corr: 0, bySize: {}, byPos: {} };
+    tracked.forEach(t => {
+      const s = slipLive(t);
+      if (!slipDone(t, s) || !(s.won || s.lost)) return;
+      const size = t.legs.length;
+      (r.bySize[size] = r.bySize[size] || [0, 0])[1]++;
+      if (s.won) r.bySize[size][0]++;
+      t.legs.forEach((leg, i) => {
+        const st = s.lvs[i].state;
+        if (!["hit", "missed", "busted"].includes(st)) return;
+        const pos = leg.pos || "Other";
+        (r.byPos[pos] = r.byPos[pos] || [0, 0])[1]++;
+        if (st === "hit") r.byPos[pos][0]++;
+      });
+      if (!s.lost) return;
+      r.lostSlips++;
+      const miss = t.legs.map((leg, i) => ({ leg, a: legAutopsy(leg, s.lvs[i]) })).filter(x => x.a);
+      if (miss.length === 1) r.oneAway++;
+      const teams = miss.map(x => x.leg.team).filter(Boolean);
+      if (new Set(teams).size < teams.length) r.corr++;
+      miss.forEach(({ leg, a }) => {
+        r.missed++;
+        const k = leg.why && WHY_MAP[leg.why] ? leg.why : a.guess || "unknown";
+        if (leg.why) r.tagged++;
+        r.reasons[k] = (r.reasons[k] || 0) + 1;
+      });
+    });
+    return r;
+  }
+
+  function whyCardHtml() {
+    const r = whyStats();
+    if (!r.missed) return "";
+    const pct = a => a[1] ? Math.round(a[0] / a[1] * 100) : 0;
+    const list = Object.entries(r.reasons).sort((a, b) => b[1] - a[1]);
+    const top = list.find(([k]) => WHY_MAP[k]);
+    const sizes = Object.entries(r.bySize).filter(([, a]) => a[1] >= 2).sort((a, b) => a[0] - b[0]);
+    const pos = Object.entries(r.byPos).filter(([, a]) => a[1] >= 4).sort((a, b) => pct(a[1]) - pct(b[1]));
+    const lessons = [];
+    if (top) lessons.push(`<b>${WHY_MAP[top[0]][1]} Your #1 leak is ${WHY_MAP[top[0]][2].toLowerCase()}.</b> ${WHY_LESSON[top[0]]}`);
+    if (r.oneAway && r.lostSlips >= 2) lessons.push(`<b>🤏 ${r.oneAway} of your ${r.lostSlips} losses were one leg away.</b> Every extra leg is another way to lose. Smaller slips pay less but cash more often.`);
+    if (r.corr) lessons.push(`<b>🔗 ${r.corr} loss${r.corr > 1 ? "es" : ""} had 2+ misses from the same team.</b> When one team's game goes sideways it takes all those legs with it. Mix in different games.`);
+    if (pos.length >= 2 && pct(pos[0][1]) < 50) lessons.push(`<b>🎯 Toughest position for you: ${pos[0][0]}</b>, ${pos[0][1][0]} of ${pos[0][1][1]} legs hit (${pct(pos[0][1])}%). Best: ${pos[pos.length - 1][0]} at ${pct(pos[pos.length - 1][1])}%.`);
+    return `
+      <div class="rec-card ap-card">
+        <div class="mb-h">🩻 Why you lose</div>
+        <div class="small muted" style="margin-bottom:10px">Every missed leg from your lost slips, grouped by what got it. ${r.tagged ? `You've tagged ${r.tagged} of ${r.missed}; the rest are Jim Bot's guesses.` : "These are Jim Bot's guesses. Tag the misses in your lost slips below to make this yours."}</div>
+        <div class="rc-rows small">
+          ${list.map(([k, n]) => {
+            const w = WHY_MAP[k];
+            return `<div class="rc-pair"><span>${w ? `${w[1]} ${w[2]}` : "❔ Not sure yet"} <b>${n}</b></span><div class="rc-bar"><div class="missb" style="width:${Math.max(4, n / r.missed * 100)}%"></div></div></div>`;
+          }).join("")}
+        </div>
+        ${sizes.length ? `<div class="rec-rows small" style="margin-top:10px"><div><b>Cash rate by slip size:</b> ${sizes.map(([n, a]) => `${n}-pick ${a[0]}/${a[1]} <span class="muted">(${pct(a)}%)</span>`).join(" · ")}</div></div>` : ""}
+        ${lessons.length ? `<div class="ap-lessons small"><div class="mb-h" style="font-size:14px;margin:12px 0 6px">📚 What to work on</div>${lessons.map(l => `<div>${l}</div>`).join("")}</div>` : ""}
+      </div>`;
+  }
+
   function msCardHtml(t, s, finished) {
     const badge = s.won ? `<span class="ms-badge won">💰 CASHED ${t.payout}x</span>`
       : s.lost ? `<span class="ms-badge lost">❌ Lost</span>`
@@ -5311,6 +5470,7 @@
             ${liveLegHtml(leg)}
             ${clvHtml(leg)}
           </div>`).join("")}</div>
+        ${finished ? autopsyHtml(t, s) : ""}
         ${finished ? "" : slipGamecastBtns(t)}
         <div class="ms-foot">
           ${s.won ? `<button class="ms-load cash-replay" data-celebrate="${t.id}">🎉 Celebrate again</button>` : ""}
@@ -5349,6 +5509,7 @@
         ${playerCardHtml()}
         ${reportCardHtml()}
         ${recordHtml() || `<div class="ms-empty">No finished slips yet. Track a slip with <b>📌 Track this slip</b>. When it cashes or loses, it moves here and counts toward your record.</div>`}
+        ${whyCardHtml()}
         ${done.length ? `
           <div class="mb-h" style="margin-top:6px">🗂️ Slip history</div>
           <div class="ms-tabs">
@@ -6211,6 +6372,16 @@
     if (av) { me[av.dataset.avset] = av.dataset.avval; saveMe(); renderMySlips(); return; }
     const hf = e.target.closest("[data-histf]");
     if (hf) { histFilter = hf.dataset.histf; renderMySlips(); return; }
+    const wy = e.target.closest("[data-why]");
+    if (wy) {
+      const t = tracked.find(x => x.id === wy.dataset.whyslip), leg = t && t.legs[Number(wy.dataset.whyleg)];
+      if (leg) {
+        leg.why = leg.why === wy.dataset.why ? undefined : wy.dataset.why;     // tap again to clear
+        save("tracked", tracked); renderMySlips();
+        if (leg.why) toast(`Tagged ${shortName(leg.name)}: ${WHY_MAP[leg.why][1]} ${WHY_MAP[leg.why][2]}`, "info");
+      }
+      return;
+    }
     const gcBtn = e.target.closest("[data-gamecast]");
     if (gcBtn) {
       openGame(gcBtn.dataset.gamecast);
