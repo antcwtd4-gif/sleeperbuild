@@ -1777,7 +1777,7 @@
     .ach b { font-size: 13px; }
     .ach.got { opacity: 1; filter: none; border-color: rgba(124,255,79,.45); box-shadow: 0 0 10px rgba(124,255,79,.12); }
     .ach.got .muted { color: var(--green); }
-    @media (max-width: 420px) { .pc-name { font-size: 20px; } .pc-stats b { font-size: 17px; } .pc-stats { gap: 4px 10px; } .pc-avatar .av-svg { width: 126px; height: 270px; } .pc-blade { padding-left: 14px; } }
+    @media (max-width: 420px) { .pc-name { font-size: 20px; } .pc-stats b { font-size: 17px; } .pc-stats { gap: 4px 10px; } .pc-avatar .av-svg { width: 106px; height: 300px; } .pc-blade { padding-left: 14px; } }
 
     .ms-tabs { display: flex; gap: 8px; margin: 4px 0 14px; flex-wrap: wrap; }
     .ms-tab { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 999px; padding: 7px 14px; font-weight: 800; font-size: 13px; cursor: pointer; }
@@ -4877,76 +4877,86 @@
   let me = Object.assign({ name: "", skin: AV_OPTS.skin[2], hair: "spiky", hairColor: AV_OPTS.hairColor[0], eyes: AV_OPTS.eyes[0], shirt: AV_OPTS.shirt[0], hat: "none", num: 7 }, load("me", {}));
   let editingMe = false;
   const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16); const c = x => Math.max(0, Math.min(255, Math.round(x * f))); return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`; };
-  // Original anime / comic-book style player: bold ink outlines + two-tone cel shading
-  function avatarSvg(a, size = 300) {
-    const INK = "#0d0d12", W = 2.6;
-    const o = `stroke="${INK}" stroke-width="${W}" stroke-linejoin="round" stroke-linecap="round"`;
-    const sk = a.skin, skD = shade(sk, .8), hc = a.hairColor, hcD = shade(hc, .68), hcL = shade(hc, 1.6);
-    const sh = a.shirt, shD = shade(sh, .72), ey = a.eyes || "#5a3a22";
+  // Original manga-style player: adult proportions (~8 heads), fine ink lines, cel shading.
+  // Pose: standing relaxed, hands in his pockets.
+  function avatarSvg(a, size = 320) {
+    const INK = "#0d0d12";
+    const o = `stroke="${INK}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"`;
+    const sk = a.skin, skD = shade(sk, .8), skDD = shade(sk, .68), hc = a.hairColor, hcD = shade(hc, .65), hcL = shade(hc, 1.7);
+    const sh = a.shirt, shD = shade(sh, .7), ey = a.eyes || "#5a3a22";
     const light = ["#f2f2f2", "#f5b400", "#7cff4f"].includes(sh);
     const hatOn = a.hat && a.hat !== "none";
-    // hair behind the head (long styles)
+    const PANTS = "#262c38", PANTSD = "#1b2029";
+    // ----- hair -----
     const back = {
-      long: `<path d="M34 54C30 26 50 10 70 10s40 16 36 44l6 62c-8 6-18 4-22-2l-4-58H46l-4 58c-4 6-14 8-22 2z" fill="${hc}" ${o}/><path d="M98 60l5 50c-3 2-7 2-9 0z" fill="${hcD}"/>`,
-      locs: `<g ${o}>${[40, 49, 91, 100].map((x, i) => `<rect x="${x - 4}" y="48" width="8" height="${i === 0 || i === 3 ? 62 : 70}" rx="4" fill="${i % 2 ? hc : hcD}"/>`).join("")}</g>`,
+      long: `<path d="M43 26C41 10 50 3 60 3s19 7 17 23l3 42c-4 4-10 3-12 0l-2-38H54l-2 38c-2 3-8 4-12 0z" fill="${hc}" ${o}/><path d="M73 30l3 36c-2 1-4 1-5 0z" fill="${hcD}"/>`,
+      locs: `<g ${o}>${[45.5, 49.5, 70.5, 74.5].map((x, i) => `<rect x="${x - 2}" y="22" width="4" height="${i === 0 || i === 3 ? 36 : 42}" rx="2" fill="${i % 2 ? hc : hcD}"/>`).join("")}</g>`,
     }[a.hair] || "";
-    // hair in front (fringe / top)
     const front = {
-      spiky: `<path d="M34 60L27 34l13 6-2-24 17 12 5-22 11 20 13-18 3 21 16-10-3 22 11-3-6 26c-4-16-16-25-34-25S40 44 34 60z" fill="${hc}" ${o}/><path d="M56 22l5-10 4 14M84 20l3-9 1 13" fill="none" stroke="${hcL}" stroke-width="2.4" stroke-linecap="round" opacity=".7"/>`,
-      fade: `<path d="M37 52C36 26 52 12 70 12s34 14 33 40l-6-8-4 7-6-13-7 9-9-12-6 10-9-8-4 10-8-6-3 9z" fill="${hc}" ${o}/><path d="M58 20q8-4 16 0" fill="none" stroke="${hcL}" stroke-width="2.4" stroke-linecap="round" opacity=".7"/>`,
-      buzz: `<path d="M38 50C39 26 53 14 70 14s31 12 32 36c-7-12-18-18-32-18S45 38 38 50z" fill="${hc}" ${o}/>`,
-      curly: `<g fill="${hc}" ${o}>${[[40, 40, 11], [50, 26, 12], [66, 19, 12], [82, 23, 12], [96, 35, 11], [100, 50, 8], [36, 54, 8]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join("")}</g><path d="M60 16q6-3 12 0" fill="none" stroke="${hcL}" stroke-width="2.4" stroke-linecap="round" opacity=".6"/>`,
-      long: `<path d="M36 56C36 28 52 12 70 12s34 16 34 44c-6-10-12-14-16-15l-6 10-8-12-8 11-9-11-6 12c-6 0-12 4-15 5z" fill="${hc}" ${o}/>`,
-      locs: `<path d="M36 52C36 26 52 12 70 12s34 14 34 40c-8-8-20-13-34-13s-26 5-34 13z" fill="${hc}" ${o}/>${[46, 58, 70, 82, 94].map(x => `<path d="M${x} 30v10" stroke="${hcD}" stroke-width="2.4" stroke-linecap="round"/>`).join("")}`,
-      bald: `<path d="M50 22q10-6 22-2" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".35"/>`,
+      spiky: `<path d="M42.5 30L38 18l7 2-1-12 8 5 4-11 6 8 8-8 1 10 8-4-2 10 6-1-5 13c-2-10-8-16-18-16s-16 6-17.5 16z" fill="${hc}" ${o}/><path d="M55 9l2-4 1 6M68 8l2-4 0 6M47 16l3 3" fill="none" stroke="${hcL}" stroke-width="1.1" opacity=".75" stroke-linecap="round"/>`,
+      fade: `<path d="M43.5 25C43 12 50 6 60 6s17 6 16.5 19l-3-4-2 3-3-7-4 5-4-7-4 7-4-5-3 6-3-3z" fill="${hc}" ${o}/><path d="M56 10q4-2 8 0" fill="none" stroke="${hcL}" stroke-width="1.1" opacity=".7"/>`,
+      buzz: `<path d="M44 24C45 13 51 8 60 8s15 5 16 16c-4-6-9-9-16-9s-12 3-16 9z" fill="${hc}" ${o}/>`,
+      curly: `<g fill="${hc}" ${o}>${[[46, 18, 6], [52, 11, 6.5], [60, 8, 6.5], [68, 11, 6.5], [74, 17, 6], [77, 25, 4.5], [43.5, 25, 4.5]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join("")}</g>`,
+      long: `<path d="M44 26C44 12 51 5 60 5s16 7 16 21c-3-5-6-8-8-8l-3 5-4-6-4 6-4-6-3 6c-3 0-7 2-10 3z" fill="${hc}" ${o}/>`,
+      locs: `<path d="M44 24C44 12 51 5 60 5s16 7 16 19c-4-4-10-7-16-7s-12 3-16 7z" fill="${hc}" ${o}/>${[50, 55, 60, 65, 70].map(x => `<path d="M${x} 9v6" stroke="${hcD}" stroke-width="1.1" stroke-linecap="round"/>`).join("")}`,
+      bald: `<path d="M52 12q6-3 12-1" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" opacity=".35"/>`,
     }[a.hair] || "";
     const hats = {
-      cap: `<path d="M35 44C35 22 51 10 70 10s35 12 35 34z" fill="${sh}" ${o}/><path d="M70 44h40c4 0 4 8 0 9H70z" fill="${shD}" ${o}/><path d="M50 20q8-6 18-6" fill="none" stroke="#fff" stroke-width="2.4" opacity=".45" stroke-linecap="round"/>`,
-      beanie: `<path d="M34 48C34 24 50 10 70 10s36 14 36 38z" fill="${sh}" ${o}/><rect x="31" y="42" width="78" height="12" rx="6" fill="${shD}" ${o}/><circle cx="70" cy="8" r="7" fill="${shD}" ${o}/>`,
-      hardhat: `<path d="M33 46C33 22 50 8 70 8s37 14 37 38z" fill="#f28c1b" ${o}/><rect x="25" y="42" width="90" height="10" rx="5" fill="#d97510" ${o}/><rect x="65" y="9" width="10" height="34" rx="4" fill="#ffa940" ${o}/><path d="M44 28q6-10 16-13" fill="none" stroke="#fff" stroke-width="2.4" opacity=".5" stroke-linecap="round"/>`,
+      cap: `<path d="M43 22C43 11 50 5 60 5s17 6 17 17z" fill="${sh}" ${o}/><path d="M60 22h22c2 0 2 4 0 4H60z" fill="${shD}" ${o}/><path d="M50 12q5-4 10-4" fill="none" stroke="#fff" stroke-width="1.1" opacity=".45"/>`,
+      beanie: `<path d="M42.5 24C42.5 12 50 5 60 5s17.5 7 17.5 19z" fill="${sh}" ${o}/><rect x="41" y="20" width="38" height="6" rx="3" fill="${shD}" ${o}/>`,
+      hardhat: `<path d="M42 22C42 10 50 4 60 4s18 6 18 18z" fill="#f28c1b" ${o}/><rect x="38" y="20" width="44" height="5" rx="2.5" fill="#d97510" ${o}/><rect x="57.5" y="4.5" width="5" height="16" rx="2" fill="#ffa940" ${o}/>`,
     };
-    const eye = (cx, flip) => `
-      <path d="M${cx - 10} ${55} Q${cx} ${48} ${cx + 10} ${55}" fill="none" stroke="${INK}" stroke-width="3.6" stroke-linecap="round"/>
-      <ellipse cx="${cx}" cy="64" rx="8" ry="10" fill="#fff" ${o}/>
-      <ellipse cx="${cx + (flip ? -1 : 1)}" cy="65" rx="5.6" ry="8" fill="${ey}"/>
-      <ellipse cx="${cx + (flip ? -1 : 1)}" cy="68" rx="5.6" ry="4.6" fill="${shade(ey.startsWith("#") ? ey : "#5a3a22", .7)}" opacity=".6"/>
-      <ellipse cx="${cx + (flip ? -1 : 1)}" cy="65" rx="2.6" ry="4" fill="${INK}"/>
-      <circle cx="${cx - 2.5}" cy="60.5" r="2.4" fill="#fff"/><circle cx="${cx + 2.6}" cy="70" r="1.2" fill="#fff"/>`;
-    // Athletic manga build: small head, wide shoulders, muscular arms, narrow waist, long legs
-    const arm = `<path d="M31 90C18 90 11 102 13 116c-2 12 0 20 4 27l-6 62 14 2 9-58c4-10 4-24 1-36z" fill="${sk}" ${o}/>
-      <path d="M31 90c-8 2-12 8-13 16 6-4 12-5 17-3z" fill="${skD}" opacity=".8"/>
-      <path d="M17 118c2 8 8 12 14 12" fill="none" stroke="${INK}" stroke-width="1.6" opacity=".55"/>
-      <path d="M26 152l-6 52 5 1 8-52z" fill="${skD}" opacity=".7"/>
-      <path d="M15 146q6 4 13 2" fill="none" stroke="${INK}" stroke-width="1.6" opacity=".5"/>
-      <circle cx="17" cy="208" r="8" fill="${sk}" ${o}/>`;
-    const leg = `<path d="M47 178h23l-5 106H52z" fill="#2b3240" ${o}/><path d="M60 182l-2 100" stroke="#3d4658" stroke-width="3"/>
-      <path d="M52 232q7 3 14 0" fill="none" stroke="${INK}" stroke-width="1.6" opacity=".6"/>
-      <path d="M41 296c0-7 5-12 12-12h13v16H43c-2 0-2-2-2-4z" fill="#f4f4f4" ${o}/><path d="M43 296h23" stroke="${sh}" stroke-width="3"/>`;
-    return `<svg class="av-svg" viewBox="0 0 140 312" width="${size * 140 / 312}" height="${size}" aria-hidden="true">
-      <ellipse cx="70" cy="304" rx="46" ry="7" fill="rgba(0,0,0,.4)"/>
-      <g transform="translate(70 4) scale(.68) translate(-70 -8)">${back}</g>
-      ${leg}<g transform="translate(140 0) scale(-1 1)">${leg}</g>
-      ${arm}<g transform="translate(140 0) scale(-1 1)">${arm}</g>
-      <path d="M60 58h20v20H60z" fill="${skD}" ${o}/>
-      <path d="M26 96c6-12 24-20 44-20s38 8 44 20l-10 26H36z" fill="${sk}" ${o}/>
-      <path d="M96 84c8 4 14 8 18 12l-10 26h-8z" fill="${skD}" opacity=".7"/>
-      <path d="M39 86c6-3 12-5 19-5l12 15 12-15c7 0 13 2 19 5-3 16-2 38 2 64-3 10-9 17-13 22H50c-4-5-10-12-13-22 4-26 5-48 2-64z" fill="${sh}" ${o}/>
-      <path d="M95 88c3 1 5 2 6 3-3 16-2 38 2 64-3 10-9 17-13 22l4-50c1-14 1-26 1-39z" fill="${shD}"/>
-      <path d="M50 116q20 6 40 0M58 156q12 4 24 0" fill="none" stroke="${shD}" stroke-width="2" opacity=".55"/>
-      <text x="69" y="146" text-anchor="middle" font-family="Impact, 'Arial Black', system-ui, sans-serif" font-weight="900" font-size="30" fill="${light ? "#0b0f16" : "#fff"}" stroke="${light ? "#fff" : INK}" stroke-width="1.6" paint-order="stroke">${Math.max(0, Math.min(99, a.num | 0))}</text>
-      <rect x="46" y="170" width="48" height="10" rx="3" fill="#15181f" ${o}/><rect x="66" y="171" width="8" height="8" rx="1.5" fill="#c9a227"/>
-      <g transform="translate(70 4) scale(.68) translate(-70 -8)">
-        <ellipse cx="36" cy="64" rx="6" ry="9" fill="${sk}" ${o}/><ellipse cx="104" cy="64" rx="6" ry="9" fill="${sk}" ${o}/>
-        <path d="M36 54C36 28 52 14 70 14s34 14 34 40c0 22-12 40-34 48C48 94 36 76 36 54z" fill="${sk}" ${o}/>
-        <path d="M92 32c10 12 12 30 6 46-4 10-12 18-22 22 12-10 18-24 18-40 0-10-1-20-2-28z" fill="${skD}" opacity=".75"/>
-        ${hatOn && ["spiky", "curly"].includes(a.hair) ? "" : front}
-        <path d="M48 48l14 3M92 48l-14 3" stroke="${a.hair === "bald" ? INK : shade(hc, .8)}" stroke-width="3.6" stroke-linecap="round"/>
-        ${eye(56, false)}${eye(84, true)}
-        <path d="M70 74l-3 8h4" fill="none" stroke="${skD}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M60 88q9 6 19-2" fill="none" stroke="${INK}" stroke-width="2.8" stroke-linecap="round"/>
-        <path d="M77 86l3-2" stroke="${INK}" stroke-width="2.4" stroke-linecap="round"/>
-        ${hatOn ? hats[a.hat] : ""}
-      </g>
+    // ----- face -----
+    const eye = (cx, dir) => `
+      <path d="M${cx - 5.5} 29.6Q${cx} 26.2 ${cx + 5.5} 28.8Q${cx + 1} 31.6 ${cx - 5.5} 29.6z" fill="#fff"/>
+      <circle cx="${cx + dir * .4}" cy="29.4" r="2.25" fill="${ey}"/><circle cx="${cx + dir * .4}" cy="29.4" r="1.05" fill="${INK}"/>
+      <circle cx="${cx - .6}" cy="28.6" r=".6" fill="#fff"/>
+      <path d="M${cx - 6} 29.4Q${cx} 25.4 ${cx + 6} 28.4" fill="none" stroke="${INK}" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M${cx + dir * 5.6} 28.6l${dir * 1.6} -.9" stroke="${INK}" stroke-width="1.2" stroke-linecap="round"/>`;
+    // ----- arm (hand in pocket) -----
+    const arm = `
+      <path d="M38.5 67C31 69 28 78 28.5 90c-.5 12 .5 22 2.5 30 2 14 7 28 13 42l7-3c-4-13-8-26-9.5-38 0-11 .5-22 .5-32 0-9-1-16-3.5-22z" fill="${sk}" ${o}/>
+      <path d="M38.5 67c-5 1.5-8 6-9 12 3-2.5 7-3.5 11-3z" fill="${skD}"/>
+      <path d="M30.5 96c1 7 3.5 11 7 13" fill="none" stroke="${skDD}" stroke-width="1"/>
+      <path d="M36 124c1.5 10 4.5 20 9 32l3-1c-3-10-5.5-20-6.5-30z" fill="${skD}" opacity=".85"/>
+      <path d="M32 121q3 2 6.5 1" fill="none" stroke="${INK}" stroke-width=".9" opacity=".55"/>`;
+    return `<svg class="av-svg" viewBox="0 0 120 340" width="${size * 120 / 340}" height="${size}" aria-hidden="true">
+      <ellipse cx="60" cy="334" rx="34" ry="4.5" fill="rgba(0,0,0,.42)"/>
+      ${back}
+      ${arm}<g transform="translate(120 0) scale(-1 1)">${arm}</g>
+      <!-- neck + shoulders -->
+      <path d="M54 46v14h12V46z" fill="${skD}" ${o}/>
+      <path d="M55 52l5 3 5-3" fill="none" stroke="${skDD}" stroke-width=".9"/>
+      <path d="M35.5 72c5-9 14-13 24.5-13s19.5 4 24.5 13l-2 10h-45z" fill="${sk}" ${o}/>
+      <path d="M71 61c6 2 11 6 13.5 11l-2 10h-6z" fill="${skD}" opacity=".8"/>
+      <!-- tank top -->
+      <path d="M41.5 66c4-2 8.5-3.5 13-4L60 73l5.5-11c4.5.5 9 2 13 4-2 16-2 42 1 74-1 8-3.5 14-5.5 18h-28c-2-4-4.5-10-5.5-18 3-32 3-58 1-74z" fill="${sh}" ${o}/>
+      <path d="M73 64c2 .5 4 1.2 5.5 2-2 16-2 42 1 74-1 8-3.5 14-5.5 18h-4c3-6 4.5-14 4.5-24-1-24-1-48-1.5-70z" fill="${shD}"/>
+      <path d="M45 92q15 5 30 0M47 132q13 3 26 0" fill="none" stroke="${shD}" stroke-width="1.2" opacity=".7"/>
+      <path d="M60 92v52" stroke="${shD}" stroke-width="1" opacity=".5"/>
+      <text x="59.5" y="122" text-anchor="middle" font-family="Impact, 'Arial Black', system-ui, sans-serif" font-weight="900" font-size="21" fill="${light ? "#0b0f16" : "#fff"}" stroke="${light ? "#fff" : INK}" stroke-width="1" paint-order="stroke">${Math.max(0, Math.min(99, a.num | 0))}</text>
+      <!-- belt + pants: long legs, hands tucked in the front pockets -->
+      <path d="M44 156h32l1 6H43z" fill="#15181f" ${o}/><rect x="57" y="156.5" width="6" height="5" rx="1" fill="#c9a227"/>
+      <path d="M43 161h34l3 16-5 141H64.5l-3.5-130h-2l-3.5 130H45L40 177z" fill="${PANTS}" ${o}/>
+      <path d="M68 166l6 2-3 150h-6.5z" fill="${PANTSD}" opacity=".9"/>
+      <path d="M50 190l-1 126M70 190l1 126" stroke="#323a49" stroke-width="1"/>
+      <path d="M47 240q4 2 8 0M65 240q4 2 8 0" fill="none" stroke="${INK}" stroke-width=".9" opacity=".55"/>
+      <path d="M43.5 163c3 4 6 9 6.5 16M76.5 163c-3 4-6 9-6.5 16" fill="none" stroke="${INK}" stroke-width="1.3"/>
+      <path d="M45 166c2 2 3.5 5 4 9M75 166c-2 2-3.5 5-4 9" fill="none" stroke="${shade(sk, .6)}" stroke-width="2.4" stroke-linecap="round" opacity=".85"/>
+      <!-- sneakers -->
+      <path d="M45 316c-4 1-7 5-6.5 10 0 1.5 1 2.5 2.5 2.5h16.5l.5-12.5z" fill="#f4f4f4" ${o}/><path d="M41 326h16" stroke="${sh}" stroke-width="2"/>
+      <path d="M75 316c4 1 7 5 6.5 10 0 1.5-1 2.5-2.5 2.5H62.5l-.5-12.5z" fill="#f4f4f4" ${o}/><path d="M63 326h16" stroke="${sh}" stroke-width="2"/>
+      <!-- head -->
+      <path d="M43.5 27c-2-1-3.5 1-3 4s2 5 4 5zM76.5 27c2-1 3.5 1 3 4s-2 5-4 5z" fill="${sk}" ${o}/>
+      <path d="M44 25C44 13.5 51 7.5 60 7.5S76 13.5 76 25c0 10-1.5 17-6.5 23L60 53l-9.5-5C45.5 42 44 35 44 25z" fill="${sk}" ${o}/>
+      <path d="M70 13c4 4 6 9 6 14 0 9-2 15-6.5 21L60 53l4-3c4-7 6-15 6.5-23 0-5 0-10-.5-14z" fill="${skD}" opacity=".85"/>
+      ${hatOn && ["spiky", "curly"].includes(a.hair) ? "" : front}
+      <path d="M47 23.6l10 1.4M73 23.6l-10 1.4" stroke="${a.hair === "bald" ? INK : shade(hc, .7)}" stroke-width="1.7" stroke-linecap="round"/>
+      ${eye(52.5, 1)}${eye(67.5, -1)}
+      <path d="M60.6 32l-1.6 5.6 2.2.3" fill="none" stroke="${skDD}" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M55.5 43.6q4.6 1.6 9-.6" fill="none" stroke="${INK}" stroke-width="1.3" stroke-linecap="round"/>
+      <path d="M64.5 43l1.2-.9" stroke="${INK}" stroke-width="1" stroke-linecap="round"/>
+      ${hatOn ? hats[a.hat] : ""}
     </svg>`;
   }
   // Points: hit legs, cashed slips (bigger slips = more), beating the closing line
@@ -5002,7 +5012,7 @@
             <div class="muted small">${250 - (sc.pts % 250)} to level ${sc.level + 1} · 🏅 ${got}/${sc.ach.length} achievements</div>
             <button class="pc-edit" data-editme>${editingMe ? "✅ Done" : "✏️ Edit profile &amp; avatar"}</button>
           </div>
-          <div class="pc-avatar">${avatarSvg(me, 300)}</div>
+          <div class="pc-avatar">${avatarSvg(me, 330)}</div>
         </div>
         ${editingMe ? `
           <div class="pc-editor">
@@ -5929,7 +5939,7 @@
   document.getElementById("profileBtn").addEventListener("click", openProfile);
   document.getElementById("mySlipsPanel").addEventListener("input", e => {
     if (e.target.id === "meName") { me.name = e.target.value.slice(0, 16); saveMe(); const n = document.querySelector(".pc-name"); if (n) n.textContent = me.name || "Set your name"; }
-    if (e.target.id === "meNum") { me.num = Math.max(0, Math.min(99, parseInt(e.target.value, 10) || 0)); saveMe(); const a = document.querySelector(".pc-avatar"); if (a) a.innerHTML = avatarSvg(me, 300); }
+    if (e.target.id === "meNum") { me.num = Math.max(0, Math.min(99, parseInt(e.target.value, 10) || 0)); saveMe(); const a = document.querySelector(".pc-avatar"); if (a) a.innerHTML = avatarSvg(me, 330); }
   });
   document.getElementById("mySlipsPanel").addEventListener("click", e => {
     if (e.target.closest("[data-back]")) return goBack();
