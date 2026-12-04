@@ -1500,6 +1500,12 @@
     .gpb-sub { font-weight: 800; color: var(--muted); margin: 14px 0 8px; font-size: 13px; }
     .gp-board .grid { margin-top: 0; }
     /* Mini "My slips" next to the gamecast */
+    .mini-headrow { display: flex; align-items: center; gap: 8px; }
+    .mini-headrow .mini-head { flex: 1; }
+    .mini-all { flex: none; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 999px; padding: 5px 11px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .mini-empty { padding: 8px 2px; }
+    .mini-leg.other-game { opacity: .45; }
+    .mini-leg.this-game { border-left: 3px solid var(--green); padding-left: 6px; }
     .mini-slips:empty { display: none; }
     .mini-slips { margin-bottom: 14px; }
     .mini-head { width: 100%; display: flex; align-items: center; gap: 6px; background: none; border: none; color: var(--text); font-weight: 800; font-size: 15px; padding: 0 0 8px; cursor: pointer; }
@@ -3376,6 +3382,7 @@
     if (scroll) document.getElementById("mySlipsPanel").classList.add("hidden");   // the slips sit beside the gamecast instead
     const panel = document.getElementById("gamePanel");
     if (scroll && panel.classList.contains("hidden")) pushPanel("game");
+    if (selectedGame !== id) miniAll = false;
     selectedGame = id;
     renderStrip();
     const g = DATA.weekGames.find(x => x.id === id);
@@ -4722,12 +4729,19 @@
   // Compact version of My Slips: in the sidebar on computers, above the
   // gamecast on phones, so you can watch the game and your slips together.
   let miniOpen = load("miniOpen", true);
+  let miniAll = false;        // on a game's page: show every slip instead of just this game's
   function miniSlipsHtml() {
     if (!tracked.length) return "";
+    // On a game's page, only the slips with a player in that game (his legs highlighted)
+    const gid = selectedGame;
+    const live = new Map(tracked.map(t => [t, slipLive(t)]));
+    const inGame = t => gid && live.get(t).lvs.some(lv => lv.g && lv.g.id === gid);
+    const mine = gid ? tracked.filter(inGame) : tracked;
+    const list = gid && !miniAll ? mine : tracked;
     const short = n => { const w = n.split(" ").filter(x => !/^(jr|sr|ii|iii|iv)\.?$/i.test(x)); return w.length > 1 ? w[0][0] + ". " + w[w.length - 1] : n; };
     const abbr = { "Rec Yds": "Rec", "Rush Yds": "Rush", "Pass Yds": "Pass", "Pass TDs": "Pass TD", "Anytime TD": "TD", "Rush + Rec Yds": "R+R", "Rush + Rec TDs": "TDs", "Receptions": "Rec #", "Sacks": "Sacks" };
-    const cards = tracked.map(t => {
-      const s = slipLive(t);
+    const cards = list.map(t => {
+      const s = live.get(t);
       const tag = s.won ? `<span class="ms-badge won">💰</span>` : s.lost ? `<span class="ms-badge lost">❌</span>` : s.anyLive ? `<span class="ms-badge live">LIVE</span>` : "";
       const pct = s.won ? 100 : s.lost ? 0 : s.chance;
       return `
@@ -4739,8 +4753,9 @@
             const done = ["hit", "busted", "missed"].includes(lv.state);
             const won = lv.state === "hit";
             const bar = Math.min((lv.cur ?? 0) / Math.max(leg.line, 0.5), done ? 1 : 0.95) * 100;
+            const here = gid && lv.g && lv.g.id === gid;
             return `
-              <div class="mini-leg leg-link" data-openleg="${leg.id}" data-line="${leg.line}" title="See ${leg.name}'s breakdown">
+              <div class="mini-leg leg-link ${gid ? (here ? "this-game" : "other-game") : ""}" data-openleg="${leg.id}" data-line="${leg.line}" title="See ${leg.name}'s breakdown">
                 <div class="mini-row"><span>${short(leg.name)} <span class="muted">${leg.side === "Over" ? "▲" : "▼"} ${leg.line} ${abbr[leg.stat] || leg.stat}</span></span>
                   <b style="color:${done ? (won ? "var(--green)" : "var(--red)") : chanceColor(lv.chance)}">${lv.state === "void" ? "🚫 OUT" : done ? (won ? "✅" : "❌") : lv.state === "pre" ? lv.chance + "%" : lv.cur === null ? "…" : `${lv.cur} · ${lv.chance}%`}</b></div>
                 <div class="mini-bar"><div style="width:${bar}%;background:${done ? (won ? "var(--green)" : "var(--red)") : "var(--yellow)"}"></div></div>
@@ -4748,10 +4763,16 @@
           }).join("")}
         </div>`;
     }).join("");
+    const head = gid
+      ? `🎯 ${miniAll ? "All my slips" : "Slips in this game"} <span class="muted">(${miniAll ? tracked.length : `${mine.length} of ${tracked.length}`})</span>`
+      : `🎯 My slips <span class="muted">(${tracked.length})</span>`;
+    const allBtn = gid && mine.length < tracked.length
+      ? `<button class="mini-all" data-miniall>${miniAll ? "Just this game" : "Show all"}</button>` : "";
+    const empty = gid && !miniAll && !mine.length ? `<div class="mini-empty muted small">None of your tracked slips have a player in this game.</div>` : "";
     return `
-      <button class="mini-head" data-minitoggle>🎯 My slips <span class="muted">(${tracked.length})</span><span class="chev">${miniOpen ? "▾" : "▸"}</span></button>
-      ${miniOpen ? `<div class="mini-list">${cards}</div>
-        ${tracked.length > 1 ? `<div class="mini-dots">${tracked.map((_, i) => `<span class="${i === 0 ? "on" : ""}"></span>`).join("")}</div>` : ""}` : ""}`;
+      <div class="mini-headrow"><button class="mini-head" data-minitoggle>${head}<span class="chev">${miniOpen ? "▾" : "▸"}</span></button>${miniOpen ? allBtn : ""}</div>
+      ${miniOpen ? (empty || `<div class="mini-list">${cards}</div>
+        ${list.length > 1 ? `<div class="mini-dots">${list.map((_, i) => `<span class="${i === 0 ? "on" : ""}"></span>`).join("")}</div>` : ""}`) : ""}`;
   }
 
   // Dots follow whichever slip card you've swiped to
@@ -4893,6 +4914,7 @@
   document.addEventListener("click", e => {
     const legLink = e.target.closest("[data-openleg]");
     if (legLink) { openLeg(legLink.dataset.openleg, Number(legLink.dataset.line)); return; }
+    if (e.target.closest("[data-miniall]")) { miniAll = !miniAll; renderMiniSlips(); return; }
     if (e.target.closest("[data-minitoggle]")) {
       miniOpen = !miniOpen; save("miniOpen", miniOpen); renderMiniSlips(); return;
     }
