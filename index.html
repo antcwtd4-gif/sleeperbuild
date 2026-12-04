@@ -1762,6 +1762,7 @@
     .pc-lvl div { height: 100%; background: linear-gradient(90deg, var(--green), #c6ff9e); border-radius: 99px; }
     .pc-edit { margin-top: 10px; background: rgba(0,0,0,.35); border: 1px solid rgba(124,255,79,.5); color: var(--green); border-radius: 999px; padding: 7px 14px; font-weight: 800; font-size: 13px; cursor: pointer; }
     .pc-avatar { position: relative; z-index: 1; flex: none; margin-right: -4px; filter: drop-shadow(0 8px 16px rgba(0,0,0,.55)); }
+    .pc-avatar.pose-lean { margin-right: -2px; align-self: flex-end; }      /* his back + foot on the card's right edge */
     .av-svg { display: block; }
     .pc-editor { margin-top: 10px; padding: 12px 14px; border-radius: 14px; background: var(--panel-2); border: 1px solid var(--line); display: grid; gap: 10px; }
     .pc-row { display: grid; grid-template-columns: 82px 1fr; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
@@ -4872,8 +4873,9 @@
     eyes: ["#5a3a22", "#2f7cf6", "#2fbf5f", "#e0a91b", "#c0392b", "#8b5cf6"],
     shirt: ["#7cff4f", "#e6394a", "#2f7cf6", "#f5b400", "#8b5cf6", "#22262f", "#f2f2f2"],
     hat: ["none", "cap", "beanie", "hardhat"],
+    pose: ["pockets", "lean", "money"],
   };
-  const AV_LABEL = { hair: { spiky: "Spiky", fade: "Fade", buzz: "Buzz", curly: "Curly", long: "Long", locs: "Locs", bald: "Bald" }, hat: { none: "None", cap: "Cap", beanie: "Beanie", hardhat: "Hard hat" } };
+  const AV_LABEL = { hair: { spiky: "Spiky", fade: "Fade", buzz: "Buzz", curly: "Curly", long: "Long", locs: "Locs", bald: "Bald" }, hat: { none: "None", cap: "Cap", beanie: "Beanie", hardhat: "Hard hat" }, pose: { pockets: "🧍 Hands in pockets", lean: "😎 Leaning", money: "💸 Counting money" } };
   let me = Object.assign({ name: "", skin: AV_OPTS.skin[2], hair: "spiky", hairColor: AV_OPTS.hairColor[0], eyes: AV_OPTS.eyes[0], shirt: AV_OPTS.shirt[0], hat: "none", num: 7 }, load("me", {}));
   let editingMe = false;
   const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16); const c = x => Math.max(0, Math.min(255, Math.round(x * f))); return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`; };
@@ -4913,40 +4915,22 @@
       <circle cx="${cx - .6}" cy="28.6" r=".6" fill="#fff"/>
       <path d="M${cx - 6} 29.4Q${cx} 25.4 ${cx + 6} 28.4" fill="none" stroke="${INK}" stroke-width="1.6" stroke-linecap="round"/>
       <path d="M${cx + dir * 5.6} 28.6l${dir * 1.6} -.9" stroke="${INK}" stroke-width="1.2" stroke-linecap="round"/>`;
-    // ----- arm (hand in pocket) -----
-    const arm = `
-      <path d="M38.5 67C31 69 28 78 28.5 90c-.5 12 .5 22 2.5 30 2 14 7 28 13 42l7-3c-4-13-8-26-9.5-38 0-11 .5-22 .5-32 0-9-1-16-3.5-22z" fill="${sk}" ${o}/>
-      <path d="M38.5 67c-5 1.5-8 6-9 12 3-2.5 7-3.5 11-3z" fill="${skD}"/>
-      <path d="M30.5 96c1 7 3.5 11 7 13" fill="none" stroke="${skDD}" stroke-width="1"/>
-      <path d="M36 124c1.5 10 4.5 20 9 32l3-1c-3-10-5.5-20-6.5-30z" fill="${skD}" opacity=".85"/>
-      <path d="M32 121q3 2 6.5 1" fill="none" stroke="${INK}" stroke-width=".9" opacity=".55"/>`;
-    return `<svg class="av-svg" viewBox="0 0 120 340" width="${size * 120 / 340}" height="${size}" aria-hidden="true">
-      <ellipse cx="60" cy="334" rx="34" ry="4.5" fill="rgba(0,0,0,.42)"/>
-      ${back}
-      ${arm}<g transform="translate(120 0) scale(-1 1)">${arm}</g>
-      <!-- neck + shoulders -->
-      <path d="M54 46v14h12V46z" fill="${skD}" ${o}/>
-      <path d="M55 52l5 3 5-3" fill="none" stroke="${skDD}" stroke-width=".9"/>
-      <path d="M35.5 72c5-9 14-13 24.5-13s19.5 4 24.5 13l-2 10h-45z" fill="${sk}" ${o}/>
-      <path d="M71 61c6 2 11 6 13.5 11l-2 10h-6z" fill="${skD}" opacity=".8"/>
-      <!-- tank top -->
-      <path d="M41.5 66c4-2 8.5-3.5 13-4L60 73l5.5-11c4.5.5 9 2 13 4-2 16-2 42 1 74-1 8-3.5 14-5.5 18h-28c-2-4-4.5-10-5.5-18 3-32 3-58 1-74z" fill="${sh}" ${o}/>
-      <path d="M73 64c2 .5 4 1.2 5.5 2-2 16-2 42 1 74-1 8-3.5 14-5.5 18h-4c3-6 4.5-14 4.5-24-1-24-1-48-1.5-70z" fill="${shD}"/>
+    // ----- pieces shared by every pose -----
+    const sleeve = `<path d="M38.5 66C31 68 27.5 76 27.8 88l1.4 9 12.5-2 .3-22z" fill="${sh}" ${o}/><path d="M29 90l12.6-2" stroke="${shD}" stroke-width="1.4"/>`;
+    const armPocket = `
+      <path d="M30 94c.6 9 1.4 18 2.5 26 2 14 7 28 13 42l7-3c-4-13-8-26-9.5-38 0-9 .3-19 .3-29z" fill="${sk}" ${o}/>
+      <path d="M36.5 124c1.5 10 4.5 20 9 32l3-1c-3-10-5.5-20-6.5-30z" fill="${skD}" opacity=".85"/>
+      <path d="M32 121q3 2 6.5 1" fill="none" stroke="${INK}" stroke-width=".9" opacity=".55"/>${sleeve}`;
+    const tee = `
+      <path d="M54 46v14h12V46z" fill="${skD}" ${o}/><path d="M55 52l5 3 5-3" fill="none" stroke="${skDD}" stroke-width=".9"/>
+      <path d="M38.5 66c5-4 13-7 21.5-7s16.5 3 21.5 7c-1.5 18-1.5 46 1.5 74-1 8-3.5 14-5.5 18H43c-2-4-4.5-10-5.5-18 3-28 3-56 1-74z" fill="${sh}" ${o}/>
+      <path d="M52 60q8 7 16 0" fill="none" stroke="${INK}" stroke-width="1.4"/><path d="M53.5 61q6.5 4.5 13 0" fill="none" stroke="${shD}" stroke-width="1.6"/>
+      <path d="M73 61c3.5 1.2 6 2.8 8.5 5-1.5 18-1.5 46 1.5 74-1 8-3.5 14-5.5 18h-4c3-6 4.5-14 4.5-24-1-24-1-48-1.5-70z" fill="${shD}"/>
       <path d="M45 92q15 5 30 0M47 132q13 3 26 0" fill="none" stroke="${shD}" stroke-width="1.2" opacity=".7"/>
-      <path d="M60 92v52" stroke="${shD}" stroke-width="1" opacity=".5"/>
+      <path d="M45 76q4 6 3 12M75 76q-4 6-3 12" fill="none" stroke="${shD}" stroke-width="1" opacity=".6"/>
       <text x="59.5" y="122" text-anchor="middle" font-family="Impact, 'Arial Black', system-ui, sans-serif" font-weight="900" font-size="21" fill="${light ? "#0b0f16" : "#fff"}" stroke="${light ? "#fff" : INK}" stroke-width="1" paint-order="stroke">${Math.max(0, Math.min(99, a.num | 0))}</text>
-      <!-- belt + pants: long legs, hands tucked in the front pockets -->
-      <path d="M44 156h32l1 6H43z" fill="#15181f" ${o}/><rect x="57" y="156.5" width="6" height="5" rx="1" fill="#c9a227"/>
-      <path d="M43 161h34l3 16-5 141H64.5l-3.5-130h-2l-3.5 130H45L40 177z" fill="${PANTS}" ${o}/>
-      <path d="M68 166l6 2-3 150h-6.5z" fill="${PANTSD}" opacity=".9"/>
-      <path d="M50 190l-1 126M70 190l1 126" stroke="#323a49" stroke-width="1"/>
-      <path d="M47 240q4 2 8 0M65 240q4 2 8 0" fill="none" stroke="${INK}" stroke-width=".9" opacity=".55"/>
-      <path d="M43.5 163c3 4 6 9 6.5 16M76.5 163c-3 4-6 9-6.5 16" fill="none" stroke="${INK}" stroke-width="1.3"/>
-      <path d="M45 166c2 2 3.5 5 4 9M75 166c-2 2-3.5 5-4 9" fill="none" stroke="${shade(sk, .6)}" stroke-width="2.4" stroke-linecap="round" opacity=".85"/>
-      <!-- sneakers -->
-      <path d="M45 316c-4 1-7 5-6.5 10 0 1.5 1 2.5 2.5 2.5h16.5l.5-12.5z" fill="#f4f4f4" ${o}/><path d="M41 326h16" stroke="${sh}" stroke-width="2"/>
-      <path d="M75 316c4 1 7 5 6.5 10 0 1.5-1 2.5-2.5 2.5H62.5l-.5-12.5z" fill="#f4f4f4" ${o}/><path d="M63 326h16" stroke="${sh}" stroke-width="2"/>
-      <!-- head -->
+      <path d="M44 156h32l1 6H43z" fill="#15181f" ${o}/><rect x="57" y="156.5" width="6" height="5" rx="1" fill="#c9a227"/>`;
+    const head = `
       <path d="M43.5 27c-2-1-3.5 1-3 4s2 5 4 5zM76.5 27c2-1 3.5 1 3 4s-2 5-4 5z" fill="${sk}" ${o}/>
       <path d="M44 25C44 13.5 51 7.5 60 7.5S76 13.5 76 25c0 10-1.5 17-6.5 23L60 53l-9.5-5C45.5 42 44 35 44 25z" fill="${sk}" ${o}/>
       <path d="M70 13c4 4 6 9 6 14 0 9-2 15-6.5 21L60 53l4-3c4-7 6-15 6.5-23 0-5 0-10-.5-14z" fill="${skD}" opacity=".85"/>
@@ -4956,7 +4940,73 @@
       <path d="M60.6 32l-1.6 5.6 2.2.3" fill="none" stroke="${skDD}" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
       <path d="M55.5 43.6q4.6 1.6 9-.6" fill="none" stroke="${INK}" stroke-width="1.3" stroke-linecap="round"/>
       <path d="M64.5 43l1.2-.9" stroke="${INK}" stroke-width="1" stroke-linecap="round"/>
-      ${hatOn ? hats[a.hat] : ""}
+      ${hatOn ? hats[a.hat] : ""}`;
+    const sneaker = (flip) => `<g ${flip ? `transform="translate(120 0) scale(-1 1)"` : ""}><path d="M45 316c-4 1-7 5-6.5 10 0 1.5 1 2.5 2.5 2.5h16.5l.5-12.5z" fill="#f4f4f4" ${o}/><path d="M41 326h16" stroke="${sh}" stroke-width="2"/></g>`;
+    const pocketSlits = `<path d="M43.5 163c3 4 6 9 6.5 16M76.5 163c-3 4-6 9-6.5 16" fill="none" stroke="${INK}" stroke-width="1.3"/>
+      <path d="M45 166c2 2 3.5 5 4 9M75 166c-2 2-3.5 5-4 9" fill="none" stroke="${shade(sk, .6)}" stroke-width="2.4" stroke-linecap="round" opacity=".85"/>`;
+    const bill = (x, y, r, w = 22) => `<g transform="translate(${x} ${y}) rotate(${r})"><rect x="${-w / 2}" y="-5.5" width="${w}" height="11" rx="1.5" fill="#7fd36b" ${o}/><rect x="${-w / 2 + 2}" y="-3.5" width="${w - 4}" height="7" rx="1" fill="none" stroke="#3e8a32" stroke-width=".9"/><text x="0" y="3" text-anchor="middle" font-family="Arial Black, sans-serif" font-size="7.5" font-weight="900" fill="#2c6b22">$</text></g>`;
+    const stack = (x, y, h = 10) => `<g transform="translate(${x} ${y})"><rect x="-12" y="${-h}" width="24" height="${h}" rx="1.5" fill="#6cc25a" ${o}/>${Array.from({ length: Math.floor(h / 2.5) }, (_, i) => `<path d="M-11 ${-h + 2.5 + i * 2.5}h22" stroke="#3e8a32" stroke-width=".6"/>`).join("")}<rect x="-3" y="${-h - .5}" width="6" height="${h + 1}" fill="#f5e6b8" ${o}/></g>`;
+    const pose = a.pose || "pockets";
+
+    // ----- pose 1: hands in pockets -----
+    if (pose === "pockets") return `<svg class="av-svg" viewBox="0 0 120 340" width="${size * 120 / 340}" height="${size}" aria-hidden="true">
+      <ellipse cx="60" cy="334" rx="34" ry="4.5" fill="rgba(0,0,0,.42)"/>
+      ${back}${armPocket}<g transform="translate(120 0) scale(-1 1)">${armPocket}</g>${tee}
+      <path d="M43 161h34l3 16-5 141H64.5l-3.5-130h-2l-3.5 130H45L40 177z" fill="${PANTS}" ${o}/>
+      <path d="M68 166l6 2-3 150h-6.5z" fill="${PANTSD}" opacity=".9"/>
+      <path d="M50 190l-1 126M70 190l1 126" stroke="#323a49" stroke-width="1"/>
+      <path d="M47 240q4 2 8 0M65 240q4 2 8 0" fill="none" stroke="${INK}" stroke-width=".9" opacity=".55"/>
+      ${pocketSlits}${sneaker(false)}${sneaker(true)}${head}
+    </svg>`;
+
+    // ----- pose 2: leaning back on the wall (right edge of the card), one foot up on it -----
+    if (pose === "lean") return `<svg class="av-svg pose-lean" viewBox="4 0 106 340" width="${size * 106 / 340}" height="${size}" aria-hidden="true">
+      <ellipse cx="54" cy="334" rx="30" ry="4.5" fill="rgba(0,0,0,.42)"/>
+      <g transform="rotate(4.5 50 330) translate(4 4)">
+        ${back}${armPocket}<g transform="translate(120 0) scale(-1 1)">${armPocket}</g>${tee}
+        <path d="M43 161h34l3 17H40z" fill="${PANTS}" ${o}/>
+        <path d="M40 177h20.5l-4 141H45z" fill="${PANTS}" ${o}/><path d="M50 190l-1 126" stroke="#323a49" stroke-width="1"/>
+        <path d="M47 240q4 2 8 0" fill="none" stroke="${INK}" stroke-width=".9" opacity=".55"/>
+        <path d="M61 177h19l-14 62-13.5-4.5z" fill="${PANTSD}" ${o}/>
+        <path d="M52.5 234.5L66 239l20 25-8.5 7z" fill="${PANTS}" ${o}/>
+        <path d="M58 238l22 26" stroke="#323a49" stroke-width="1"/>
+        ${pocketSlits}${sneaker(false)}
+        <g transform="translate(85 268) rotate(-62)"><path d="M-9 -4c-4 1-7 5-6.5 10 0 1.5 1 2.5 2.5 2.5H4l.5-12.5z" fill="#f4f4f4" ${o}/><path d="M-13 6h16" stroke="${sh}" stroke-width="2"/></g>
+        ${head}
+      </g>
+    </svg>`;
+
+    // ----- pose 3: sitting on a crate counting money -----
+    const armCount = (flip) => `<g ${flip ? `transform="translate(120 0) scale(-1 1)"` : ""}>
+      <path d="M30 94c-1 9-1 18 0 26l2 6 11-2-2-6c-.5-8 0-16 .5-24z" fill="${sk}" ${o}/>
+      <path d="M31 120c3 7 9 12 17 13l2-9c-6-1-10-4-12-9z" fill="${sk}" ${o}/>
+      <path d="M33 121c3 5 8 9 14 10l.6-3c-5-1-9-4-11-8z" fill="${skD}" opacity=".85"/>
+      ${sleeve}</g>`;
+    return `<svg class="av-svg" viewBox="0 0 120 340" width="${size * 120 / 340}" height="${size}" aria-hidden="true">
+      <ellipse cx="60" cy="334" rx="46" ry="5" fill="rgba(0,0,0,.42)"/>
+      <!-- crate -->
+      <path d="M18 262h84v66H18z" fill="#8a5a2b" ${o}/>
+      <path d="M18 284h84M18 306h84" stroke="#5e3b1a" stroke-width="1.6"/>
+      <path d="M22 264l76 62M98 264L22 326" stroke="#6e4720" stroke-width="2.2" opacity=".7"/>
+      <path d="M18 262h84v6H18z" fill="#a8733d" ${o}/>
+      <!-- cash on the ground -->
+      ${stack(9, 333, 12)}${stack(112, 333, 8)}${bill(14, 318, -18)}${bill(106, 320, 14)}
+      <!-- upper body, lowered so he sits on the crate -->
+      <g transform="translate(0 100)">${back}${armCount(false)}${armCount(true)}${tee}</g>
+      <!-- legs: short thighs coming toward you, knees apart, shins down to the floor -->
+      <path d="M43 262h17l-3 18H33z" fill="${PANTS}" ${o}/><path d="M60 262h17l10 18H63z" fill="${PANTSD}" ${o}/>
+      <ellipse cx="44" cy="281" rx="11" ry="5" fill="${PANTS}" ${o}/><ellipse cx="76" cy="281" rx="11" ry="5" fill="${PANTS}" ${o}/>
+      <path d="M34 282h20l-2 36H37z" fill="${PANTS}" ${o}/><path d="M66 282h20l-3 36H68z" fill="${PANTS}" ${o}/>
+      <path d="M44 286l-1 30M76 286l-1 30" stroke="#323a49" stroke-width="1"/>
+      <g transform="translate(-6 0)">${sneaker(false)}</g><g transform="translate(6 0)">${sneaker(true)}</g>
+      <!-- hands + money in front of the lap -->
+      <g transform="translate(0 100)">
+        ${stack(48, 134, 9)}
+        ${bill(66, 124, -22, 20)}${bill(70, 120, -8, 20)}
+        <circle cx="49" cy="131" r="4.6" fill="${sk}" ${o}/><circle cx="71" cy="129" r="4.6" fill="${sk}" ${o}/>
+        ${head}
+      </g>
+      ${bill(96, 196, 28, 18)}${bill(22, 214, -24, 16)}
     </svg>`;
   }
   // Points: hit legs, cashed slips (bigger slips = more), beating the closing line
@@ -5012,7 +5062,7 @@
             <div class="muted small">${250 - (sc.pts % 250)} to level ${sc.level + 1} · 🏅 ${got}/${sc.ach.length} achievements</div>
             <button class="pc-edit" data-editme>${editingMe ? "✅ Done" : "✏️ Edit profile &amp; avatar"}</button>
           </div>
-          <div class="pc-avatar">${avatarSvg(me, 330)}</div>
+          <div class="pc-avatar pose-${me.pose || "pockets"}">${avatarSvg(me, 330)}</div>
         </div>
         ${editingMe ? `
           <div class="pc-editor">
@@ -5022,6 +5072,7 @@
             <div class="pc-row"><span>Hair color</span><div class="av-chips">${chips("hairColor")}</div></div>
             <div class="pc-row"><span>Eyes</span><div class="av-chips">${chips("eyes")}</div></div>
             <div class="pc-row"><span>Jersey</span><div class="av-chips">${chips("shirt")}</div></div>
+            <div class="pc-row"><span>Pose</span><div class="av-chips">${chips("pose", v => AV_LABEL.pose[v])}</div></div>
             <div class="pc-row"><span>Hat</span><div class="av-chips">${chips("hat", v => AV_LABEL.hat[v])}</div></div>
             <label class="pc-row"><span>Number</span><input id="meNum" type="number" min="0" max="99" inputmode="numeric" value="${me.num}"></label>
           </div>` : ""}
