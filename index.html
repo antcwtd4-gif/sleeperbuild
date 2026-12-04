@@ -4929,7 +4929,7 @@
       <path d="M${cx + dir * 5.6} 28.6l${dir * 1.6} -.9" stroke="${INK}" stroke-width="1.2" stroke-linecap="round"/>`;
     // ----- pieces shared by every pose -----
     const sleeve = longSleeve ? `<path d="M38.5 66C33 67 30 71 29 76" fill="none" stroke="${slvD}" stroke-width="1.2"/>`
-      : `<path d="M36 68C27 70 22.6 80 23 95l1.6 21 18.6-3.6.4-44z" fill="${slv}" ${o}/><path d="M24.4 112.4l18.6-3.4" stroke="${slvD}" stroke-width="1.6"/><path d="M30 80q-2 10-1 20" fill="none" stroke="${slvD}" stroke-width="1" opacity=".7"/>`;
+      : `<path d="M36 68C27 70 22.6 80 23 95l1.6 21 18.6-3.6.4-44z" fill="${slv}" ${o}/><path d="M24.4 112.4l18.6-3.4" stroke="${slvD}" stroke-width="1.6"/><path d="M24.6 110l18.4-3.4" stroke="${shade(slv, 1.25)}" stroke-width=".7" stroke-dasharray="1.4 1" opacity=".8"/><path d="M27 84q4 6 3 14" fill="none" stroke="#fff" stroke-width="1" opacity=".18"/><path d="M30 80q-2 10-1 20" fill="none" stroke="${slvD}" stroke-width="1" opacity=".7"/>`;
     const cuff = longSleeve ? `<path d="M38.4 146.5l9.4-3.2 2.6 7.2-9.2 3.6z" fill="${top === "letterman" ? sh : slvD}" ${o}/>` : "";
     const armPocket = `
       <path d="M${longSleeve ? "38.5 66C31 68 28 77 28.4 90c" : "30 94c"}.6 9 1.4 18 2.5 26 2 14 7 28 13 42l7-3c-4-13-8-26-9.5-38 0-9 .3-19 .3-29${longSleeve ? "c0-9-1-16-3.5-22" : ""}z" fill="${armC}" ${o}/>
@@ -4946,22 +4946,37 @@
     const crew = `<path d="M52 60q8 7 16 0" fill="none" stroke="${INK}" stroke-width="1.4"/><path d="M53.5 61q6.5 4.5 13 0" fill="none" stroke="${shD}" stroke-width="1.6"/>`;
     const rib = (y, c) => `<path d="M40 ${y}h40l.6 6H39.4z" fill="${c}" ${o}/>${Array.from({ length: 13 }, (_, i) => `<path d="M${41.5 + i * 3} ${y + .8}v4.4" stroke="${shade(c, .75)}" stroke-width=".7"/>`).join("")}`;
     const tops = {
-      tee: `${body}${crew}${num}`,
+      tee: `${body}${crew}${num}
+        <path d="M37 72q3 2 4 6M83 72q-3 2-4 6" fill="none" stroke="${shD}" stroke-width="1.1"/>
+        <path d="M54 86q6 4 12 0M40 150q6 10 2 18M80 150q-6 10-2 18M58 156q3 8 1 14" fill="none" stroke="${shD}" stroke-width="1" opacity=".75"/>
+        <path d="M37.6 166.6h45" stroke="${shade(sh, 1.25)}" stroke-width=".8" stroke-dasharray="1.6 1.2" opacity=".8"/>`,
       polo: `${body}<path d="M60 62v24" stroke="${shD}" stroke-width="1.6"/><circle cx="60" cy="70" r="1" fill="${INK}"/><circle cx="60" cy="78" r="1" fill="${INK}"/>
         <path d="M50 59.5l7 11 3-8 3 8 7-11-4-1-6 4-6-4z" fill="${sh}" ${o}/><path d="M71 98l5-1v6h-5z" fill="${shD}"/>`,
       sweater: `${body}<path d="M51 60q9 9 18 0" fill="none" stroke="${INK}" stroke-width="3.6"/><path d="M51 60q9 9 18 0" fill="none" stroke="${shD}" stroke-width="2"/>
         <path d="M48 96q12 4 24 0M48 104q12 4 24 0" fill="none" stroke="${shD}" stroke-width="1" opacity=".6"/>${rib(164, shD)}`,
-      hoodie: `<path d="M46 62c-6-4-6-12 0-16 4 4 9 6 14 6s10-2 14-6c6 4 6 12 0 16-4 3-9 4-14 4s-10-1-14-4z" fill="${shD}" ${o}/>${body}
-        <path d="M54 62l-1.5 16M66 62l1.5 16" stroke="#f4f4f4" stroke-width="1.3" stroke-linecap="round"/><circle cx="52.5" cy="79" r="1.2" fill="#f4f4f4"/><circle cx="67.5" cy="79" r="1.2" fill="#f4f4f4"/>
-        <path d="M45 136h30l4 20H41z" fill="${shD}" ${o}/>${rib(164, shD)}`,
+      hoodie: `<path d="M43 64c-7-5-7-15 0-20 5 5 11 7 17 7s12-2 17-7c7 5 7 15 0 20-5 4-11 5-17 5s-12-1-17-5z" fill="${shD}" ${o}/><path d="M47 60c4 3 8 4 13 4s9-1 13-4" fill="none" stroke="${shade(sh, .55)}" stroke-width="2.4"/>${body}
+        <path d="M54 63l-1.6 18M66 63l1.6 18" stroke="${light ? "#8a909a" : "#f4f4f4"}" stroke-width="1.4" stroke-linecap="round"/><rect x="51.2" y="80.5" width="2.4" height="4" rx=".8" fill="#c9ccd2" stroke="${INK}" stroke-width=".5"/><rect x="66.4" y="80.5" width="2.4" height="4" rx=".8" fill="#c9ccd2" stroke="${INK}" stroke-width=".5"/>
+        <path d="M44 136c4-2 10-3 16-3s12 1 16 3l3 22H41z" fill="${shD}" ${o}/><path d="M45.6 138.6c4-1.6 9.4-2.4 14.4-2.4s10.4.8 14.4 2.4l2.6 17.6H43z" fill="none" stroke="${shade(sh, 1.2)}" stroke-width=".7" stroke-dasharray="1.4 1"/>
+        <path d="M44 136l-3 22M76 136l3 22" stroke="${INK}" stroke-width=".8" opacity=".5"/>${rib(164, shD)}`,
       letterman: `${body}<path d="M57 62l3 6 3-6v92h-6z" fill="#f4f4f4" ${o}/>${[84, 100, 116, 132].map(y => `<circle cx="64.5" cy="${y}" r="1.2" fill="#efe6d2" stroke="${INK}" stroke-width=".6"/>`).join("")}
         <path d="M50 59l10 9 10-9" fill="none" stroke="#efe6d2" stroke-width="4"/><path d="M50 59l10 9 10-9" fill="none" stroke="${INK}" stroke-width="1" opacity=".6"/>
         <text x="48" y="96" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="900" font-style="italic" font-size="8.2" fill="#efe6d2" stroke="${INK}" stroke-width=".7" paint-order="stroke" transform="rotate(-6 48 96)">CRXZY</text>
         ${rib(164, "#efe6d2")}<path d="M40 166h40" stroke="${sh}" stroke-width="1.4"/>`,
-      puffer: `${body.replace(`fill="${sh}"`, `fill="#2a2f3a"`)}
-        <path d="M41 66c4-3 9-5 13-6 0 10 0 70 1 99H40c-2-6-4-12-4-19 3-28 3.5-56 2.5-74z" fill="${sh}" ${o}/><path d="M79 66c-4-3-9-5-13-6 0 10 0 70-1 99h15c2-6 4.5-12 4.5-19-3-28-3.5-56-2.5-74z" fill="${sh}" ${o}/>
-        ${[82, 98, 114, 130, 146].map(y => `<path d="M38 ${y}q8 3 16 0M66 ${y}q8 3 16 0" fill="none" stroke="${shD}" stroke-width="1.3"/>`).join("")}
-        <path d="M50 52c-3 4-3 9-1 12h22c2-3 2-8-1-12-3 2-6 3-10 3s-7-1-10-3z" fill="${sh}" ${o}/><path d="M60 55v9" stroke="${INK}" stroke-width="1"/>`,
+      puffer: (() => {
+        const cid = "pv" + Math.random().toString(36).slice(2, 8);
+        const L = "M40 66c4-3 9-5 14-6 0 10 0 74 1 110H36.4c-2-9-4.2-17-3.6-26 2.8-30 3.4-58 7.2-78z";
+        const R = "M80 66c-4-3-9-5-14-6 0 10 0 74-1 110h18.6c2-9 4.2-17 3.6-26-2.8-30-3.4-58-7.2-78z";
+        const rows = [62, 78, 94, 110, 126, 142, 158];
+        const puffs = rows.map(y => `<rect x="30" y="${y}" width="60" height="16.5" rx="8" fill="${sh}" stroke="${shD}" stroke-width="1.3"/><path d="M34 ${y + 4}q26-3 52 0" fill="none" stroke="#fff" stroke-width="1.4" opacity=".35"/>`).join("");
+        return `${body.replace(`fill="${sh}"`, `fill="#2a2f3a"`)}
+          <defs><clipPath id="${cid}"><path d="${L}"/><path d="${R}"/></clipPath></defs>
+          <g clip-path="url(#${cid})">${puffs}<path d="M76 60c4 8 6 40 8 110h10V60z" fill="${shD}" opacity=".35"/></g>
+          <path d="${L}" fill="none" ${o}/><path d="${R}" fill="none" ${o}/>
+          <path d="M54.4 61v109M65.6 61v109" stroke="${INK}" stroke-width="1"/>
+          <path d="M60 64v104" stroke="#9aa0aa" stroke-width="1.6" stroke-dasharray="1 1.2"/>
+          <path d="M48 50c-3 5-3 11 0 15h24c3-4 3-10 0-15-4 2-8 3-12 3s-8-1-12-3z" fill="${sh}" ${o}/><path d="M50 56q10 3 20 0" fill="none" stroke="#fff" stroke-width="1.2" opacity=".35"/>
+          <rect x="58.4" y="64" width="3.2" height="7" rx="1.2" fill="#c9ccd2" stroke="${INK}" stroke-width=".7"/>`;
+      })(),
     };
     const tee = `
       <path d="M54 46v14h12V46z" fill="${skD}" ${o}/><path d="M55 52l5 3 5-3" fill="none" stroke="${skDD}" stroke-width=".9"/>
@@ -5010,7 +5025,10 @@
       <path d="M29 296q4 6 9 2q4 5 9 1q4 5 9 0M64 297q4 5 9 1q4 5 9 0q4 5 9-1M31 306q5 4 10 1q5 4 10 0M69 306q5 4 10 1q5 4 10 0" fill="none" stroke="${INK}" stroke-width=".9" opacity=".6"/>
       ${a.pants === "jeans" ? `<path d="M58 163v20M62 163v20" stroke="${PANTSL}" stroke-width=".8" stroke-dasharray="1.5 1"/><path d="M42 204q5-3 10-1M68 203q5-2 10 1" fill="none" stroke="${PANTSL}" stroke-width=".8"/><path d="M40 290h18M62 290h18" stroke="${PANTSL}" stroke-width=".8" stroke-dasharray="2 1.2"/>`
         : `<path d="M27.5 222c-1 9-1 18 0 26 4 3 10 3 15 0 1-8 1-17 0-26z" fill="${PANTSD}" ${o}/><path d="M27.5 222h15v6c-5 2-10 2-15 0z" fill="${PANTS}" ${o}/><circle cx="35" cy="226.5" r="1.1" fill="${INK}"/>
+           <path d="M29 230c4 1.6 8 1.6 12 0M29.4 232v13.4M40.6 232v13.4M30 246q5 2.4 10 0" fill="none" stroke="${PANTSL}" stroke-width=".7" stroke-dasharray="1.3 1"/><path d="M31 236q4 4 1 9" fill="none" stroke="${INK}" stroke-width=".7" opacity=".45"/>
            <path d="M92.5 222c1 9 1 18 0 26-4 3-10 3-15 0-1-8-1-17 0-26z" fill="${PANTSD}" ${o}/><path d="M92.5 222h-15v6c5 2 10 2 15 0z" fill="${PANTS}" ${o}/><circle cx="85" cy="226.5" r="1.1" fill="${INK}"/>
+           <path d="M91 230c-4 1.6-8 1.6-12 0M90.6 232v13.4M79.4 232v13.4M90 246q-5 2.4-10 0" fill="none" stroke="${PANTSL}" stroke-width=".7" stroke-dasharray="1.3 1"/>
+           <path d="M36 262q6 3 12 0M38 266q5 2 9 0M72 262q6 3 12 0M73 266q5 2 9 0" fill="none" stroke="${INK}" stroke-width=".8" opacity=".55"/>
            <path d="M85 170c3 14 4 30 3 46" stroke="${INK}" stroke-width="1.8"/><rect x="86.4" y="214" width="3.2" height="6" fill="#9aa0aa" ${o}/>
            <path d="M33 168c-2 10-2 18 0 24" stroke="${INK}" stroke-width="1.4" opacity=".8"/>`}
       ${acc.has("pocketchain") ? `<path d="M44 168c-7 14-5 30 6 32s13-12 11-24" fill="none" stroke="${CH}" stroke-width="1.7" stroke-dasharray="1.6 1"/>` : ""}
