@@ -4873,16 +4873,17 @@
     eyes: ["#5a3a22", "#2f7cf6", "#2fbf5f", "#e0a91b", "#c0392b", "#8b5cf6"],
     shirt: ["#7cff4f", "#e6394a", "#2f7cf6", "#f5b400", "#8b5cf6", "#22262f", "#f2f2f2"],
     hat: ["none", "cap", "beanie", "bandana", "hardhat"],
-    pose: ["pockets", "lean", "squat", "money"],
+    pose: ["pockets", "squat", "money"],
     top: ["tee", "polo", "sweater", "hoodie", "letterman", "puffer"],
     pants: ["cargo", "jeans"],
     pantsColor: ["#22262e", "#e9e9ec", "#3d5f95", "#6b7280", "#5b6640"],
     chainColor: ["#e8c14a", "#cfd5dc"],
   };
   const AV_ACC = { pocketchain: "⛓️ Wallet chain", neckchain: "📿 Neck chain", glasses: "🕶️ Shades", eyepatch: "🏴‍☠️ Eye patch", headphones: "🎧 Headphones" };
-  const AV_LABEL = { hair: { spiky: "Spiky", fade: "Fade", buzz: "Buzz", curly: "Curly", long: "Long", locs: "Locs", bald: "Bald" }, hat: { none: "None", cap: "Cap", beanie: "Beanie", bandana: "Bandana", hardhat: "Hard hat" }, top: { tee: "Baggy tee", polo: "Polo", sweater: "Sweater", hoodie: "Hoodie", letterman: "Letterman", puffer: "Puffer vest" }, pants: { cargo: "Baggy cargos", jeans: "Baggy jeans" }, pose: { pockets: "🧍 Hands in pockets", lean: "😎 Leaning", squat: "🔥 Crouched", money: "💸 Counting money" } };
+  const AV_LABEL = { hair: { spiky: "Spiky", fade: "Fade", buzz: "Buzz", curly: "Curly", long: "Long", locs: "Locs", bald: "Bald" }, hat: { none: "None", cap: "Cap", beanie: "Beanie", bandana: "Bandana", hardhat: "Hard hat" }, top: { tee: "Baggy tee", polo: "Polo", sweater: "Sweater", hoodie: "Hoodie", letterman: "Letterman", puffer: "Puffer vest" }, pants: { cargo: "Baggy cargos", jeans: "Baggy jeans" }, pose: { pockets: "🧍 Hands in pockets", squat: "🔥 Crouched", money: "💸 Counting money" } };
   let me = Object.assign({ name: "", skin: AV_OPTS.skin[2], hair: "spiky", hairColor: AV_OPTS.hairColor[0], eyes: AV_OPTS.eyes[0], shirt: AV_OPTS.shirt[0], hat: "none", num: 7, top: "tee", pants: "cargo", pantsColor: "#22262e", chainColor: "#e8c14a", acc: [] }, load("me", {}));
   if (!Array.isArray(me.acc)) me.acc = [];
+  if (me.pose === "lean") me.pose = "pockets";
   let editingMe = false;
   const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16); const c = x => Math.max(0, Math.min(255, Math.round(x * f))); return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`; };
   // Original manga-style player: adult proportions (~8 heads), fine ink lines, cel shading.
@@ -4993,7 +4994,7 @@
       <path d="M45 166c2 2 3.5 5 4 9M75 166c-2 2-3.5 5-4 9" fill="none" stroke="${shade(sk, .6)}" stroke-width="2.4" stroke-linecap="round" opacity=".85"/>`;
     const bill = (x, y, r, w = 22) => `<g transform="translate(${x} ${y}) rotate(${r})"><rect x="${-w / 2}" y="-5.5" width="${w}" height="11" rx="1.5" fill="#7fd36b" ${o}/><rect x="${-w / 2 + 2}" y="-3.5" width="${w - 4}" height="7" rx="1" fill="none" stroke="#3e8a32" stroke-width=".9"/><text x="0" y="3" text-anchor="middle" font-family="Arial Black, sans-serif" font-size="7.5" font-weight="900" fill="#2c6b22">$</text></g>`;
     const stack = (x, y, h = 10) => `<g transform="translate(${x} ${y})"><rect x="-12" y="${-h}" width="24" height="${h}" rx="1.5" fill="#6cc25a" ${o}/>${Array.from({ length: Math.floor(h / 2.5) }, (_, i) => `<path d="M-11 ${-h + 2.5 + i * 2.5}h22" stroke="#3e8a32" stroke-width=".6"/>`).join("")}<rect x="-3" y="${-h - .5}" width="6" height="${h + 1}" fill="#f5e6b8" ${o}/></g>`;
-    const pose = a.pose || "pockets";
+    const pose = !a.pose || a.pose === "lean" ? "pockets" : a.pose;     // leaning pose retired
 
     // ----- pose 1: hands in pockets -----
     if (pose === "pockets") return `<svg class="av-svg" viewBox="0 0 120 340" width="${size * 120 / 340}" height="${size}" aria-hidden="true">
@@ -5241,7 +5242,7 @@
             <div class="muted small">${250 - (sc.pts % 250)} to level ${sc.level + 1} · 🏅 ${got}/${sc.ach.length} achievements</div>
             <button class="pc-edit" data-editme>${editingMe ? "✅ Done" : "✏️ Edit profile &amp; avatar"}</button>
           </div>
-          <div class="pc-avatar pose-${me.pose || "pockets"}">${avatarSvg(me, 370)}</div>
+          <div class="pc-avatar pose-${!me.pose || me.pose === "lean" ? "pockets" : me.pose}">${avatarSvg(me, 370)}</div>
         </div>
         ${editingMe ? `
           <div class="pc-editor">
