@@ -1778,7 +1778,7 @@
     .ach b { font-size: 13px; }
     .ach.got { opacity: 1; filter: none; border-color: rgba(124,255,79,.45); box-shadow: 0 0 10px rgba(124,255,79,.12); }
     .ach.got .muted { color: var(--green); }
-    @media (max-width: 420px) { .pc-name { font-size: 20px; } .pc-stats b { font-size: 17px; } .pc-stats { gap: 4px 10px; } .pc-avatar .av-svg { width: 106px; height: 300px; } .pc-blade { padding-left: 14px; } }
+    @media (max-width: 420px) { .pc-name { font-size: 20px; } .pc-stats b { font-size: 17px; } .pc-stats { gap: 4px 10px; } .pc-avatar .av-svg { width: 116px; height: 330px; } .pc-blade { padding-left: 14px; } }
 
     .ms-tabs { display: flex; gap: 8px; margin: 4px 0 14px; flex-wrap: wrap; }
     .ms-tab { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 999px; padding: 7px 14px; font-weight: 800; font-size: 13px; cursor: pointer; }
@@ -4928,14 +4928,16 @@
       <path d="M${cx + dir * 5.6} 28.6l${dir * 1.6} -.9" stroke="${INK}" stroke-width="1.2" stroke-linecap="round"/>`;
     // ----- pieces shared by every pose -----
     const sleeve = longSleeve ? `<path d="M38.5 66C33 67 30 71 29 76" fill="none" stroke="${slvD}" stroke-width="1.2"/>`
-      : `<path d="M38.5 66C31 68 27 76 27.2 89l1.6 10 13.5-2.5.3-24z" fill="${slv}" ${o}/><path d="M28.6 92l13.6-2.4" stroke="${slvD}" stroke-width="1.4"/>`;
+      : `<path d="M36 68C27 70 23 79 23.4 93l1.4 15 17.6-3.4.6-36z" fill="${slv}" ${o}/><path d="M24.8 104.4l17.6-3.2" stroke="${slvD}" stroke-width="1.6"/><path d="M30 80q-2 10-1 20" fill="none" stroke="${slvD}" stroke-width="1" opacity=".7"/>`;
     const cuff = longSleeve ? `<path d="M38.4 146.5l9.4-3.2 2.6 7.2-9.2 3.6z" fill="${top === "letterman" ? sh : slvD}" ${o}/>` : "";
     const armPocket = `
       <path d="M${longSleeve ? "38.5 66C31 68 28 77 28.4 90c" : "30 94c"}.6 9 1.4 18 2.5 26 2 14 7 28 13 42l7-3c-4-13-8-26-9.5-38 0-9 .3-19 .3-29${longSleeve ? "c0-9-1-16-3.5-22" : ""}z" fill="${armC}" ${o}/>
       <path d="M36.5 124c1.5 10 4.5 20 9 32l3-1c-3-10-5.5-20-6.5-30z" fill="${armD}" opacity=".85"/>
       <path d="M32 121q3 2 6.5 1" fill="none" stroke="${INK}" stroke-width=".9" opacity=".55"/>${cuff}${sleeve}`;
     // ----- tops -----
-    const body = `<path d="M38.5 66c5-4 13-7 21.5-7s16.5 3 21.5 7c-1 18-.5 46 2.5 74 0 7-2.5 13-4.5 19H40.5c-2-6-4.5-12-4.5-19 3-28 3.5-56 2.5-74z" fill="${sh}" ${o}/>
+    const body = `<path d="M35.5 68c6-6 15-9 24.5-9s18.5 3 24.5 9c-.6 18 .4 46 3.2 74 0 7-2.6 13-4.6 19H37.4c-2-6-4.6-12-4.6-19 2.8-28 3.4-56 2.7-74z" fill="${sh}" ${o}/>
+      <path d="M38 74q1 30-1.4 66" fill="none" stroke="#fff" stroke-width="1.2" opacity=".18"/>
+      <path d="M44 100q3 8 1 18M76 104q-3 8-1 16M50 146q4-6 10-5M60 150q6-5 13-2" fill="none" stroke="${shD}" stroke-width="1" opacity=".7"/>
       <path d="M73 61c3.5 1.2 6 2.8 8.5 5-1 18-.5 46 2.5 74 0 7-2.5 13-4.5 19h-4c3-6 4.5-14 4.5-24-1-24-1-48-1.5-70z" fill="${shD}"/>
       <path d="M45 78q4 6 3 12M75 78q-4 6-3 12M44 140q16 6 32 0" fill="none" stroke="${shD}" stroke-width="1" opacity=".7"/>`;
     const num = `<text x="59.5" y="122" text-anchor="middle" font-family="Impact, 'Arial Black', system-ui, sans-serif" font-weight="900" font-size="21" fill="${light ? "#0b0f16" : "#fff"}" stroke="${light ? "#fff" : INK}" stroke-width="1" paint-order="stroke">${Math.max(0, Math.min(99, a.num | 0))}</text>`;
@@ -4975,11 +4977,16 @@
       ${acc.has("eyepatch") ? `<path d="M44 21l32 12" stroke="${INK}" stroke-width="1.3"/><ellipse cx="67.5" cy="29.6" rx="6.2" ry="5.2" fill="#14161c" ${o}/>` : ""}
       <path d="M60.6 32l-1.6 5.6 2.2.3" fill="none" stroke="${skDD}" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
       <path d="M55.5 43.6q4.6 1.6 9-.6" fill="none" stroke="${INK}" stroke-width="1.3" stroke-linecap="round"/>
+      <path d="M57.5 46q2.6 1 5 0" fill="none" stroke="${skDD}" stroke-width=".9" stroke-linecap="round"/>
+
       <path d="M64.5 43l1.2-.9" stroke="${INK}" stroke-width="1" stroke-linecap="round"/>
       ${hatOn ? hats[a.hat] : ""}
       ${acc.has("headphones") ? `<path d="M41 30C39 12 49 2 60 2s21 10 19 28" fill="none" stroke="${INK}" stroke-width="4"/><path d="M41 30C39 12 49 2 60 2s21 10 19 28" fill="none" stroke="${sh}" stroke-width="2"/>
         <rect x="37" y="25" width="7" height="12" rx="3" fill="#1d2129" ${o}/><rect x="76" y="25" width="7" height="12" rx="3" fill="#1d2129" ${o}/><rect x="38.5" y="27.5" width="3" height="7" rx="1.5" fill="${sh}"/><rect x="78.5" y="27.5" width="3" height="7" rx="1.5" fill="${sh}"/>` : ""}`;
-    const sneaker = (flip) => `<g ${flip ? `transform="translate(120 0) scale(-1 1)"` : ""}><path d="M45 316c-4 1-7 5-6.5 10 0 1.5 1 2.5 2.5 2.5h16.5l.5-12.5z" fill="#f4f4f4" ${o}/><path d="M41 326h16" stroke="${sh}" stroke-width="2"/></g>`;
+    const sneaker = (flip) => `<g ${flip ? `transform="translate(120 0) scale(-1 1)"` : ""}>
+      <path d="M44.5 312.5c-5.5 1-10 6.5-9.5 13 0 2.2 1.2 3.8 3.4 3.8h20.4l1.2-16.8z" fill="#f4f4f4" ${o}/>
+      <path d="M35.6 324.6h23.6" stroke="${sh}" stroke-width="2.4"/><path d="M35.4 328.2h24" stroke="#c9ccd2" stroke-width="1.6"/>
+      <path d="M45 315l4.5 3M48.5 313.6l4.5 3M38 320q3-4 7-5" fill="none" stroke="#9aa0aa" stroke-width=".9" stroke-linecap="round"/></g>`;
     const pocketSlits = `<path d="M43.5 163c3 4 6 9 6.5 16M76.5 163c-3 4-6 9-6.5 16" fill="none" stroke="${INK}" stroke-width="1.3"/>
       <path d="M45 166c2 2 3.5 5 4 9M75 166c-2 2-3.5 5-4 9" fill="none" stroke="${shade(sk, .6)}" stroke-width="2.4" stroke-linecap="round" opacity=".85"/>`;
     const bill = (x, y, r, w = 22) => `<g transform="translate(${x} ${y}) rotate(${r})"><rect x="${-w / 2}" y="-5.5" width="${w}" height="11" rx="1.5" fill="#7fd36b" ${o}/><rect x="${-w / 2 + 2}" y="-3.5" width="${w - 4}" height="7" rx="1" fill="none" stroke="#3e8a32" stroke-width=".9"/><text x="0" y="3" text-anchor="middle" font-family="Arial Black, sans-serif" font-size="7.5" font-weight="900" fill="#2c6b22">$</text></g>`;
@@ -4990,14 +4997,21 @@
     if (pose === "pockets") return `<svg class="av-svg" viewBox="0 0 120 340" width="${size * 120 / 340}" height="${size}" aria-hidden="true">
       <ellipse cx="60" cy="334" rx="34" ry="4.5" fill="rgba(0,0,0,.42)"/>
       ${back}${armPocket}<g transform="translate(120 0) scale(-1 1)">${armPocket}</g>${tee}
-      <path d="M42 161h36l6 18-1.5 120 4 19H63.5l-2.5-130h-2l-2.5 130H34l4-19L36.5 179z" fill="${PANTS}" ${o}/>
-      <path d="M68 166l9 3-1 148h-11z" fill="${PANTSD}" opacity=".9"/>
-      <path d="M48 190l-2 120M72 190l2 120" stroke="${PANTSL}" stroke-width="1"/>
-      <path d="M38 296q5 3 11 0q5-3 9 1M62 297q5-3 9 0q6 3 11-1M38 306q6 2 10 0M71 306q5 2 10 0" fill="none" stroke="${INK}" stroke-width=".9" opacity=".6"/>
-      ${a.pants === "jeans" ? `<path d="M58 163v18M62 163v18" stroke="${PANTSL}" stroke-width=".8" stroke-dasharray="1.5 1"/><path d="M44 200q4-3 8-1M68 199q4-2 8 1" fill="none" stroke="${PANTSL}" stroke-width=".8"/>`
-        : `<path d="M35.5 214h11v15h-11zM73.5 214h11v15h-11z" fill="${PANTSD}" ${o}/><path d="M35.5 214h11v4h-11zM73.5 214h11v4h-11z" fill="${PANTS}" ${o}/><path d="M80 186v26" stroke="${INK}" stroke-width="1.6"/><rect x="78.6" y="209" width="3" height="5" fill="#9aa0aa" ${o}/>`}
-      ${acc.has("pocketchain") ? `<path d="M44 168c-6 14-4 28 6 30s12-12 10-22" fill="none" stroke="${CH}" stroke-width="1.6" stroke-dasharray="1.6 1"/>` : ""}
-      ${pocketSlits}${sneaker(false)}${sneaker(true)}${head}
+      ${sneaker(false)}${sneaker(true)}
+      <!-- wide-leg pants: balloon from the hips, bunch and pool over the sneakers -->
+      <path d="M41 161h38l9 36 4 98c1.6 10-1.4 18-6 22-8 2-16 1.6-22-.6-2.6-3-3.6-9-3.4-16l-1-102h-1.2l-1 102c.2 7-.8 13-3.4 16-6 2.2-14 2.6-22 .6-4.6-4-7.6-12-6-22l4-98z" fill="${PANTS}" ${o}/>
+      <path d="M61.2 199l1 102c-.2 7 .8 13 3.4 16 4 1.6 9 2 14 1.8-4-3-6-9-6.2-17L71 200c-2-5-5-8-9.8-9z" fill="${PANTSD}" opacity=".95"/>
+      <path d="M80 175c4 10 6 22 7 36l3 84c1 8 0 14-3 18" fill="none" stroke="${PANTSD}" stroke-width="5" opacity=".7"/>
+      <path d="M35 214q9 14 3 34M44 262q-6 12-2 26M85 214q-9 14-3 34M76 262q6 12 2 26M48 196q-4 10-8 14M72 196q4 10 8 14" fill="none" stroke="${INK}" stroke-width=".9" opacity=".5"/>
+      <path d="M32 214q6 2 4 10M88 214q-6 2-4 10" fill="none" stroke="${PANTSL}" stroke-width="1"/>
+      <path d="M29 296q4 6 9 2q4 5 9 1q4 5 9 0M64 297q4 5 9 1q4 5 9 0q4 5 9-1M31 306q5 4 10 1q5 4 10 0M69 306q5 4 10 1q5 4 10 0" fill="none" stroke="${INK}" stroke-width=".9" opacity=".6"/>
+      ${a.pants === "jeans" ? `<path d="M58 163v20M62 163v20" stroke="${PANTSL}" stroke-width=".8" stroke-dasharray="1.5 1"/><path d="M42 204q5-3 10-1M68 203q5-2 10 1" fill="none" stroke="${PANTSL}" stroke-width=".8"/><path d="M40 290h18M62 290h18" stroke="${PANTSL}" stroke-width=".8" stroke-dasharray="2 1.2"/>`
+        : `<path d="M27.5 222c-1 9-1 18 0 26 4 3 10 3 15 0 1-8 1-17 0-26z" fill="${PANTSD}" ${o}/><path d="M27.5 222h15v6c-5 2-10 2-15 0z" fill="${PANTS}" ${o}/><circle cx="35" cy="226.5" r="1.1" fill="${INK}"/>
+           <path d="M92.5 222c1 9 1 18 0 26-4 3-10 3-15 0-1-8-1-17 0-26z" fill="${PANTSD}" ${o}/><path d="M92.5 222h-15v6c5 2 10 2 15 0z" fill="${PANTS}" ${o}/><circle cx="85" cy="226.5" r="1.1" fill="${INK}"/>
+           <path d="M85 170c3 14 4 30 3 46" stroke="${INK}" stroke-width="1.8"/><rect x="86.4" y="214" width="3.2" height="6" fill="#9aa0aa" ${o}/>
+           <path d="M33 168c-2 10-2 18 0 24" stroke="${INK}" stroke-width="1.4" opacity=".8"/>`}
+      ${acc.has("pocketchain") ? `<path d="M44 168c-7 14-5 30 6 32s13-12 11-24" fill="none" stroke="${CH}" stroke-width="1.7" stroke-dasharray="1.6 1"/>` : ""}
+      ${pocketSlits}${head}
     </svg>`;
 
     // ----- pose 2: leaning on a brick wall: shoulder on it, one foot planted flat on it, phone in hand -----
@@ -5025,12 +5039,13 @@
           ${tee}
           <!-- standing leg -->
           <path d="M42 161h36l1 14H40z" fill="${PANTS}" ${o}/>
-          <path d="M38 174h24l-2 125 3 19H40l3-19z" fill="${PANTS}" ${o}/><path d="M50 188l-1 120" stroke="${PANTSL}" stroke-width="1"/>
+          ${sneaker(false)}
+          <path d="M37 174h26l1 122c1 9-1 17-5 21-7 2-15 2-21 0-4-4-6-12-5-21z" fill="${PANTS}" ${o}/><path d="M56 176l2 122c0 8-1 14-3 18" fill="none" stroke="${PANTSD}" stroke-width="5" opacity=".75"/>
+          <path d="M40 214q8 14 2 34M33 297q4 6 9 2q4 5 9 1q4 5 9 0" fill="none" stroke="${INK}" stroke-width=".9" opacity=".55"/>
           <path d="M41 297q6 3 12-1M42 307q6 2 11 0" fill="none" stroke="${INK}" stroke-width=".9" opacity=".6"/>
           ${a.pants === "jeans" ? "" : `<path d="M36.5 212h10v15h-10z" fill="${PANTSD}" ${o}/><path d="M36.5 212h10v4h-10z" fill="${PANTS}" ${o}/>`}
           ${acc.has("pocketchain") ? `<path d="M44 168c-6 14-4 28 6 30s12-12 10-22" fill="none" stroke="${CH}" stroke-width="1.6" stroke-dasharray="1.6 1"/>` : ""}
           <path d="M43.5 163c3 4 6 9 6.5 16" fill="none" stroke="${INK}" stroke-width="1.3"/><path d="M45 166c2 2 3.5 5 4 9" fill="none" stroke="${shade(sk, .6)}" stroke-width="2.4" stroke-linecap="round" opacity=".85"/>
-          ${sneaker(false)}
           ${armPhone}
           <g transform="rotate(-4 60 50)">${head}</g>
         </g>
@@ -5157,7 +5172,7 @@
             <div class="muted small">${250 - (sc.pts % 250)} to level ${sc.level + 1} · 🏅 ${got}/${sc.ach.length} achievements</div>
             <button class="pc-edit" data-editme>${editingMe ? "✅ Done" : "✏️ Edit profile &amp; avatar"}</button>
           </div>
-          <div class="pc-avatar pose-${me.pose || "pockets"}">${avatarSvg(me, 330)}</div>
+          <div class="pc-avatar pose-${me.pose || "pockets"}">${avatarSvg(me, 370)}</div>
         </div>
         ${editingMe ? `
           <div class="pc-editor">
@@ -6090,7 +6105,7 @@
   document.getElementById("profileBtn").addEventListener("click", openProfile);
   document.getElementById("mySlipsPanel").addEventListener("input", e => {
     if (e.target.id === "meName") { me.name = e.target.value.slice(0, 16); saveMe(); const n = document.querySelector(".pc-name"); if (n) n.textContent = me.name || "Set your name"; }
-    if (e.target.id === "meNum") { me.num = Math.max(0, Math.min(99, parseInt(e.target.value, 10) || 0)); saveMe(); const a = document.querySelector(".pc-avatar"); if (a) a.innerHTML = avatarSvg(me, 330); }
+    if (e.target.id === "meNum") { me.num = Math.max(0, Math.min(99, parseInt(e.target.value, 10) || 0)); saveMe(); const a = document.querySelector(".pc-avatar"); if (a) a.innerHTML = avatarSvg(me, 370); }
   });
   document.getElementById("mySlipsPanel").addEventListener("click", e => {
     if (e.target.closest("[data-back]")) return goBack();
