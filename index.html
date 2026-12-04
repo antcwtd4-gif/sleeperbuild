@@ -3464,7 +3464,7 @@
       </div>
       <div id="gpMini" class="mini-slips gp-mini"></div>
       ${preGame ? matchupBreakdownHtml(g) : ""}
-      ${preGame ? `${gameBoardHtml(g)}<div id="gamecast" class="hidden"></div>` : `<div id="gamecast"></div>${matchupBreakdownHtml(g)}`}
+      ${preGame ? `${gameBoardHtml(g)}<div id="gamecast" class="hidden"></div>` : `<div id="gamecast"></div>${gpSection(g, "board", `<div class="muted small" style="margin:2px 0 10px">${NBA ? "" : "Live NFL legs can only be added here, from this game's page. "}Bet a leg in this game on PrizePicks or another app? Tap Over or Under with your line, then 📌 track the slip. You'll get live chances here and alerts on your phone, even with the app closed.</div>${gameBoardHtml(g)}`)}${matchupBreakdownHtml(g)}`}
       ${gpSection(g, "info", `<div class="gp-extra">
       <div class="gp-grid" id="gpInfo">
         <div class="gp-box"><h4>Odds</h4>${oddsHtml}</div>
@@ -3483,7 +3483,6 @@
         <div class="muted small" style="margin-top:8px">Fair odds = what his last-10 hit rate implies. A book paying better than that is value.</div>
       </div>
       </div>`)}
-      ${preGame ? "" : gpSection(g, "board", `<div class="muted small" style="margin:2px 0 10px">Bet a leg in this game on PrizePicks or another app? Add it here with your line, then 📌 track the slip. You'll get live chances here and alerts on your phone, even with the app closed.</div>${gameBoardHtml(g)}`)}
       <div class="muted small" style="margin-top:10px">${INACTIVES}. Check them before you lock a slip.</div>
     `;
     renderGamecast();
@@ -5587,6 +5586,15 @@
     setTimeout(() => { el.classList.add("out"); setTimeout(() => { el.remove(); nextToast(); }, 350); }, time);
   }
 
+  // "Open game cast" button on the live-game toast: straight to that game's add-a-leg board
+  document.addEventListener("click", e => {
+    const b = e.target.closest("[data-livego]");
+    if (!b) return;
+    b.closest(".toast") && b.closest(".toast").classList.add("out");
+    openGame(b.dataset.livego);
+    setTimeout(() => { const sec = document.getElementById("gpsec-board"); if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" }); }, 120);
+  });
+
   function confetti() {
     const box = document.getElementById("alerts");
     const colors = ["#7cff4f", "#ffd24f", "#ff7a1a", "#4ea8ff", "#ff4fd8"];
@@ -6971,8 +6979,23 @@
   // Which side of this prop is on the slip, if any
   const pickedSide = id => { const leg = slip.find(l => l.id === id); return leg ? leg.side : null; };
 
+  // NFL: once a game is underway, its players can only be added from that
+  // game's own page (the live game cast), not the main board, search or hub.
+  function liveNflGameFor(id) {
+    if (sportOf(id) !== "nfl") return null;
+    const p = byId(id), D = dataOf(id);
+    if (!p || !D) return null;
+    return (D.weekGames || []).find(g => (g.away === p.team || g.home === p.team) && gameStatus(g).key === "live") || null;
+  }
+
   function addLeg(id, side, toggle = true) {
     const existing = slip.find(l => l.id === id);
+    const liveG = existing ? null : liveNflGameFor(id);     // legs already on the slip can still be switched or removed
+    if (liveG && selectedGame !== liveG.id) {
+      const p = byId(id);
+      toast(`🔴 <b>${teamName(liveG.away)} @ ${teamName(liveG.home)}</b> is live.<br><span class="small">Add ${p ? p.name : "this player"} from the game cast.</span><br><button class="lean-add" style="margin-top:8px" data-livego="${liveG.id}">📺 Open game cast</button>`, "tip");
+      return;
+    }
     const chance = estimateChance(id, side);
     if (existing && existing.side === side) {
       if (!toggle) return;                         // "+ Slip" buttons never remove
@@ -9145,9 +9168,10 @@
       </div>`;
   }
   // Odds/weather/injuries/leans and (live) the player board: open in place, no jumping
-  const GP_LABELS = { info: NBA ? "📊 Odds, injury reports and leans" : "📊 Odds, weather, injury reports and leans", board: "📋 Player board · track a bet you placed" };
+  const GP_LABELS = { info: NBA ? "📊 Odds, injury reports and leans" : "📊 Odds, weather, injury reports and leans", board: "➕ Add a live leg · track a bet you placed" };
   function gpSection(g, kind, inner) {
-    const open = openBreakdowns().has(g.id + "|" + kind);
+    // the live player board starts open (you came here to add a leg); the rest start closed
+    const open = kind === "board" ? !openBreakdowns().has(g.id + "|board-shut") : openBreakdowns().has(g.id + "|" + kind);
     return `<div class="gp-sec" id="gpsec-${kind}">
       <button class="jump-btn gp-sec-btn" data-gpsection="${kind}">${GP_LABELS[kind]} ${open ? "↑" : "↓"}</button>
       <div class="gp-sec-body ${open ? "" : "hidden"}">
@@ -9163,7 +9187,8 @@
     const opening = body.classList.contains("hidden");
     body.classList.toggle("hidden", !opening);
     const key = selectedGame + "|" + kind;
-    if (opening) openBreakdowns().add(key); else openBreakdowns().delete(key);
+    if (kind === "board") { if (opening) openBreakdowns().delete(key + "-shut"); else openBreakdowns().add(key + "-shut"); }
+    else if (opening) openBreakdowns().add(key); else openBreakdowns().delete(key);
     sec.querySelector("[data-gpsection]:not([data-bottom])").textContent = `${GP_LABELS[kind]} ${opening ? "↑" : "↓"}`;
     if (!opening && btn.dataset.bottom !== undefined && sec.getBoundingClientRect().top < 0)
       sec.scrollIntoView({ behavior: "smooth", block: "start" });
