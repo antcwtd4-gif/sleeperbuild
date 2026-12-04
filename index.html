@@ -1728,7 +1728,14 @@
       font-weight: 900; font-size: 16px; cursor: pointer; transition: color .15s, border-color .15s, box-shadow .15s;
     }
     .help-btn:hover { color: var(--green); border-color: var(--green); box-shadow: 0 0 14px rgba(124,255,79,.25); }
-    .help-btn + .myslips-btn { margin-left: 0; }
+    .help-btn + .myslips-btn, .help-btn + .help-btn { margin-left: 0; }
+    .profile-btn { font-size: 17px; color: var(--text); }
+    .ms-tabs { display: flex; gap: 8px; margin: 4px 0 14px; flex-wrap: wrap; }
+    .ms-tab { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 999px; padding: 7px 14px; font-weight: 800; font-size: 13px; cursor: pointer; }
+    .ms-tab.on { border-color: var(--green); color: var(--green); box-shadow: 0 0 12px rgba(124,255,79,.18); }
+    .ms-date { font-size: 11px; color: var(--muted); font-weight: 600; }
+    .prof-link { display: block; width: 100%; text-align: left; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 14px; padding: 12px 14px; font-weight: 800; cursor: pointer; margin-bottom: 14px; }
+    .prof-link:hover { border-color: var(--green); }
     @media (max-width: 700px) { .help-btn { width: 32px; height: 32px; min-width: 32px; font-size: 14px; } }
     .tag.pp { border-color: #a46bff; color: #c9a6ff; }
     .pp-use { display: block; width: calc(100% - 16px); margin: 0 8px 8px; padding: 6px; border-radius: 8px; background: rgba(164,107,255,.15); border: 1px solid #a46bff; color: #d9c2ff; font-weight: 700; font-size: 12px; cursor: pointer; }
@@ -1878,6 +1885,7 @@
     <input id="search" class="search" placeholder="Search players, teams" autocomplete="off">
     <div id="searchDrop" class="search-drop hidden"></div>
     <button id="helpBtn" class="help-btn" title="How CrazyBuild works">?</button>
+    <button id="profileBtn" class="help-btn profile-btn" title="Your profile: record and slip history" aria-label="Profile">👤</button>
     <button id="mySlipsBtn" class="myslips-btn">🎯 My Slips <span id="mySlipsCount" class="ms-count"></span></button>
   </header>
 
@@ -4584,6 +4592,14 @@
       ${inj.map(n => `<div class="ml-inj">${n}</div>`).join("")}`;
   }
 
+  // A slip is finished once it cashed, lost, or every leg is settled/void.
+  // Finished slips live in your Profile; My Slips only shows the active ones.
+  function slipDone(t, s) {
+    s = s || slipLive(t);
+    return s.won || s.lost || (t.legs.length > 0 && s.lvs.every(lv => lv.settled || lv.state === "void"));
+  }
+  const activeSlips = () => tracked.filter(t => !slipDone(t));
+
   function slipLive(t) {
     const lvs = t.legs.map(liveLeg);
     const chance = lvs.reduce((a, lv) => a * lv.chance / 100, 1) * 100;
@@ -4719,63 +4735,90 @@
     return btns.length ? `<div class="ms-gcs">${btns.join("")}</div>` : "";
   }
 
+  let msView = "active";              // "active" = My Slips, "profile" = record + history
+  let histFilter = "all";
+  function msCardHtml(t, s, finished) {
+    const badge = s.won ? `<span class="ms-badge won">💰 CASHED ${t.payout}x</span>`
+      : s.lost ? `<span class="ms-badge lost">❌ Lost</span>`
+      : finished ? `<span class="ms-badge">🚫 Voided</span>`
+      : s.anyLive ? `<span class="ms-badge live">🔴 LIVE</span>` : `<span class="ms-badge">⏱️ Upcoming</span>`;
+    const hits = s.lvs.filter(lv => lv.state === "hit").length;
+    const when = t.created ? new Date(t.created).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) : "";
+    return `
+      <div class="ms-card ${s.won ? "won" : s.lost ? "lost" : s.anyLive ? "is-live" : ""}">
+        <div class="ms-head">
+          <div><b class="ms-name">${t.name}</b> ${badge}
+            <div class="muted small">${finished && when ? `<span class="ms-date">${when}</span> · ` : ""}${t.legs.length} legs · ${t.payout}x · $${t.entry} to win $${(t.entry * t.payout).toFixed(0)} · ${hits}/${t.legs.length} hit</div></div>
+          <div class="ms-chance">
+            <div class="big" style="color:${s.won ? "var(--green)" : s.lost ? "var(--red)" : slipColor(s.chance, s.need)}">${s.won ? (finished ? `+$${(t.entry * t.payout - t.entry).toFixed(0)}` : "100%") : s.lost ? (finished ? `−$${Number(t.entry || 0).toFixed(0)}` : "0%") : fmtChance(s.chance)}</div>
+            <div class="muted small">${finished ? `was ${fmtChance(s.pre)} to hit` : `was ${fmtChance(s.pre)} pregame`}</div>
+          </div>
+        </div>
+        <div class="ms-legs">${t.legs.map((leg, i) => `
+          <div class="ms-leg">
+            <div class="ms-leg-top leg-link" data-openleg="${leg.id}" data-line="${leg.line}" title="See ${leg.name}'s full breakdown">${teamBadge({ team: leg.team, name: leg.name, id: leg.id })}
+              <div><b>${leg.name}</b> <span class="muted small">${leg.team} ${leg.pos || ""}</span>
+              ${finished ? "" : `<div class="muted small">${scoreLine(s.lvs[i])}</div>`}</div></div>
+            ${liveLegHtml(leg)}
+            ${clvHtml(leg)}
+          </div>`).join("")}</div>
+        ${finished ? "" : slipGamecastBtns(t)}
+        <div class="ms-foot">
+          ${s.won ? `<button class="ms-load cash-replay" data-celebrate="${t.id}">🎉 Celebrate again</button>` : ""}
+          <button class="ms-load ms-breakdown" data-breakdown="${t.id}">🔍 Break it down</button>
+          <button class="ms-load" data-shareslip="${t.id}">📤 Save &amp; share</button>
+          <button class="ms-load" data-loadslip="${t.id}">✏️ ${finished ? "Play it again" : "Load into builder"}</button>
+          <button class="ms-del" data-delslip="${t.id}">🗑️ Remove</button>
+        </div>
+      </div>`;
+  }
+
   function renderMySlips() {
     renderMiniSlips();
+    const all = tracked.map(t => ({ t, s: slipLive(t) })).map(x => ({ ...x, done: slipDone(x.t, x.s) }));
+    const active = all.filter(x => !x.done), done = all.filter(x => x.done);
     const count = document.getElementById("mySlipsCount");
     if (count) {
-      const liveN = tracked.filter(t => slipLive(t).anyLive).length;
-      count.textContent = tracked.length ? (liveN ? `${liveN} live` : tracked.length) : "";
+      const liveN = active.filter(x => x.s.anyLive).length;
+      count.textContent = active.length ? (liveN ? `${liveN} live` : active.length) : "";
       count.classList.toggle("is-live", liveN > 0);
     }
     const box = document.getElementById("mySlipsPanel");
     if (!box || box.classList.contains("hidden")) return;
     const y = window.scrollY;
-    box.innerHTML = `
-      <button class="back-btn" data-back title="Back" aria-label="Back">‹</button>
-      <div class="gp-head">
-        <div><h2>🎯 My Slips</h2>
-          <div class="muted small">Live chance updates every 20 seconds while games are on.</div></div>
-        <button class="new-slip-btn" data-newslip>➕ New slip</button>
-      </div>
-      ${alertsCardHtml()}
-      ${recordHtml()}
-      ${tracked.length ? "" : `<div class="ms-empty">No slips tracked yet. Build one on the right, then tap <b>📌 Track this slip</b>. You can track as many as you want.</div>`}
-      <div class="ms-list">
-        ${tracked.map(t => {
-          const s = slipLive(t);
-          const badge = s.won ? `<span class="ms-badge won">💰 CASHED ${t.payout}x</span>`
-            : s.lost ? `<span class="ms-badge lost">❌ Lost</span>`
-            : s.anyLive ? `<span class="ms-badge live">🔴 LIVE</span>` : `<span class="ms-badge">⏱️ Upcoming</span>`;
-          const hits = s.lvs.filter(lv => lv.state === "hit").length;
-          return `
-          <div class="ms-card ${s.won ? "won" : s.lost ? "lost" : s.anyLive ? "is-live" : ""}">
-            <div class="ms-head">
-              <div><b class="ms-name">${t.name}</b> ${badge}
-                <div class="muted small">${t.legs.length} legs · ${t.payout}x · $${t.entry} to win $${(t.entry * t.payout).toFixed(0)} · ${hits}/${t.legs.length} hit</div></div>
-              <div class="ms-chance">
-                <div class="big" style="color:${s.won ? "var(--green)" : s.lost ? "var(--red)" : slipColor(s.chance, s.need)}">${s.won ? "100%" : s.lost ? "0%" : fmtChance(s.chance)}</div>
-                <div class="muted small">was ${fmtChance(s.pre)} pregame</div>
-              </div>
-            </div>
-            <div class="ms-legs">${t.legs.map((leg, i) => `
-              <div class="ms-leg">
-                <div class="ms-leg-top leg-link" data-openleg="${leg.id}" data-line="${leg.line}" title="See ${leg.name}'s full breakdown">${teamBadge({ team: leg.team, name: leg.name, id: leg.id })}
-                  <div><b>${leg.name}</b> <span class="muted small">${leg.team} ${leg.pos || ""}</span>
-                  <div class="muted small">${scoreLine(s.lvs[i])}</div></div></div>
-                ${liveLegHtml(leg)}
-                ${clvHtml(leg)}
-              </div>`).join("")}</div>
-            ${slipGamecastBtns(t)}
-            <div class="ms-foot">
-              ${s.won ? `<button class="ms-load cash-replay" data-celebrate="${t.id}">🎉 Celebrate again</button>` : ""}
-              <button class="ms-load ms-breakdown" data-breakdown="${t.id}">🔍 Break it down</button>
-              <button class="ms-load" data-shareslip="${t.id}">📤 Save &amp; share</button>
-              <button class="ms-load" data-loadslip="${t.id}">✏️ Load into builder</button>
-              <button class="ms-del" data-delslip="${t.id}">🗑️ Remove</button>
-            </div>
-          </div>`;
-        }).join("")}
-      </div>`;
+    if (msView === "profile") {
+      const won = done.filter(x => x.s.won).length, lost = done.filter(x => x.s.lost).length;
+      const list = done.filter(x => histFilter === "won" ? x.s.won : histFilter === "lost" ? x.s.lost : true)
+        .sort((a, b) => (b.t.created || 0) - (a.t.created || 0));
+      box.innerHTML = `
+        <button class="back-btn" data-back title="Back" aria-label="Back">‹</button>
+        <div class="gp-head">
+          <div><h2>👤 Your Profile</h2>
+            <div class="muted small">Your record and every slip that's finished. Saved on this phone.</div></div>
+          <button class="new-slip-btn" data-msview="active">🎯 My Slips${active.length ? ` (${active.length})` : ""}</button>
+        </div>
+        ${recordHtml() || `<div class="ms-empty">No finished slips yet. Track a slip with <b>📌 Track this slip</b>. When it cashes or loses, it moves here and counts toward your record.</div>`}
+        ${done.length ? `
+          <div class="mb-h" style="margin-top:6px">🗂️ Slip history</div>
+          <div class="ms-tabs">
+            <button class="ms-tab ${histFilter === "all" ? "on" : ""}" data-histf="all">All ${done.length}</button>
+            <button class="ms-tab ${histFilter === "won" ? "on" : ""}" data-histf="won">💰 Won ${won}</button>
+            <button class="ms-tab ${histFilter === "lost" ? "on" : ""}" data-histf="lost">❌ Lost ${lost}</button>
+          </div>
+          <div class="ms-list">${list.map(x => msCardHtml(x.t, x.s, true)).join("") || `<div class="muted small">Nothing here yet.</div>`}</div>` : ""}`;
+    } else {
+      box.innerHTML = `
+        <button class="back-btn" data-back title="Back" aria-label="Back">‹</button>
+        <div class="gp-head">
+          <div><h2>🎯 My Slips</h2>
+            <div class="muted small">Your active slips. Live chance updates every 20 seconds while games are on.</div></div>
+          <button class="new-slip-btn" data-newslip>➕ New slip</button>
+        </div>
+        ${alertsCardHtml()}
+        <button class="prof-link" data-msview="profile">👤 Your record &amp; slip history ${done.length ? `<span class="muted small">· ${done.filter(x => x.s.won).length}-${done.filter(x => x.s.lost).length}</span>` : ""} ›</button>
+        ${active.length ? "" : `<div class="ms-empty">No active slips. Build one on the right, then tap <b>📌 Track this slip</b>. Finished slips move to your <b>👤 Profile</b>.</div>`}
+        <div class="ms-list">${active.map(x => msCardHtml(x.t, x.s, false)).join("")}</div>`;
+    }
     window.scrollTo(0, y);
   }
 
@@ -4784,6 +4827,7 @@
   let miniOpen = load("miniOpen", true);
   let miniAll = false;        // on a game's page: show every slip instead of just this game's
   function miniSlipsHtml() {
+    const tracked = activeSlips();         // finished slips live in your Profile
     if (!tracked.length) return "";
     // On a game's page, only the slips with a player in that game (his legs highlighted)
     const gid = selectedGame;
@@ -5555,7 +5599,9 @@
   // tapping a notification while the app is open
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => { if (e.data && e.data.open === "myslips") openMySlips(); });
 
-  function openMySlips() {
+  function openProfile() { msView = "profile"; histFilter = "all"; openPanelMs(); }
+  function openMySlips() { msView = "active"; openPanelMs(); }
+  function openPanelMs() {
     const box = document.getElementById("mySlipsPanel");
     if (box.classList.contains("hidden")) pushPanel("myslips");
     document.getElementById("hubPanel").classList.add("hidden");
@@ -5592,8 +5638,13 @@
     breakItDown();
   });
   document.getElementById("mySlipsBtn").addEventListener("click", openMySlips);
+  document.getElementById("profileBtn").addEventListener("click", openProfile);
   document.getElementById("mySlipsPanel").addEventListener("click", e => {
     if (e.target.closest("[data-back]")) return goBack();
+    const vw = e.target.closest("[data-msview]");
+    if (vw) { msView = vw.dataset.msview; histFilter = "all"; renderMySlips(); window.scrollTo(0, document.getElementById("mySlipsPanel").offsetTop - 70); return; }
+    const hf = e.target.closest("[data-histf]");
+    if (hf) { histFilter = hf.dataset.histf; renderMySlips(); return; }
     const gcBtn = e.target.closest("[data-gamecast]");
     if (gcBtn) {
       openGame(gcBtn.dataset.gamecast);
@@ -8017,7 +8068,8 @@
     track: { strong: /\btrack(ing|er)?\b.*\b(slip|bet|lineup|work)\b|\bmy slips\b|\bhow (do|can) i (track|follow|sweat)\b|\blive (slip|tracker|tracking|chances?|updates?)\b|\bsweat\b/,
       say: () => `Tracking a slip:<br>
         📌 Build it (or send me a screenshot), then hit <b>📌 Track this slip</b>.<br>
-        🎯 <b>My Slips</b> (top right) shows every tracked slip: live stats for each leg, your chance as the game goes, ✅ when a leg hits, and 💰 BANG!!! when it cashes. Old slips keep their results so you can see your record.<br>
+        🎯 <b>My Slips</b> (top right) shows every tracked slip: live stats for each leg, your chance as the game goes, ✅ when a leg hits, and 💰 BANG!!! when it cashes. Once a slip is over (cashed or lost) it moves to your <b>👤 Profile</b>.<br>
+        👤 <b>Profile</b> (top right) has your record, win %, money up or down, which stats and players hit for you, and every finished slip.<br>
         📺 Tap a game button on a slip to open the live gamecast with your slip beside it.<br>
         🔔 Turn on phone alerts in My Slips to get pinged even with the app closed.<br>
         ${NBA ? "" : "🔴 Placed a bet on a game that already started? Open that game from the strip up top and add the leg from its player board. Live NFL legs can only be added from the game's own page."}`,
@@ -8033,6 +8085,10 @@
         🍎 <b>iPhone</b>: open it in <b>Safari</b> → tap <b>Share</b> (square with the arrow) → <b>Add to Home Screen</b>.<br>
         Then open it from your home screen. It opens full screen, updates itself, and can send alerts.${typeof installPrompt !== "undefined" && installPrompt ? "" : ""}`,
       btns: () => (typeof installPrompt !== "undefined" && installPrompt) ? [goBtn("📲 Install now", () => installPrompt.prompt())] : [] },
+    profile: { strong: /\b(profile|my record|win (rate|percentage|%)|winning percentage|my history|slip history|old slips|past slips|finished slips|how (am i|i'?m) doing)\b/,
+      say: () => `👤 Your <b>Profile</b> (the 👤 button up top) keeps your record: slips won and lost, win %, money up or down, legs hit, Overs vs Unders, your best and toughest bet types, players hitting for you, and every finished slip (filter Won / Lost).<br>
+        My Slips only shows slips that are still active. When one cashes or loses, it moves to your Profile automatically. It's all saved on this phone.`,
+      btns: () => [goBtn("👤 Open my Profile", () => { closeBot(); openProfile(); })] },
     free: { strong: /\b(is (it|this|crazybuild) free|cost|how much (is|does)|subscription|subscribe|premium|sign ?up|account|log ?in|login|register|password)\b/,
       say: () => `💸 It's <b>free</b>. No account, no sign-up, no password. Your slips and settings stay saved on your phone (in this browser / app).<br>
         Heads up: clearing your browser data wipes your slips, and they don't move between phones.`, btns: () => [] },
