@@ -206,6 +206,20 @@
     @media (max-width: 700px) {
       .detail-body { grid-template-columns: 1fr; }
     }
+    /* Foldables and tablets (Galaxy Z Fold open, iPad): size the prop page by the
+       room it actually has, not the screen, so nothing gets squeezed or stranded */
+    .detail { container: detail / inline-size; }
+    @container detail (max-width: 780px) {
+      .detail-body { grid-template-columns: minmax(0, 1fr); }
+      .detail-top .line-box { flex: 1 1 260px; }
+    }
+    .search { min-width: 0; }
+    @media (min-width: 701px) and (max-width: 1000px) {
+      .topbar { gap: 10px; padding: 12px 16px; }
+      .search { flex: 1 1 120px; }
+      .myslips-btn { padding: 7px 11px; font-size: 13.5px; }
+      .logo-word { height: 40px; }
+    }
 
     .chart { width: 100%; height: auto; }
 
@@ -3913,16 +3927,15 @@
   // send the newest copy instead of one that can be 30-60 seconds old.
   const fresh = url => url + (url.includes("?") ? "&" : "?") + "t=" + Math.floor(Date.now() / 4000);
   let liveAt = 0;          // when live scores last came in (shown on the gamecast)
-  // The scoreboard can lag the play-by-play by a few seconds. If the play-by-play
-  // just gave us a newer score, don't let the scoreboard roll it back.
+  // How far into the game a copy is (quarter, then time off the clock). ESPN's
+  // scoreboard and play-by-play don't always agree; whichever is further along wins.
+  const gameProgress = L => (L.period || 0) * 10000 - (Number(L.clock) || 0);
   const keepScores = (prev, next) => {
     Object.entries(next).forEach(([k, L]) => {
       const o = prev[k];
-      if (!o || o.eventId !== L.eventId || !o.sumAt || Date.now() - o.sumAt > 25000 || L.state !== "in") return;
-      if (L.awayScore + L.homeScore < o.awayScore + o.homeScore) {
-        Object.assign(L, { awayScore: o.awayScore, homeScore: o.homeScore, detail: o.detail, period: o.period, sumAt: o.sumAt });
-        if (o.situation) L.situation = o.situation;
-      }
+      if (!o || o.eventId !== L.eventId || o.state !== "in" || L.state !== "in") return;
+      if (gameProgress(o) > gameProgress(L))       // this copy is older than what we already show
+        Object.assign(L, { awayScore: o.awayScore, homeScore: o.homeScore, detail: o.detail, period: o.period, clock: o.clock, situation: o.situation || L.situation });
     });
     return next;
   };
@@ -4013,17 +4026,20 @@
     const L = Object.values(board).find(x => x.eventId === id);
     if (!L) return;
     const home = (c.competitors || []).find(x => x.homeAway === "home"), away = (c.competitors || []).find(x => x.homeAway === "away");
+    const st = c.status || {};
+    const clock = st.clock != null ? Number(st.clock) : (m => m ? +m[1] * 60 + +m[2] : 0)(String(st.displayClock || "").match(/(\d+):(\d+)/));
+    const S = { period: st.period || 0, clock };
+    const ended = st.type && st.type.state === "post";
+    if (!ended && gameProgress(S) < gameProgress(L)) return;     // the play-by-play is behind the scoreboard right now
     if (home && away && home.score != null && away.score != null) {
       L.homeScore = Number(home.score) || 0;
       L.awayScore = Number(away.score) || 0;
-      L.sumAt = Date.now();
     }
-    const st = c.status || {};
     if (st.type && st.type.state && !(L.state === "post" && st.type.state === "in")) {
       L.state = st.type.state;
       if (st.type.shortDetail) L.detail = st.type.shortDetail;
     }
-    if (st.period) L.period = st.period;
+    L.period = S.period || L.period; L.clock = clock;
     if (j.situation) L.situation = j.situation;
   }
   let sumBusy = false;
