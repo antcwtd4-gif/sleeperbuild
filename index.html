@@ -1404,6 +1404,18 @@
     .share-img.story { max-height: 62vh; width: auto; margin: 0 auto; display: block; }
     .scan-raw { white-space: pre-wrap; font-size: 11px; max-height: 240px; overflow: auto; background: rgba(0,0,0,.3); padding: 8px; border-radius: 8px; }
     .st-back { color: var(--green); font-weight: 700; }
+    .mw { margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); display: grid; gap: 8px; }
+    .mw.cap { border-color: var(--red); }
+    .mw.short { border-color: var(--yellow); }
+    .mw-top { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+    .mw-bars { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; height: 76px; align-items: end; }
+    .mw-g { display: grid; grid-template-rows: 1fr auto auto; height: 100%; text-align: center; font-size: 12px; }
+    .mw-g > div { align-self: end; width: 100%; max-width: 34px; margin: 0 auto; border-radius: 5px 5px 2px 2px; background: var(--green); }
+    .mw-b.lo { background: var(--yellow); }
+    .mw-g span { font-weight: 800; }
+    .mw-g i { font-style: normal; color: var(--muted, #9aa); font-size: 11px; }
+    .mw-alert { padding: 8px 10px; border-radius: 10px; background: rgba(255,77,94,.08); border: 1px solid rgba(255,77,94,.35); line-height: 1.4; }
+    .mw-alert.warn { background: rgba(255,210,79,.08); border-color: rgba(255,210,79,.35); }
     .st-note { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
     .alerts-card { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin: 12px 0; padding: 12px 14px; border-radius: 14px; background: var(--panel-2); border: 1px solid var(--line); }
     .alerts-card.on { border-color: rgba(124,255,79,.5); }
@@ -2283,7 +2295,7 @@
     if (returning(pl)) bits.push(`<span class="st-back">🔙 Back after missing ${missedRecent(pl)} game${missedRecent(pl) > 1 ? "s" : ""}</span>`);
     if (!inj && !pl.practice && !returning(pl)) bits.push(`<span class="muted">✅ Not on the injury report</span>`);
     if (pl.note && pl.note.t) bits.push(`<span class="st-note">🗞️ ${esc(pl.note.t.length > 170 ? pl.note.t.slice(0, 170).replace(/\s\S*$/, "") + "…" : pl.note.t)}</span>`);
-    return `<div class="status-line">${bits.join(" · ")}</div>`;
+    return `<div class="status-line">${bits.join(" · ")}</div>${sportOf(pl.id) === "nba" ? minutesHtml(pl) : ""}`;
   }
   const isOutStatus = st => /^(out|injured reserve|ir\b|suspen|inactive|pup)/i.test(st || "");
   const isOut = p => isOutStatus(injuryOf(p));
@@ -7446,9 +7458,65 @@
     });
   }
 
+  // =========================================================
+  // NBA MINUTES WATCH: how much he's really playing, and whether he's on a
+  // minutes restriction (from his ESPN injury note or the news feeds), or
+  // just playing short lately (coming back, or his role shrank).
+  // =========================================================
+  const MINCAP_RE = /minutes?[- ](restriction|limit|cap|count|watch)|restricted minutes|limited minutes|minutes (will|could|may|should) be (limited|monitored|managed|capped|restricted)|on a minutes|ramp(ing|ed)? (him |his minutes )?(up|back)|ramp-up|load management|(playing time|minutes) (is|are|will be) (limited|monitored|managed)|monitored minutes|won'?t play (his )?(full|normal|usual) minutes/i;
+  function minutesNews(pl) {
+    const out = [], now = Date.now();
+    const fresh = d => { const t = Date.parse(d || ""); return !t || now - t < 4 * 864e5; };
+    const pick = txt => { const s = txt.split(/(?<=[.!?])\s+/).find(x => MINCAP_RE.test(x)); return (s || txt).trim().slice(0, 220); };
+    if (pl.note && pl.note.t && MINCAP_RE.test(pl.note.t) && fresh(pl.note.d)) out.push({ t: pick(pl.note.t), d: pl.note.d, s: "ESPN injury report" });
+    const hub = (plData(pl) || {}).hub || {};
+    const last = lastName(pl.name);
+    [...(hub.nba || []), ...(hub.fantasy || [])].forEach(it => {
+      const txt = `${it.t || ""}. ${it.x || ""}`;
+      if (!fresh(it.d) || !MINCAP_RE.test(txt)) return;
+      if (!(txt.includes(pl.name) || (last && last.length > 3 && new RegExp(`\\b${escRe(last)}\\b`).test(txt) && txt.includes(teamName(pl.team).split(" ").pop())))) return;
+      if (!out.some(o => o.t === pick(txt))) out.push({ t: pick(txt), d: it.d, s: it.s || "News" });
+    });
+    return out;
+  }
+  function minutesWatch(pl) {
+    if (!pl || sportOf(pl.id) !== "nba" || !pl.games || !pl.games.length) return null;
+    const gs = pl.games.filter(g => g.min != null);
+    if (!gs.length) return null;
+    const mins = gs.map(g => g.min || 0);
+    const l5 = avgN(mins.slice(0, 5)), all = avgN(mins);
+    const base = gs.length >= 6 ? avgN(mins.slice(3)) : all;                 // his usual, before the last 3
+    const news = minutesNews(pl);
+    const capNum = (() => { for (const n of news) { const m = n.t.match(/(\d{2})(?:\s*(?:-|to)\s*(\d{2}))?\s*minutes/i); if (m) return m[2] ? `${m[1]}-${m[2]}` : m[1]; } return null; })();
+    const last = mins[0];
+    const short = base >= 18 && gs.length >= 4 && last <= base * 0.72;      // played well under his usual last time out
+    const back = typeof returning === "function" && returning(pl);
+    const starts = gs.slice(0, 5).filter(g => g.start).length;
+    return { last5: gs.slice(0, 5).map(g => ({ min: g.min || 0, opp: g.opp, start: !!g.start })), l5, all, base, news, capNum, short, back, starts, n: Math.min(5, gs.length) };
+  }
+  function minutesHtml(pl) {
+    const w = minutesWatch(pl);
+    if (!w) return "";
+    const flag = w.news.length ? "cap" : w.short ? "short" : "";
+    return `
+      <div class="mw ${flag}">
+        <div class="mw-top"><b>⏱️ Minutes</b>
+          <span class="muted small">L${w.n} avg <b>${w.l5.toFixed(1)}</b> · season ${w.all.toFixed(1)} · started ${w.starts} of ${w.n}</span></div>
+        <div class="mw-bars">${w.last5.slice().reverse().map(g => `<div class="mw-g" title="${g.min} min${g.opp ? " vs " + g.opp : ""}"><div class="mw-b ${g.min < w.base * 0.72 ? "lo" : ""}" style="height:${Math.max(6, Math.min(100, g.min / 42 * 100))}%"></div><span>${g.min}</span><i>${g.opp || ""}</i></div>`).join("")}</div>
+        ${w.news.length ? `<div class="mw-alert">🚨 <b>Minutes restriction${w.capNum ? `: about ${w.capNum} minutes` : ""}.</b> ${esc(w.news[0].t)} <span class="muted small">(${esc(w.news[0].s)}${w.news[0].d ? ", " + String(w.news[0].d).slice(0, 10) : ""})</span><div class="small">Overs are risky until he's back to full minutes. Fewer minutes means fewer chances to stack stats.</div></div>`
+          : w.short ? `<div class="mw-alert warn">⚠️ <b>Played short last game: ${w.last5[0].min} minutes</b> vs his usual ${w.base.toFixed(0)}.${w.back ? " He just came back from missing games, so he may be on a ramp-up." : " Could be foul trouble, a blowout, a minor injury or a smaller role."} Check the news before you play an Over.</div>`
+          : ""}
+      </div>`;
+  }
+
   // NBA reads for one prop: rest / back-to-backs, minutes trend, pace, defense numbers, who's out
   function nbaFactors(p, player) {
     const f = [], n = p.next || {}, gs = player.games;
+    const mw = minutesWatch(player);
+    if (mw && mw.news.length && !/Turnovers/.test(p.stat))
+      f.push({ icon: "🚨", title: `Minutes restriction${mw.capNum ? ` (about ${mw.capNum} min)` : ""}`, text: `${esc(mw.news[0].t)} He usually plays ${mw.base.toFixed(0)}. Capped minutes cap his numbers.`, lean: -1, weight: 2, short: `he's on a minutes restriction${mw.capNum ? ` (about ${mw.capNum})` : ""}` });
+    else if (mw && mw.short && !/Turnovers/.test(p.stat))
+      f.push({ icon: "⏱️", title: "Played short last game", text: `Only ${mw.last5[0].min} minutes last game vs his usual ${mw.base.toFixed(0)}.${mw.back ? " He's just back from missing games and may be ramping up." : " Check why before you play an Over."}`, lean: -1, short: `he only played ${mw.last5[0].min} minutes last game` });
     if (n.rest === 0) f.push({ icon: "😮‍💨", title: "Second night of a back-to-back", text: `${teamName(p.team)} played yesterday too. Tired legs, and teams sometimes rest guys or trim minutes. Overs are a little riskier.`, lean: -1, short: "it's a back-to-back" });
     else if (n.rest >= 2) f.push({ icon: "🔋", title: `${n.rest} days of rest`, text: `${teamName(p.team)} haven't played in ${n.rest} days. Fresh legs.`, lean: 0 });
     const oppNext = n.opp && DATA.nextGame[n.opp];
