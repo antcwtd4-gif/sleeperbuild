@@ -839,6 +839,7 @@ def _week_of(schedule, team, start_iso):
 
 
 PP_ALTS = {}   # "playerId|stat" -> every line PrizePicks posts for it (goblin, standard, demon), for Jim Bot's screenshot check
+PP_AT = {}          # "id|stat" -> when its PrizePicks line was last checked
 
 
 def prizepicks_lines(players, here, schedule=None):
@@ -999,6 +1000,7 @@ def prizepicks_lines(players, here, schedule=None):
             for p in by_name.get(key_name(prop["player"]), []):
                 found[f"{p['id']}|{stat}"].append(float(prop["line"]))
                 starts[f"{p['id']}|{stat}"] = fx.get("start")
+                PP_AT[f"{p['id']}|{stat}"] = int(fx.get("at") or 0)     # when this game's lines were last checked
     out = {}
     for k, vals in found.items():
         pid, stat = k.split("|", 1)
@@ -1623,6 +1625,7 @@ def main():
         "hub": hub,          # news headlines for the Hub page
         "ppNote": pp_note,
         "ppUpdated": pp_updated,
+        "ppAt": PP_AT,       # when each prop's PrizePicks line was last checked (epoch seconds)
     }
     # Save next to this script, so it works no matter where it's run from
     out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data.js")

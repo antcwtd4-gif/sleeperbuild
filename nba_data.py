@@ -307,7 +307,11 @@ def nba_fantasy_news():
 ODDS = "https://api.oddspapi.io/v4"
 NBA_SPORT, NBA_TOURNAMENT = 11, 132
 MONTHLY_BUDGET = 4500                    # same cap as the NFL side (plan: ~5,000)
-NBA_PULLS_AT_HOURS = [30, 12, 6, 3, 1.5, 0.75]   # each game's lines, this many hours before tip-off
+NBA_PULLS_AT_HOURS = [30, 12, 6, 4, 3, 2, 1.5, 1, 0.5]   # each game's lines, this many hours before tip-off
+# The extra close-to-tip checks (lines move most on late injury news) only run
+# while the month's requests are on pace, so the NFL side never runs short.
+NBA_EXTRA_PULLS = {4, 2, 1, 0.5}
+PP_AT = {}                               # prop -> when its line was last checked (epoch seconds)
 PP_NBA = [                               # OddsPapi market name -> our stat (order matters: combos first)
     (r"points \+ assists \+ rebounds|points \+ rebounds \+ assists", "Pts+Rebs+Asts"),
     (r"points \+ rebounds", "Pts+Rebs"),
@@ -417,7 +421,8 @@ def prizepicks_nba(players, dnum):
                 continue
             hours = (ks - now) / 3600
             prev = c["lines"].get(f["id"], {})
-            due = [h for h in NBA_PULLS_AT_HOURS if hours <= h]
+            on_pace = shared["usage"].get(month, 0) < MONTHLY_BUDGET * (datetime.now().day / 31) - 150
+            due = [h for h in NBA_PULLS_AT_HOURS if hours <= h and (on_pace or h not in NBA_EXTRA_PULLS)]
             stage = min(due) if due else None
             if not (0 < hours and stage is not None and stage < prev.get("stage", 10 ** 6)):
                 continue
@@ -469,6 +474,7 @@ def prizepicks_nba(players, dnum):
             k = f"{m[0]['id']}|{pr['stat']}"
             cands[k].append(pr["line"])
             starts[k] = v["start"]
+            PP_AT[k] = int(v.get("at") or 0)
     lines = {}
     for k, vals in cands.items():
         pid, stat = k.split("|", 1)
@@ -778,7 +784,7 @@ def main():
         "featured": featured,
         "teamInjuries": team_injuries,
         "teamRz": {},
-        "ppLines": pp_lines, "ppAlts": PP_ALTS, "ppHistory": pp_hist, "ppNote": pp_note, "ppUpdated": pp_updated,
+        "ppLines": pp_lines, "ppAlts": PP_ALTS, "ppHistory": pp_hist, "ppNote": pp_note, "ppUpdated": pp_updated, "ppAt": PP_AT,
         "hub": hub,
     }
     # Smaller file: combo stats (PRA, Pts+Rebs...) are added back by the app, and fields it never reads are dropped

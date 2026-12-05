@@ -1404,6 +1404,9 @@
     .share-img.story { max-height: 62vh; width: auto; margin: 0 auto; display: block; }
     .scan-raw { white-space: pre-wrap; font-size: 11px; max-height: 240px; overflow: auto; background: rgba(0,0,0,.3); padding: 8px; border-radius: 8px; }
     .st-back { color: var(--green); font-weight: 700; }
+    .line-age { font-size: 12px; color: var(--muted); }
+    .line-age.stale { color: var(--yellow); font-weight: 700; }
+    .line-tip { margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: rgba(255,210,79,.07); border: 1px solid rgba(255,210,79,.3); line-height: 1.4; }
     .mu { display: grid; gap: 10px; margin: 4px 0 12px; }
     .mu-sec { padding: 12px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); display: grid; gap: 6px; }
     .mu-h { font-weight: 800; }
@@ -3719,6 +3722,14 @@
 
   const newsForPlayer = pl => pl ? Object.values(news).filter(n => n.players.includes(nameKeyInj(pl.name))).sort((a, b) => new Date(b.t) - new Date(a.t)) : [];
   const newsForTeams = teams => Object.values(news).filter(n => n.teams.some(t => teams.includes(t))).sort((a, b) => new Date(b.t) - new Date(a.t));
+  // When PrizePicks' line for a prop was last checked. Lines move fast on injury news,
+  // so an old check means the app may already show a different number.
+  function lineCheck(id) {
+    const D = dataOf(id), at = D && D.ppAt && D.ppAt[id];
+    if (!at) return null;
+    const mins = Math.round((Date.now() - at * 1000) / 6e4);
+    return { at: at * 1000, mins, stale: mins >= 45 };
+  }
   function ago(t) {
     const m = Math.round((Date.now() - new Date(t)) / 6e4);
     return m < 60 ? `${Math.max(m, 1)}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
@@ -7303,6 +7314,7 @@
         <div class="line-box">
           <div class="value line-input" id="lineValue">${p.line}</div>
           <div class="stat"><span>${p.stat}</span> · <span id="lineTag">${p.yourLine ? "your line" : p.pp != null ? "PrizePicks line" : p.stat === "Sacks" || p.stat === "Anytime TD" ? "standard line" : "L5 avg"}</span></div>
+          ${(() => { const c = !p.yourLine && p.pp != null && lineCheck(p.id); return c ? `<div class="line-age ${c.stale ? "stale" : ""}" title="Lines move fast. If PrizePicks shows a different number, use − / + to set it.">🕒 checked ${ago(c.at)}${c.stale ? " · may have moved" : ""}</div>` : ""; })()}
           ${p.yourLine && p.pp != null && p.pp !== p.line ? `<button class="pp-use" data-usepp="${p.pp}">Use PrizePicks ${p.pp}</button>` : ""}
           ${(() => { const w = weekMove(p); return w ? `<div class="wk-move ${w.dir}">Opened ${w.open} · ${w.diff > 0 ? "▲ +" : "▼ "}${Math.abs(w.diff)}</div>` : ""; })()}
           <div class="adjust">
@@ -8113,7 +8125,7 @@
           <div class="leg-top">
             <div class="leg-who">${teamBadge(p)}<div>
               <b class="leg-link" data-openleg="${p.id}" data-line="${p.line}">${p.name}</b>
-              <div class="muted small">${sIcon}${leg.side} ${p.line} ${p.stat}</div>
+              <div class="muted small">${sIcon}${leg.side} ${p.line} ${p.stat}${(() => { const c = !p.yourLine && p.pp != null && lineCheck(p.id); return c ? ` · <span class="line-age ${c.stale ? "stale" : ""}">🕒 ${ago(c.at)}</span>` : ""; })()}</div>
             </div></div>
             <button class="leg-remove" data-remove="${i}">✕</button>
           </div>
@@ -8122,7 +8134,7 @@
           <div class="leg-chance"><b style="color:${chanceColor(leg.chance)}">≈${leg.chance}%</b> est. <span class="muted">· hit ${legRecord(leg)}${details[i] && details[i].adj ? ` · matchup ${details[i].adj > 0 ? "+" : "−"}${Math.abs(details[i].adj)}` : ""}</span></div>
         </div>
         </div>`;
-    }).join("") + (DATA ? slipFitHtml() : "");
+    }).join("") + (slip.length ? `<div class="line-tip small">🕒 Lines move fast, mostly on injury news. Before you play, match each line to your app. Different number? Tap the player and use <b>−</b> / <b>+</b> so Jim Bot grades the real line.</div>` : "") + (DATA ? slipFitHtml() : "");
 
     renderLiveTracker();
 
