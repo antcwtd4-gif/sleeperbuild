@@ -3909,19 +3909,41 @@
     return out;
   }
 
+  // ESPN's servers cache each address for a while. A changing ?t= makes them
+  // send the newest copy instead of one that can be 30-60 seconds old.
+  const fresh = url => url + (url.includes("?") ? "&" : "?") + "t=" + Math.floor(Date.now() / 4000);
+  let liveAt = 0;          // when live scores last came in (shown on the gamecast)
+  // The scoreboard can lag the play-by-play by a few seconds. If the play-by-play
+  // just gave us a newer score, don't let the scoreboard roll it back.
+  const keepScores = (prev, next) => {
+    Object.entries(next).forEach(([k, L]) => {
+      const o = prev[k];
+      if (!o || o.eventId !== L.eventId || !o.sumAt || Date.now() - o.sumAt > 25000 || L.state !== "in") return;
+      if (L.awayScore + L.homeScore < o.awayScore + o.homeScore) {
+        Object.assign(L, { awayScore: o.awayScore, homeScore: o.homeScore, detail: o.detail, period: o.period, sumAt: o.sumAt });
+        if (o.situation) L.situation = o.situation;
+      }
+    });
+    return next;
+  };
+  let sbBusy = false;
   async function pollScoreboard() {
+    if (sbBusy) return;
+    sbBusy = true;
     try {
-      const r = await fetch(ESPN + "/scoreboard", { cache: "no-store" });
-      live = readBoard(await r.json(), CUR);            // state "pre", "in" or "post"; clock = seconds left in the quarter
+      const r = await fetch(fresh(ESPN + "/scoreboard"), { cache: "no-store" });
+      live = keepScores(live, readBoard(await r.json(), CUR));   // state "pre", "in" or "post"; clock = seconds left in the quarter
       if (needOther()) {
-        try { liveOther = readBoard(await (await fetch(ESPN_BASE[OTHER] + "/scoreboard", { cache: "no-store" })).json(), OTHER); } catch {}
+        try { liveOther = keepScores(liveOther, readBoard(await (await fetch(fresh(ESPN_BASE[OTHER] + "/scoreboard"), { cache: "no-store" })).json(), OTHER)); } catch {}
       }
       liveError = false;
+      liveAt = Date.now();
       pollInjuries();
       if (!pollScoreboard.done) { pollScoreboard.done = true; pollSummaries(); }   // first load: get box scores right away
     } catch {
       liveError = true;
     }
+    sbBusy = false;
     renderStrip();
     refreshBoardLive();
     if (selectedGame) renderGamecast();
@@ -3982,15 +4004,43 @@
     });
   }
 
+  // The play-by-play feed carries the score and clock too, and it often runs
+  // ahead of the scoreboard: copy them over so the scorebug matches the plays.
+  function syncFromSummary(id, j) {
+    const c = j && j.header && (j.header.competitions || [])[0];
+    if (!c) return;
+    const board = eventSport[id] && eventSport[id] !== CUR ? liveOther : live;
+    const L = Object.values(board).find(x => x.eventId === id);
+    if (!L) return;
+    const home = (c.competitors || []).find(x => x.homeAway === "home"), away = (c.competitors || []).find(x => x.homeAway === "away");
+    if (home && away && home.score != null && away.score != null) {
+      L.homeScore = Number(home.score) || 0;
+      L.awayScore = Number(away.score) || 0;
+      L.sumAt = Date.now();
+    }
+    const st = c.status || {};
+    if (st.type && st.type.state && !(L.state === "post" && st.type.state === "in")) {
+      L.state = st.type.state;
+      if (st.type.shortDetail) L.detail = st.type.shortDetail;
+    }
+    if (st.period) L.period = st.period;
+    if (j.situation) L.situation = j.situation;
+  }
+  let sumBusy = false;
   async function pollSummaries() {
+    if (sumBusy) return;
+    sumBusy = true;
     await Promise.all(summaryEvents().map(async id => {
       try {
-        const r = await fetch(ESPN_BASE[eventSport[id] || CUR] + "/summary?event=" + id, { cache: "no-store" });
+        const r = await fetch(fresh(ESPN_BASE[eventSport[id] || CUR] + "/summary?event=" + id), { cache: "no-store" });
         liveSummary[id] = await r.json();
         summaryVersion++;
+        syncFromSummary(id, liveSummary[id]);
+        liveAt = Date.now();
         readInjuries(liveSummary[id]);
       } catch {}
     }));
+    sumBusy = false;
     if (selectedGame) { renderGamecast(); refreshTdBox(); }
     renderLiveTracker();
     renderMySlips();
@@ -4329,7 +4379,7 @@
 
     if (!L) {
       box.innerHTML = liveError
-        ? `<div class="gp-box gc"><h4>Live gamecast</h4><div class="muted small">Live feed isn't reachable right now. It'll try again in 30 seconds.</div></div>`
+        ? `<div class="gp-box gc"><h4>Live gamecast</h4><div class="muted small">Live feed isn't reachable right now. It'll keep trying every few seconds.</div></div>`
         : "";
       return;
     }
@@ -4347,7 +4397,8 @@
         <div class="scorebug">
           <div class="sb-team">${teamChip(g.away)}<span>${teamName(g.away)}</span><b>${L.awayScore}</b></div>
           <div class="sb-mid">${L.state === "in" ? `<span class="live">🔴 ${L.detail}</span>` : `<b>${L.detail || "Final"}</b>`}
-            ${s.downDistanceText ? `<div class="small">${s.downDistanceText}</div>` : ""}</div>
+            ${s.downDistanceText ? `<div class="small">${s.downDistanceText}</div>` : ""}
+            ${L.state === "in" && liveAt ? `<div class="muted small gc-upd">updated ${Math.max(1, Math.round((Date.now() - liveAt) / 1000))}s ago</div>` : ""}</div>
           <div class="sb-team right"><b>${L.homeScore}</b><span>${teamName(g.home)}</span>${teamChip(g.home)}</div>
         </div>
         <div class="gc-wrap">
@@ -7185,10 +7236,19 @@
     });
   })();
 
-  // Start polling. Scores every 30s, plays + stats every 20s.
+  // Start polling. While a game is live: scores every 15s, plays + stats every 10s.
+  // Otherwise every 30s / 20s. Paused while the app is in the background, and
+  // caught up the moment you come back to it.
+  const gameLiveNow = () => [live, liveOther].some(b => Object.values(b).some(L => L.state === "in"));
   pollScoreboard();
-  setInterval(pollScoreboard, 30 * 1000);
-  setInterval(pollSummaries, 20 * 1000);
+  (function sbLoop() { setTimeout(() => { if (!document.hidden) pollScoreboard(); sbLoop(); }, gameLiveNow() ? 15000 : 30000); })();
+  (function sumLoop() { setTimeout(() => { if (!document.hidden) pollSummaries(); sumLoop(); }, gameLiveNow() ? 10000 : 20000); })();
+  let lastCatchUp = 0;
+  const catchUp = () => { if (document.hidden || Date.now() - lastCatchUp < 3000) return; lastCatchUp = Date.now(); pollScoreboard(); pollSummaries(); };
+  document.addEventListener("visibilitychange", catchUp);
+  window.addEventListener("focus", catchUp);
+  window.addEventListener("pageshow", catchUp);
+  window.addEventListener("online", catchUp);
 
   // =========================================================
   // 6d. AUTO-REFRESH DATA
