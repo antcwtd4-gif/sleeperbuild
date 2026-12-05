@@ -1404,6 +1404,22 @@
     .share-img.story { max-height: 62vh; width: auto; margin: 0 auto; display: block; }
     .scan-raw { white-space: pre-wrap; font-size: 11px; max-height: 240px; overflow: auto; background: rgba(0,0,0,.3); padding: 8px; border-radius: 8px; }
     .st-back { color: var(--green); font-weight: 700; }
+    .mu { display: grid; gap: 10px; margin: 4px 0 12px; }
+    .mu-sec { padding: 12px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); display: grid; gap: 6px; }
+    .mu-h { font-weight: 800; }
+    .mu-row { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: baseline; }
+    .mu-note { padding: 7px 10px; border-radius: 10px; font-size: 13px; }
+    .mu-note.good { background: rgba(124,255,79,.08); border: 1px solid rgba(124,255,79,.3); }
+    .mu-note.bad { background: rgba(255,77,94,.08); border: 1px solid rgba(255,77,94,.3); }
+    .mu-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; text-align: center; }
+    .mu-stats > div { display: grid; padding: 8px 2px; border-radius: 10px; background: rgba(255,255,255,.03); }
+    .mu-stats b { font-size: 20px; }
+    .mu-stats span { font-size: 11px; color: var(--muted); }
+    .mu-games { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); }
+    .mu-games b { color: var(--text); }
+    .mu-rb { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 2em; gap: 8px; align-items: center; font-size: 14px; }
+    .mu-rb b { text-align: right; }
+    .mu-rb.me span:first-child { font-weight: 800; color: var(--green); }
     .mw { margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); display: grid; gap: 8px; }
     .mw.cap { border-color: var(--red); }
     .mw.short { border-color: var(--yellow); }
@@ -7300,6 +7316,7 @@
         </div>
       </div>
       ${statStripHtml(p)}
+      ${sportOf(p.playerId) === "nba" ? nbaMatchupHtml(p) : ""}
 
       ${(() => {
         const m = lineMove(p);
@@ -7507,6 +7524,88 @@
           : w.short ? `<div class="mw-alert warn">⚠️ <b>Played short last game: ${w.last5[0].min} minutes</b> vs his usual ${w.base.toFixed(0)}.${w.back ? " He just came back from missing games, so he may be on a ramp-up." : " Could be foul trouble, a blowout, a minor injury or a smaller role."} Check the news before you play an Over.</div>`
           : ""}
       </div>`;
+  }
+
+  // =========================================================
+  // NBA MATCHUP BOX on a prop: who's likely guarding him, his shot volume
+  // (points props) and the rebound battle (rebound props).
+  // =========================================================
+  const POS_WORD = { G: "guard", F: "forward", C: "center" };
+  // Best guess at his primary defender: the other team's starter at his position
+  // (who started their last game, most minutes lately). Teams switch a lot, so it's a guess.
+  function likelyDefenders(pl, opp) {
+    const D = plData(pl);
+    const avg5 = x => avgN(x.games.slice(0, 5).map(g => g.min || 0));
+    const mates = (D.players || []).filter(x => x.team === opp && x.pos === pl.pos && x.games && x.games.length);
+    const lastWk = Math.max(0, ...mates.map(x => x.games[0].week));
+    const starters = mates.filter(x => x.games[0].week === lastWk && x.games[0].start).sort((a, b) => avg5(b) - avg5(a));
+    const outStarter = mates.filter(x => isOut(x) && x.games.slice(0, 5).filter(g => g.start).length >= 3).sort((a, b) => avg5(b) - avg5(a))[0];
+    const pool = (starters.length ? starters : mates.sort((a, b) => avg5(b) - avg5(a))).filter(x => !isOut(x));
+    return { list: pool.slice(0, 2).map(x => ({ pl: x, min: avg5(x), stocks: avgN(x.games.slice(0, 5).map(g => (g.Steals || 0) + (g["Blocked Shots"] || 0))) })), outStarter };
+  }
+  const ordinal = n => { const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
+
+  function nbaMatchupHtml(p) {
+    const pl = playerById(p.playerId), n = p.next;
+    if (!pl || !n || !n.opp || sportOf(pl.id) !== "nba") return "";
+    const D = plData(pl), opp = n.opp, gs = pl.games || [];
+    const T = t => (D.teams || {})[t] || {};
+    const nT = Object.keys(D.teams || {}).length || 30;
+    const sec = [];
+
+    // 1) Who's guarding him
+    const dfn = likelyDefenders(pl, opp);
+    const allow = (((D.defAvg || {})[opp] || {})[pl.pos] || {})[p.stat];
+    const aRank = (((D.defRanks || {})[opp] || {})[pl.pos] || {})[p.stat];
+    sec.push(`<div class="mu-sec"><div class="mu-h">🛡️ Who's guarding him</div>
+      ${dfn.list.length ? dfn.list.map((d, k) => `<div class="mu-row"><span>${k ? "Also likely" : "Most likely"}: <b>${esc(d.pl.name)}</b> <span class="muted small">${opp} ${POS_WORD[d.pl.pos] || d.pl.pos}</span></span><span class="muted small">${d.min.toFixed(0)} min · ${d.stocks.toFixed(1)} stl+blk</span></div>`).join("")
+        : `<div class="muted small">Not enough ${opp} games to tell.</div>`}
+      ${dfn.outStarter ? `<div class="mu-note good">🚑 Their usual starting ${POS_WORD[pl.pos] || "player"} <b>${esc(dfn.outStarter.name)}</b> is out. Softer matchup.</div>` : ""}
+      ${allow != null ? `<div class="small">${opp} gives up <b>${allow}</b> ${p.stat} a game to ${POS_WORD[pl.pos] || pl.pos}s${aRank ? ` · <span class="${aRank <= 8 ? "miss" : aRank >= nT - 7 ? "hit" : ""}">${ordinal(aRank)} toughest of ${nT}</span>` : ""}</div>` : ""}
+      <div class="muted small">Best guess: the ${opp} starter at his position. NBA teams switch a lot, so he'll see other defenders too.</div></div>`);
+
+    // 2) Points: how many shots he's getting
+    if (/Points|Pts/.test(p.stat)) {
+      const sh = gs.filter(g => g.fga != null);
+      if (sh.length >= 3) {
+        const a = (list, k) => avgN(list.map(g => g[k] || 0));
+        const l5 = sh.slice(0, 5);
+        const pct = list => { const m = list.reduce((x, g) => x + (g.fgm || 0), 0), at = list.reduce((x, g) => x + (g.fga || 0), 0); return at && list.some(g => g.fgm != null) ? Math.round(m / at * 100) : null; };
+        const p5 = pct(l5), pAll = pct(sh);
+        const trend = a(l5, "fga") - a(sh, "fga");
+        sec.push(`<div class="mu-sec"><div class="mu-h">🏀 His shots</div>
+          <div class="mu-stats">
+            <div><b>${a(l5, "fga").toFixed(1)}</b><span>shots a game (L5)</span></div>
+            <div><b>${a(l5, "3a").toFixed(1)}</b><span>3s tried</span></div>
+            <div><b>${a(l5, "fta").toFixed(1)}</b><span>free throws</span></div>
+            <div><b>${p5 != null ? p5 + "%" : "–"}</b><span>made (L5)</span></div>
+          </div>
+          <div class="small">Season: ${a(sh, "fga").toFixed(1)} shots a game${pAll != null ? `, ${pAll}% made` : ""}. ${Math.abs(trend) >= 2 ? `<b class="${trend > 0 ? "hit" : "miss"}">Shots ${trend > 0 ? "up" : "down"} ${Math.abs(trend).toFixed(1)} a game lately.</b>` : "Shot volume is steady."}</div>
+          <div class="mu-games small">${l5.map(g => `<span>${g.opp || ""} <b>${g.Points ?? "–"}</b> pts on ${g.fga} shots</span>`).join("")}</div></div>`);
+      }
+    }
+
+    // 3) Rebounds: how much the other team misses, who grabbed them last game
+    if (/Reb/.test(p.stat)) {
+      const o = T(opp), me = T(pl.team);
+      const rows = [];
+      if (o.miss != null) rows.push(`<div class="mu-row"><span>${opp} misses <b>${o.miss}</b> shots a game</span><span class="small ${o.missRank <= 10 ? "hit" : o.missRank >= nT - 9 ? "miss" : "muted"}">${ordinal(o.missRank)} most</span></div>`);
+      if (o.oppReb != null) rows.push(`<div class="mu-row"><span>${opp} gives up <b>${o.oppReb}</b> rebounds a game</span><span class="small ${o.oppRebRank <= 10 ? "hit" : o.oppRebRank >= nT - 9 ? "miss" : "muted"}">${ordinal(o.oppRebRank)} most</span></div>`);
+      if (me.miss != null) rows.push(`<div class="mu-row"><span>${pl.team} miss <b>${me.miss}</b> a game <span class="muted small">(offensive boards)</span></span></div>`);
+      const verdict = o.missRank && o.oppRebRank ? (o.missRank <= 10 && o.oppRebRank <= 12 ? `<div class="mu-note good">📈 Lots of misses to clean up. Good spot for rebounds.</div>` : o.missRank >= nT - 9 && o.oppRebRank >= nT - 11 ? `<div class="mu-note bad">📉 ${opp} don't miss much and protect the glass. Tough spot.</div>` : "") : "";
+      // his team's last game: who got the boards
+      const lastWk = gs.length ? gs[0].week : 0;
+      const teamLast = (D.players || []).filter(x => x.team === pl.team && x.games && x.games[0] && x.games[0].week === lastWk)
+        .map(x => ({ x, r: x.games[0].Rebounds || 0, m: x.games[0].min || 0 })).sort((a, b) => b.r - a.r).slice(0, 6);
+      const totR = teamLast.reduce((s, y) => s + y.r, 0);
+      const lastGame = gs[0];
+      sec.push(`<div class="mu-sec"><div class="mu-h">🧲 Rebound battle</div>
+        ${rows.join("") || `<div class="muted small">Team rebound numbers show up after the next data update.</div>`}${verdict}
+        ${teamLast.length ? `<div class="mu-h" style="margin-top:8px">Who got the boards last game${lastGame && lastGame.opp ? ` vs ${lastGame.opp}` : ""}</div>
+          ${teamLast.map(y => `<div class="mu-rb ${y.x.id === pl.id ? "me" : ""}"><span>${esc(shortName(y.x.name))} <span class="muted small">${POS_WORD[y.x.pos] || ""} · ${y.m} min</span></span><div class="rc-bar"><div class="${y.x.id === pl.id ? "hitb" : "said"}" style="width:${teamLast[0].r ? y.r / teamLast[0].r * 100 : 0}%"></div></div><b>${y.r}</b></div>`).join("")}
+          ${totR ? `<div class="muted small">${shortName(pl.name)} grabbed ${Math.round(((teamLast.find(y => y.x.id === pl.id) || {}).r || 0) / totR * 100)}% of these.</div>` : ""}` : ""}</div>`);
+    }
+    return `<div class="mu">${sec.join("")}</div>`;
   }
 
   // NBA reads for one prop: rest / back-to-backs, minutes trend, pace, defense numbers, who's out

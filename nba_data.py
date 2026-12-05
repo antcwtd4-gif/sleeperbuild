@@ -177,7 +177,7 @@ def read_box(game_id):
                     "stl": int(num(v.get("steals"))), "blk": int(num(v.get("blocks"))),
                     "to": int(num(v.get("turnovers"))), "pm": int(num(v.get("plusMinus"))),
                     "3m": int(num(made3[0])), "3a": int(num(made3[-1])),
-                    "fga": int(num(fg[-1])), "fta": int(num(ft[-1])),
+                    "fga": int(num(fg[-1])), "fgm": int(num(fg[0])), "fta": int(num(ft[-1])),
                     "oreb": int(num(v.get("offensiveRebounds"))),
                 })
     return rows
@@ -519,9 +519,9 @@ def main():
         cache = {}
     if cache.get("season") != start.year:
         cache = {"season": start.year}
-    if cache.get("boxv") != 2:                 # v2 box scores keep offensive rebounds (for pace)
+    if cache.get("boxv") != 3:                 # v3 box scores keep made shots (for missed-shot rebound chances)
         cache.pop("boxes", None)
-        cache["boxv"] = 2
+        cache["boxv"] = 3
 
     print("NBA 1) Schedule")
     games = schedule(cache, today)
@@ -560,7 +560,7 @@ def main():
             stats = stat_line(r)
             p["games"].append({"week": wk, "day": g["day"], "opp": opp, "home": home, "margin": margin,
                                **stats, "Touches": r["min"], "min": r["min"], "start": r["start"],
-                               "fga": r["fga"], "3a": r["3a"], "fta": r["fta"], "pm": r["pm"]})
+                               "fga": r["fga"], "fgm": r.get("fgm", 0), "3a": r["3a"], "fta": r["fta"], "pm": r["pm"]})
             if r["min"] >= 10:
                 for k, v in stats.items():
                     def_totals[(opp, p["pos"])][k] += v
@@ -596,6 +596,31 @@ def main():
     for key, best_high in (("pace", True), ("ortg", True), ("drtg", False)):
         for rank, t in enumerate(sorted(adv, key=lambda t: adv[t][key], reverse=best_high), start=1):
             adv[t][key + "Rank"] = rank           # pace #1 = fastest, ortg #1 = best offense, drtg #1 = best defense
+    # ---- rebounding: missed shots are rebound chances ----
+    # miss = a team's missed field goals a game (what the OTHER team gets to rebound)
+    # reb / oppReb = rebounds a game it grabs / gives up
+    rb = defaultdict(lambda: {"g": 0, "miss": 0, "reb": 0, "oppReb": 0, "oreb": 0})
+    for gid, g in finals.items():
+        rows = boxes.get(gid) or []
+        if not rows or any("fgm" not in r for r in rows):
+            continue
+        side = {t: [r for r in rows if r["team"] == t] for t in (g["home"], g["away"])}
+        if not all(side.values()):
+            continue
+        for t, o in ((g["home"], g["away"]), (g["away"], g["home"])):
+            x = rb[t]
+            x["g"] += 1
+            x["miss"] += sum(r["fga"] - r["fgm"] for r in side[t])
+            x["reb"] += sum(r["reb"] for r in side[t])
+            x["oreb"] += sum(r.get("oreb", 0) for r in side[t])
+            x["oppReb"] += sum(r["reb"] for r in side[o])
+    for t, x in rb.items():
+        if x["g"] and t in adv:
+            adv[t].update({k: round(x[k] / x["g"], 1) for k in ("miss", "reb", "oppReb", "oreb")})
+    for key in ("miss", "reb", "oppReb"):
+        have = [t for t in adv if key in adv[t]]
+        for rank, t in enumerate(sorted(have, key=lambda t: adv[t][key], reverse=True), start=1):
+            adv[t][key + "Rank"] = rank           # 1 = most missed shots / most rebounds / gives up the most
     print(f"  pace + ratings for {len(adv)} teams")
 
     # ---- defense ranks: 1 = allows the fewest of that stat to that position ----
@@ -757,7 +782,7 @@ def main():
         "hub": hub,
     }
     # Smaller file: combo stats (PRA, Pts+Rebs...) are added back by the app, and fields it never reads are dropped
-    DROP = {"day", "Pts+Rebs+Asts", "Pts+Rebs", "Pts+Asts", "Rebs+Asts", "Blks+Stls", "Touches", "fga", "3a", "fta", "pm"}
+    DROP = {"day", "Pts+Rebs+Asts", "Pts+Rebs", "Pts+Asts", "Rebs+Asts", "Blks+Stls", "Touches", "pm"}
     for p in data["players"]:
         p["games"] = [{k: v for k, v in g.items() if k not in DROP} for g in p["games"]]
     with open(os.path.join(HERE, "nba.js"), "w", encoding="utf-8") as f:
