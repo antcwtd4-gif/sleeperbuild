@@ -28,9 +28,12 @@ for mid, m in pp.items():
 print("market-level keys:", sorted({k for m in pp.values() for k in m.keys()}))
 print("leg keys:", sorted({k for v in legs.values() for _, _, l in v for k in l.keys()}))
 import re
+def proj(l):
+    m = re.search(r"projections=(\d+)", l.get("betslip") or "")
+    return m.group(1) if m else "-"
 for (name, mk), v in sorted(legs.items(), key=lambda x: (str(x[0][0]), str(x[0][1]))):
-    over = [(h, l) for h, side, l in v if str(side).lower().startswith("over") or side is None]
-    act = [(h, re.search(r"projections=(\d+)", l.get("betslip") or "") and re.search(r"projections=(\d+)", l["betslip"]).group(1)) for h, l in over if l.get("active")]
-    projs = sorted({str(re.search(r"projections=(\d+)", l.get("betslip") or "x=0").group(0)) for h, l in over})
+    over = [(h, l) for h, side, l in v if side is None or str(side).lower().startswith("over")]
+    act = [(h, proj(l)) for h, l in over if l.get("active")]
+    projs = sorted({proj(l) for h, l in over})
     newest = sorted(over, key=lambda x: x[1].get("bookmakerChangedAt") or "")[-3:]
-    print(f"{name} | {mk} | ACTIVE {act} | {len(over)} lines, {len(projs)} projection ids | newest {[ (h, l.get('active'), (l.get('bookmakerChangedAt') or '')[5:16]) for h, l in newest]}")
+    print(f"{name} | {mk} | ACTIVE {act} | {len(over)} lines, {len(projs)} projection ids | newest {[(h, l.get('active'), (l.get('bookmakerChangedAt') or '')[5:16]) for h, l in newest]}")
