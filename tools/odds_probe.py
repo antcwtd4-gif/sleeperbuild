@@ -1,5 +1,6 @@
-"""One-time check: does OddsPapi carry PrizePicks NBA props? (~5 requests)"""
+"""One-time check: how does OddsPapi mark PrizePicks goblin / standard / demon NFL lines? (~3 requests)"""
 import json, os, urllib.request, urllib.parse
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 KEY = os.environ["ODDSPAPI_KEY"].strip()
 BASE = "https://api.oddspapi.io/v4"
@@ -8,40 +9,28 @@ def call(path, **p):
     with urllib.request.urlopen(urllib.request.Request(f"{BASE}{path}?{urllib.parse.urlencode(p)}", headers={"User-Agent": "sleeperbuild"}), timeout=40) as r:
         return json.loads(r.read().decode())
 items = lambda x, k: x if isinstance(x, list) else x.get(k, x.get("data", []))
-sports = items(call("/sports"), "sports")
-bb = [s for s in sports if "basket" in json.dumps(s).lower()]
-print("basketball sports:", json.dumps(bb)[:300])
-sid = bb[0].get("sportId", bb[0].get("id"))
-tours = items(call("/tournaments", sportId=sid), "tournaments")
-nba = [t for t in tours if str(t.get("tournamentName", t.get("name", ""))).strip().upper() == "NBA" or "nba" == str(t.get("tournamentSlug", "")).lower()]
-print("NBA tournament:", json.dumps(nba)[:400])
-tid = nba[0].get("tournamentId", nba[0].get("id"))
 now = datetime.now(timezone.utc)
-fx = items(call("/fixtures", sportId=sid, tournamentId=tid, **{"from": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "to": (now + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")}), "fixtures")
-print("fixtures next 2 days:", len(fx), json.dumps(fx[:1])[:500])
+fx = items(call("/fixtures", sportId=14, tournamentId=31, **{"from": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "to": (now + timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%SZ")}), "fixtures")
 f = next((x for x in fx if x.get("hasOdds")), fx[0])
+print("game:", f.get("participant1Name"), "vs", f.get("participant2Name"), f.get("startTime"))
 odds = call("/odds", fixtureId=f["fixtureId"], bookmakers="prizepicks")
-pp = ((odds.get("bookmakerOdds") or {}).get("prizepicks") or {}).get("markets") or {}
-print("prizepicks markets for", f.get("participant1Name"), "vs", f.get("participant2Name"), ":", len(pp))
-mids = list(pp.keys())
-players = set()
+book = (odds.get("bookmakerOdds") or {}).get("prizepicks") or {}
+print("bookmaker keys:", list(book.keys()))
+pp = book.get("markets") or {}
+cat = {str(m.get("marketId", m.get("id"))): m for m in items(call("/markets"), "markets")}
+legs = defaultdict(list)   # (player, market name) -> [(line, outcome name, leg)]
 for mid, m in pp.items():
+    info = cat.get(str(mid), {})
+    outs = {str(o.get("outcomeId", o.get("id"))): o.get("outcomeName") or o.get("name") for o in info.get("outcomes") or []}
     for oid, o in (m.get("outcomes") or {}).items():
         for plid, leg in (o.get("players") or {}).items():
-            players.add(leg.get("playerName"))
-print("players with lines:", len(players), sorted(p for p in players if p)[:12])
-print("market ids sample:", mids[:15])
-sample = next(iter(pp.values()), {})
-print("sample market:", json.dumps(sample)[:600])
-cat = items(call("/markets"), "markets")
-byid = {str(m.get("marketId", m.get("id"))): m for m in cat}
-names = {}
-for mid in pp:
-    m = byid.get(str(mid), {})
-    nm = m.get("marketName") or m.get("name")
-    names.setdefault(nm, []).append(m.get("handicap"))
-for nm, hs in sorted(names.items(), key=lambda x: str(x[0])):
-    print("MARKET:", nm, "| lines:", sorted(h for h in hs if h is not None)[:8])
-# mainLine flag: how many legs are marked main
-mains = sum(1 for m in pp.values() for o in (m.get("outcomes") or {}).values() for l in (o.get("players") or {}).values() if l.get("mainLine"))
-print("legs marked mainLine:", mains)
+            legs[(leg.get("playerName"), info.get("marketName") or info.get("name"))].append((info.get("handicap"), outs.get(str(oid)), leg))
+print("market-level keys:", sorted({k for m in pp.values() for k in m.keys()}))
+print("leg keys:", sorted({k for v in legs.values() for _, _, l in v for k in l.keys()}))
+multi = [(k, v) for k, v in legs.items() if len({h for h, _, _ in v}) > 1]
+single = [(k, v) for k, v in legs.items() if len({h for h, _, _ in v}) == 1]
+print(f"props: {len(legs)} · with 2+ lines: {len(multi)} · with 1 line: {len(single)}")
+for (name, mk), v in (multi[:4] + single[:3]):
+    print("\n==", name, "|", mk)
+    for h, side, leg in sorted(v, key=lambda x: (x[0] or 0, str(x[1]))):
+        print("  ", h, side, json.dumps(leg)[:700])

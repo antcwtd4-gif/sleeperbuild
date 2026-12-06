@@ -1,5 +1,5 @@
-# Manual only: one-time check of OddsPapi's NBA PrizePicks coverage (~5 requests).
-name: OddsPapi NBA check
+# Manual only: one-time check of how OddsPapi marks PrizePicks lines (~3 requests).
+name: OddsPapi line check
 on: workflow_dispatch
 jobs:
   probe:
