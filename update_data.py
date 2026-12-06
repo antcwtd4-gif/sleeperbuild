@@ -1580,6 +1580,26 @@ def main():
     except Exception:
         pp_before = None
     print(f"  {pp_note}")
+
+    # Featured players, take 2: once PrizePicks has posted a team's lines, the
+    # guys with a real line come first (a backup QB starting tonight beats the
+    # starter who isn't on the board). Teams with no lines yet keep usage order.
+    try:
+        has_line = {k.split("|", 1)[0] for k in pp_lines}
+        swapped = []
+        for (team, pos), group in by_team.items():
+            if not any(p["id"] in has_line for p in by_team.get((team, "QB"), []) + by_team.get((team, "WR"), [])):
+                continue                                       # this team's lines aren't up yet
+            before = group[:how_many[pos]]
+            ranked = sorted(group, key=lambda p: (p["id"] in has_line, p["usage"]), reverse=True)
+            after = [p for p in ranked[:how_many[pos]] if p["id"] in has_line or p in before]
+            if {p["id"] for p in after} != {p["id"] for p in before}:
+                featured[team] = [i for i in featured[team] if i not in {p["id"] for p in before}] + [p["id"] for p in after]
+                swapped += [f"{team} {pos}: {', '.join(p['name'] for p in after)} (was {', '.join(p['name'] for p in before)})"]
+        if swapped:
+            print("  featured players with real lines first:\n    " + "\n    ".join(swapped))
+    except Exception as err:
+        print(f"  featured re-check didn't work ({err})")
     try:
         pp_history = update_line_history(here, season, players, schedule, pp_lines, pp_starts, pp_backfilled, pp_before)
     except Exception as err:
