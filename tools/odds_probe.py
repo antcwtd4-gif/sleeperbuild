@@ -27,10 +27,10 @@ for mid, m in pp.items():
             legs[(leg.get("playerName"), info.get("marketName") or info.get("name"))].append((info.get("handicap"), outs.get(str(oid)), leg))
 print("market-level keys:", sorted({k for m in pp.values() for k in m.keys()}))
 print("leg keys:", sorted({k for v in legs.values() for _, _, l in v for k in l.keys()}))
-multi = [(k, v) for k, v in legs.items() if len({h for h, _, _ in v}) > 1]
-single = [(k, v) for k, v in legs.items() if len({h for h, _, _ in v}) == 1]
-print(f"props: {len(legs)} · with 2+ lines: {len(multi)} · with 1 line: {len(single)}")
-for (name, mk), v in (multi[:4] + single[:3]):
-    print("\n==", name, "|", mk)
-    for h, side, leg in sorted(v, key=lambda x: (x[0] or 0, str(x[1]))):
-        print("  ", h, side, json.dumps(leg)[:700])
+import re
+for (name, mk), v in sorted(legs.items(), key=lambda x: (str(x[0][0]), str(x[0][1]))):
+    over = [(h, l) for h, side, l in v if str(side).lower().startswith("over") or side is None]
+    act = [(h, re.search(r"projections=(\d+)", l.get("betslip") or "") and re.search(r"projections=(\d+)", l["betslip"]).group(1)) for h, l in over if l.get("active")]
+    projs = sorted({str(re.search(r"projections=(\d+)", l.get("betslip") or "x=0").group(0)) for h, l in over})
+    newest = sorted(over, key=lambda x: x[1].get("bookmakerChangedAt") or "")[-3:]
+    print(f"{name} | {mk} | ACTIVE {act} | {len(over)} lines, {len(projs)} projection ids | newest {[ (h, l.get('active'), (l.get('bookmakerChangedAt') or '')[5:16]) for h, l in newest]}")
