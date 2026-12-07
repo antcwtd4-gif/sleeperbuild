@@ -6520,7 +6520,7 @@
   function accountCardHtml() {
     if (!profilesReady) return "";
     if (!account) return `<div class="alerts-card acct-card"><div><b>☁️ Sync your slips</b>
-      <div class="muted small">Sign in with Google and your slips, record and avatar follow you to every phone and computer. Free, no new password.</div></div>
+      <div class="muted small">Sign in with Google and your slips, record and avatar follow you to every phone and computer. Free, no new password. <a href="privacy.html" class="link-btn" target="_blank" rel="noopener">Privacy</a></div></div>
       <div id="gsiBtn" class="gsi-btn"></div></div>`;
     const u = account.user || {};
     const when = account.synced ? new Date(account.synced).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
