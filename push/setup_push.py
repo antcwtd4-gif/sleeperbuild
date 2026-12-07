@@ -9,6 +9,7 @@ to be clicked on Cloudflare's site:
   4. turns on its free workers.dev web address
   5. turns on its 10-minute timer that starts the site update (needs the
      GH_DISPATCH_TOKEN secret; see README)
+  6. turns on profiles (Sign in with Google) when the GOOGLE_CLIENT_ID secret is set
 Writes the server's address to push_url.txt for the app and notify.py.
 Without the secret, it does nothing.
 """
@@ -93,8 +94,9 @@ def main():
     auth = auth_secret(token)
     gh_token = os.environ.get("GH_DISPATCH_TOKEN", "").strip()
     gh_repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    google_id = os.environ.get("GOOGLE_CLIENT_ID", "").strip()     # turns on Sign in with Google (see README)
     fingerprint = hashlib.sha256(code + auth.encode() + state["kv"].encode()
-                                 + gh_token.encode() + gh_repo.encode()).hexdigest()
+                                 + gh_token.encode() + gh_repo.encode() + google_id.encode()).hexdigest()
     if state.get("deployed") != fingerprint:
         meta = {
             "main_module": "worker.js",
@@ -109,6 +111,8 @@ def main():
                 {"type": "secret_text", "name": "GH_TOKEN", "text": gh_token},
                 {"type": "plain_text", "name": "GH_REPO", "text": gh_repo},
             ]
+        if google_id:
+            meta["bindings"] += [{"type": "plain_text", "name": "GOOGLE_CLIENT_ID", "text": google_id}]
         body, ctype = multipart([
             ("metadata", None, "application/json", json.dumps(meta).encode()),
             ("worker.js", "worker.js", "application/javascript+module", code),

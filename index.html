@@ -1452,6 +1452,11 @@
     .st-note { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
     .alerts-card { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin: 12px 0; padding: 12px 14px; border-radius: 14px; background: var(--panel-2); border: 1px solid var(--line); }
     .alerts-card.on { border-color: rgba(124,255,79,.5); }
+    .acct-card { flex-wrap: wrap; }
+    .acct-who { display: flex; gap: 10px; align-items: center; min-width: 0; }
+    .acct-pic { width: 36px; height: 36px; border-radius: 50%; flex: none; border: 2px solid rgba(124,255,79,.6); }
+    .acct-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .gsi-btn { min-height: 44px; flex-shrink: 0; }
     .link-btn { background: none; border: none; color: var(--green); font-weight: 800; text-decoration: underline; cursor: pointer; padding: 0 2px; font-size: 12px; }
     .alerts-on-btn, .alerts-off-btn { flex-shrink: 0; padding: 9px 14px; border-radius: 999px; font-weight: 800; cursor: pointer; border: 1px solid var(--green); }
     .alerts-on-btn { background: var(--green); color: #0b0d12; }
@@ -2269,6 +2274,7 @@
   function save(key, value) {
     try { localStorage.setItem(skey(key), JSON.stringify(value)); } catch {}
     if (key === "tracked" && typeof syncAlertsSoon === "function") try { syncAlertsSoon(); } catch {}
+    if ((key === "tracked" || key === "me") && typeof profileSyncSoon === "function") try { profileSyncSoon(); } catch {}
   }
 
   // =========================================================
@@ -5398,7 +5404,7 @@
         <div class="pc-ach">${sc.ach.map(a => `<div class="ach ${a.got ? "got" : ""}" title="${a.how}"><span class="ach-ico">${a.ico}</span><b>${a.name}</b><span class="muted">${a.got ? "Unlocked" : a.how}</span></div>`).join("")}</div>
       </div>`;
   }
-  function saveMe() { save("me", me); }
+  function saveMe() { meAt = Date.now(); save("meAt", meAt); save("me", me); }
 
   const PROFILE_ICON = `<svg class="pf-ico" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true"><circle cx="12" cy="8" r="4.2" fill="currentColor"/><path d="M3.8 21c.6-4.3 4-7 8.2-7s7.6 2.7 8.2 7z" fill="currentColor"/></svg>`;
   let msView = "active";              // "active" = My Slips, "profile" = record + history
@@ -5609,9 +5615,10 @@
         <button class="back-btn" data-back title="Back" aria-label="Back">‹</button>
         <div class="gp-head">
           <div><h2>${PROFILE_ICON} Your Profile</h2>
-            <div class="muted small">Your record and every slip that's finished. Saved on this phone.</div></div>
+            <div class="muted small">Your record and every slip that's finished. ${account ? "Synced to every device you sign in on." : "Saved on this device."}</div></div>
           <button class="new-slip-btn" data-msview="active">🎯 My Slips${active.length ? ` (${active.length})` : ""}</button>
         </div>
+        ${accountCardHtml()}
         ${playerCardHtml()}
         ${reportCardHtml()}
         ${recordHtml() || `<div class="ms-empty">No finished slips yet. Track a slip with <b>📌 Track this slip</b>. When it cashes or loses, it moves here and counts toward your record.</div>`}
@@ -5624,6 +5631,7 @@
             <button class="ms-tab ${histFilter === "lost" ? "on" : ""}" data-histf="lost">❌ Lost ${lost}</button>
           </div>
           <div class="ms-list">${list.map(x => msCardHtml(x.t, x.s, true)).join("") || `<div class="muted small">Nothing here yet.</div>`}</div>` : ""}`;
+      if (profilesReady && !account) drawGoogleButton();
     } else {
       box.innerHTML = `
         <button class="back-btn" data-back title="Back" aria-label="Back">‹</button>
@@ -6390,6 +6398,143 @@
     return `<div class="alerts-card on"><div><b>🔔 Alerts are on</b>${!synced ? ` <span style="color:var(--yellow);font-size:12px">· not connected yet <button class="link-btn" data-alertson>retry</button></span>` : ""}<div class="al-prefs">${t("legs", "✅ Legs & slips")}${t("pregame", "🏈 Pregame check")}${t("injuries", "🚫 Injuries")}${t("lines", "📉 Line moves")}</div>
       <div class="muted small">Checked every 10–20 min during games. <button class="link-btn" data-alerttest>📨 Send me a test</button> · <button class="link-btn" data-alertlocal>🔔 Test on this phone</button></div></div><button class="alerts-off-btn" data-alertsoff>Turn off</button></div>`;
   }
+
+  // ---- Profiles: Sign in with Google, so your slips follow you to every device ----
+  // The alerts server keeps one copy per person. Every device sends what it has,
+  // the server merges it with its copy and sends back the result, so a slip
+  // tracked on your phone shows up on your computer and the other way round.
+  const GOOGLE_CLIENT_ID = "__GOOGLE_CLIENT_ID__";
+  const profilesReady = alertsReady && /\.apps\.googleusercontent\.com$/.test(GOOGLE_CLIENT_ID);
+  var account = load("account", null);            // { session, user: { name, picture }, synced, syncError }
+  var trackedDeleted = load("trackedDeleted", {}); // slip id -> when you deleted it, so other devices drop it too
+  var meAt = load("meAt", 0);                      // when you last changed your name/avatar
+  var profileBusy = false, profileAgain = false, profileTimer = null;
+
+  // Same rules as the server: a slip deleted anywhere stays deleted, a leg's
+  // result is kept from whichever copy settled it, the newer profile wins.
+  function mergeProfile(a, b) {
+    a = a || {}; b = b || {};
+    const now = Date.now(), deleted = {};
+    for (const d of [a.deleted, b.deleted]) for (const [id, t] of Object.entries(d && typeof d === "object" ? d : {}))
+      if (typeof t === "number" && now - t < 180 * 86400e3) deleted[id] = Math.max(deleted[id] || 0, t);
+    const ok = t => t && typeof t === "object" && typeof t.id === "string" && Array.isArray(t.legs);
+    const byId = new Map();
+    for (const list of [a.tracked, b.tracked]) for (const t of (Array.isArray(list) ? list : []).filter(ok)) {
+      if (deleted[t.id]) continue;
+      const have = byId.get(t.id);
+      if (!have) { byId.set(t.id, t); continue; }
+      const [base, other] = (t.upd || 0) > (have.upd || 0) ? [t, have] : [have, t];
+      const legs = base.legs.map((l, i) => {
+        const o = other.legs[i];
+        if (!o || o.id !== l.id) return l;
+        return { ...l, result: l.result || o.result, week: l.week ?? o.week };
+      });
+      byId.set(t.id, { ...base, legs });
+    }
+    const tracked = [...byId.values()].sort((x, y) => (y.created || 0) - (x.created || 0)).slice(0, 2000);
+    const newer = (b.meAt || 0) > (a.meAt || 0) ? b : a;
+    return { tracked, deleted, me: newer.me || a.me || b.me || null, meAt: Math.max(a.meAt || 0, b.meAt || 0) };
+  }
+
+  function profileSyncSoon() {
+    clearTimeout(profileTimer);
+    profileTimer = setTimeout(() => { try { profileSync(); } catch {} }, 2500);
+  }
+  async function profileSync() {
+    if (!profilesReady || !account) return;
+    if (profileBusy) { profileAgain = true; return; }
+    profileBusy = true;
+    try {
+      const r = await fetch(PUSH_URL + "/me", { method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + account.session },
+        body: JSON.stringify({ tracked, deleted: trackedDeleted, me, meAt }) });
+      if (r.status === 401) {
+        account = null; save("account", null);
+        toast("☁️ You've been signed out. Sign in again on your Profile to keep your slips synced.", "info");
+        renderMySlips(); return;
+      }
+      if (!r.ok) throw new Error("server said " + r.status);
+      const cloud = await r.json();
+      // anything you changed on this device while that was on its way stays too
+      const m = mergeProfile(cloud, { tracked, deleted: trackedDeleted, me, meAt });
+      const changed = JSON.stringify(m.tracked) !== JSON.stringify(tracked);
+      const meChanged = m.me && m.meAt > meAt;
+      trackedDeleted = m.deleted; localStorage.setItem("trackedDeleted", JSON.stringify(trackedDeleted));
+      if (changed) { tracked = m.tracked; localStorage.setItem("tracked", JSON.stringify(tracked)); syncAlertsSoon(); }
+      if (meChanged) { Object.assign(me, m.me); meAt = m.meAt; localStorage.setItem("me", JSON.stringify(me)); localStorage.setItem("meAt", JSON.stringify(meAt)); }
+      account.synced = Date.now(); delete account.syncError; save("account", account);
+      if (changed || meChanged) { fixTrackedWeeks(); renderMySlips(); }
+      else if (msView === "profile") renderMySlips();
+    } catch (err) {
+      if (account) { account.syncError = String(err && err.message || err).slice(0, 60); save("account", account); }
+    } finally {
+      profileBusy = false;
+      if (profileAgain) { profileAgain = false; profileSyncSoon(); }
+    }
+  }
+
+  // Google's sign-in button (their script only loads once you open your Profile signed out)
+  let gsiLoading = null, gsiInit = false;
+  function loadGoogle() {
+    if (window.google && google.accounts && google.accounts.id) return Promise.resolve();
+    return gsiLoading || (gsiLoading = new Promise((res, rej) => {
+      const s = document.createElement("script");
+      s.src = "https://accounts.google.com/gsi/client"; s.async = true;
+      s.onload = res; s.onerror = () => { gsiLoading = null; rej(new Error("couldn't reach Google")); };
+      document.head.appendChild(s);
+    }));
+  }
+  async function drawGoogleButton() {
+    const el = document.getElementById("gsiBtn");
+    if (!el || account || el.dataset.drawn) return;
+    el.dataset.drawn = "1";
+    try { await loadGoogle(); }
+    catch { el.innerHTML = `<span class="muted small">Couldn't reach Google. Check your connection.</span>`; return; }
+    if (!gsiInit) {
+      google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: onGoogleSignIn, use_fedcm_for_button: true });
+      gsiInit = true;
+    }
+    google.accounts.id.renderButton(el, { theme: "filled_black", size: "large", shape: "pill", text: "signin_with" });
+  }
+  async function onGoogleSignIn(resp) {
+    try {
+      const r = await fetch(PUSH_URL + "/auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credential: resp.credential }) });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(b.error || "server said " + r.status);
+      account = { session: b.session, user: b.user || {}, synced: 0 };
+      save("account", account);
+      toast(`☁️ Signed in as <b>${esc(account.user.name || "you")}</b>. Syncing your slips…`, "hit");
+      renderMySlips();
+      await profileSync();
+      if (!me.name && account.user.name) { me.name = account.user.name.split(" ")[0].slice(0, 16); saveMe(); renderMySlips(); }
+    } catch (err) {
+      toast("Sign-in didn't work: " + esc(String(err && err.message || err)), "miss");
+    }
+  }
+  function signOut() {
+    account = null; save("account", null);
+    try { google.accounts.id.disableAutoSelect(); } catch {}
+    toast("Signed out. Your slips stay on this device, they just stop syncing.", "info");
+    renderMySlips();
+  }
+  function accountCardHtml() {
+    if (!profilesReady) return "";
+    if (!account) return `<div class="alerts-card acct-card"><div><b>☁️ Sync your slips</b>
+      <div class="muted small">Sign in with Google and your slips, record and avatar follow you to every phone and computer. Free, no new password.</div></div>
+      <div id="gsiBtn" class="gsi-btn"></div></div>`;
+    const u = account.user || {};
+    const when = account.synced ? new Date(account.synced).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
+    return `<div class="alerts-card on acct-card"><div class="acct-who">${u.picture ? `<img src="${esc(u.picture)}" alt="" class="acct-pic" referrerpolicy="no-referrer">` : ""}
+      <div><b>☁️ Synced as ${esc(u.name || "you")}</b><div class="muted small">${account.syncError ? `⚠️ Last sync didn't work (${esc(account.syncError)}).` : when ? `Last synced ${when}.` : "Syncing…"} Your slips follow you to every device.</div></div></div>
+      <div class="acct-btns"><button class="alerts-off-btn" data-syncnow>🔄 Sync</button><button class="alerts-off-btn" data-signout>Sign out</button></div></div>`;
+  }
+  document.addEventListener("click", e => {
+    if (e.target.closest("[data-signout]")) signOut();
+    if (e.target.closest("[data-syncnow]")) { toast("🔄 Syncing…", "info"); profileSync(); }
+  });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && account) profileSync(); });
+  if (profilesReady && account) setTimeout(() => profileSync(), 2000);
+
   document.addEventListener("click", e => {
     if (e.target.closest("[data-alertson]")) turnOnAlerts();
     if (e.target.closest("[data-alertsoff]")) turnOffAlerts();
@@ -6501,7 +6646,7 @@
     const del = e.target.closest("[data-delslip]");
     if (del) {
       const t = tracked.find(x => x.id === del.dataset.delslip);
-      if (t && confirmInline(del)) { tracked = tracked.filter(x => x !== t); save("tracked", tracked); renderMySlips(); }
+      if (t && confirmInline(del)) { trackedDeleted[t.id] = Date.now(); save("trackedDeleted", trackedDeleted); tracked = tracked.filter(x => x !== t); save("tracked", tracked); renderMySlips(); }
       return;
     }
     const bd = e.target.closest("[data-breakdown]");

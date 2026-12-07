@@ -7,7 +7,14 @@
 // and sends the notifications. This server makes its own push keys the first
 // time it runs and keeps them in its storage.
 //
-// Open to the app:     GET /vapid (public key), POST /sync, POST /off
+// Profiles (Sign in with Google): the app sends Google's sign-in pass to
+// POST /auth, this server checks it with Google's public keys and hands back a
+// 60-day session. With that session, GET /me and POST /me read and merge that
+// person's slips and profile, so they follow them to every device. Nothing is
+// kept but Google's account number for them, their name and their CrazyBuild data.
+//
+// Open to the app:     GET /vapid (public key), POST /sync, POST /off,
+//                      POST /auth, GET /me, POST /me, POST /me/delete
 // Updater only (AUTH): GET /devices, GET /keys, POST /drop
 // Status:              GET /timer (when the 10-minute timer last started an update)
 //
@@ -18,6 +25,8 @@
 
 const MAX_BODY = 60_000;              // one phone's slips, as text
 const KEEP_DAYS = 60;                 // a phone that stops syncing is forgotten after this
+const MAX_PROFILE = 2_000_000;        // one person's whole slip history, as text
+const SESSION_DAYS = 60;              // stay signed in this long on each device
 
 export default {
   async scheduled(event, env, ctx) {
@@ -88,6 +97,38 @@ export default {
         return json({ ok: true });
       }
 
+      // ---------- profiles ----------
+      if (url.pathname === "/auth" && req.method === "POST") {
+        if (!env.GOOGLE_CLIENT_ID) return json({ error: "sign-in isn't set up yet" }, 503);
+        const b = await req.json();
+        const g = await checkGoogle(String(b.credential || ""), env);
+        if (!g) return json({ error: "Google sign-in didn't check out" }, 401);
+        const user = { name: String(g.name || g.given_name || "").slice(0, 40), picture: String(g.picture || "").slice(0, 300) };
+        const doc = (await env.KV.get("user:" + g.sub, "json")) || { tracked: [], deleted: {}, me: null, meAt: 0 };
+        doc.user = user; doc.seen = Date.now();
+        await env.KV.put("user:" + g.sub, JSON.stringify(doc));
+        return json({ session: await makeSession(g.sub, env), user });
+      }
+
+      if (url.pathname === "/me" || url.pathname === "/me/delete") {
+        const sub = await readSession(req.headers.get("Authorization"), env);
+        if (!sub) return json({ error: "signed out" }, 401);
+        const key = "user:" + sub;
+        if (url.pathname === "/me/delete" && req.method === "POST") { await env.KV.delete(key); return json({ ok: true }); }
+        const doc = (await env.KV.get(key, "json")) || { tracked: [], deleted: {}, me: null, meAt: 0 };
+        if (req.method === "POST") {
+          const text = await req.text();
+          if (text.length > MAX_PROFILE) return json({ error: "too big" }, 413);
+          const merged = mergeProfile(doc, JSON.parse(text));
+          merged.user = doc.user; merged.seen = doc.seen;
+          // only write when something changed (the free plan allows ~1,000 writes a day)
+          const same = ["tracked", "deleted", "me", "meAt"].every(k => JSON.stringify(merged[k] ?? null) === JSON.stringify(doc[k] ?? null));
+          if (!same) await env.KV.put(key, JSON.stringify(merged));
+          return json(merged);
+        }
+        return json(doc);
+      }
+
       if (url.pathname === "/off" && req.method === "POST") {
         const b = await req.json();
         if (validId(b.id)) await env.KV.delete("dev:" + b.id);
@@ -136,6 +177,84 @@ export default {
 const validId = id => typeof id === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(id);
 
 const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+// ---------- Sign in with Google ----------
+const fromB64url = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+const enc = s => new TextEncoder().encode(s);
+let googleKeys = null, googleKeysAt = 0;
+
+// Checks Google's sign-in pass (an ID token): signed by Google, made for this
+// app, not expired. Returns who it is, or null.
+async function checkGoogle(token, env) {
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  let head, body;
+  try { head = JSON.parse(new TextDecoder().decode(fromB64url(parts[0]))); body = JSON.parse(new TextDecoder().decode(fromB64url(parts[1]))); }
+  catch { return null; }
+  if (head.alg !== "RS256" || !head.kid) return null;
+  if (!googleKeys || Date.now() - googleKeysAt > 3600e3 || !googleKeys.some(k => k.kid === head.kid)) {
+    const r = await fetch("https://www.googleapis.com/oauth2/v3/certs");
+    if (!r.ok) return null;
+    googleKeys = (await r.json()).keys || []; googleKeysAt = Date.now();
+  }
+  const jwk = googleKeys.find(k => k.kid === head.kid);
+  if (!jwk) return null;
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, fromB64url(parts[2]), enc(parts[0] + "." + parts[1]));
+  if (!ok) return null;
+  if (!["accounts.google.com", "https://accounts.google.com"].includes(body.iss)) return null;
+  if (body.aud !== env.GOOGLE_CLIENT_ID) return null;
+  if (!body.sub || !(body.exp * 1000 > Date.now())) return null;
+  return body;
+}
+
+// Our own session: "who + when it runs out", signed with a key only this server has
+async function sessionKey(env) {
+  return crypto.subtle.importKey("raw", enc("crazybuild-session:" + env.AUTH), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+async function makeSession(sub, env) {
+  const part = b64url(enc(JSON.stringify({ sub, exp: Date.now() + SESSION_DAYS * 86400e3 })));
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await sessionKey(env), enc(part)));
+  return part + "." + b64url(sig);
+}
+async function readSession(header, env) {
+  const m = /^Bearer ([\w-]+)\.([\w-]+)$/.exec(header || "");
+  if (!m || !env.AUTH) return null;
+  let ok = false;
+  try { ok = await crypto.subtle.verify("HMAC", await sessionKey(env), fromB64url(m[2]), enc(m[1])); } catch { ok = false; }
+  if (!ok) return null;
+  try {
+    const s = JSON.parse(new TextDecoder().decode(fromB64url(m[1])));
+    return s.exp > Date.now() && typeof s.sub === "string" ? s.sub : null;
+  } catch { return null; }
+}
+
+// Two copies of someone's data (this server's + a device's) -> one.
+// Same rules as the app's mergeProfile: a slip deleted anywhere stays deleted,
+// a leg's result is kept from whichever copy settled it, the newer profile wins.
+function mergeProfile(a, b) {
+  a = a || {}; b = b || {};
+  const now = Date.now(), deleted = {};
+  for (const d of [a.deleted, b.deleted]) for (const [id, t] of Object.entries(d && typeof d === "object" ? d : {}))
+    if (typeof t === "number" && now - t < 180 * 86400e3) deleted[id] = Math.max(deleted[id] || 0, t);
+  const ok = t => t && typeof t === "object" && typeof t.id === "string" && Array.isArray(t.legs);
+  const byId = new Map();
+  for (const list of [a.tracked, b.tracked]) for (const t of (Array.isArray(list) ? list : []).filter(ok)) {
+    if (deleted[t.id]) continue;
+    const have = byId.get(t.id);
+    if (!have) { byId.set(t.id, t); continue; }
+    const [base, other] = (t.upd || 0) > (have.upd || 0) ? [t, have] : [have, t];
+    const legs = base.legs.map((l, i) => {
+      const o = other.legs[i];
+      if (!o || o.id !== l.id) return l;
+      return { ...l, result: l.result || o.result, week: l.week ?? o.week };
+    });
+    byId.set(t.id, { ...base, legs });
+  }
+  const tracked = [...byId.values()].sort((x, y) => (y.created || 0) - (x.created || 0)).slice(0, 2000);
+  const newer = (b.meAt || 0) > (a.meAt || 0) ? b : a;
+  return { tracked, deleted, me: newer.me || a.me || b.me || null, meAt: Math.max(a.meAt || 0, b.meAt || 0) };
+}
 
 // The push keys (VAPID): made once, then kept in storage
 async function keys(env) {

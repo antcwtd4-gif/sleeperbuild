@@ -44,6 +44,8 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       # Lets the alerts server start this update every 10 minutes (see README)
       GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
+      # Profiles: the Google sign-in app ID (see README, "Sign in with Google")
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
     steps:
       - uses: actions/checkout@v4
 
@@ -99,6 +101,8 @@ jobs:
           sed -i "s/__BUILD__/${GITHUB_SHA}/" _site/index.html
           # The alerts server's address (only once phone alerts are set up)
           if [ -f push_url.txt ]; then sed -i "s#__PUSH_URL__#$(cat push_url.txt)#" _site/index.html; fi
+          # Sign in with Google (only once the GOOGLE_CLIENT_ID secret is set)
+          if [ -n "$GOOGLE_CLIENT_ID" ]; then sed -i "s#__GOOGLE_CLIENT_ID__#${GOOGLE_CLIENT_ID}#" _site/index.html; fi
           echo "${GITHUB_SHA}" > _site/version.txt
           cp sleeperbuild-logo.png _site/ 2>/dev/null || true
 
