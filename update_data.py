@@ -1270,7 +1270,11 @@ def main():
                            # pass attempts + carries + targets = how involved he was
                            "Touches": num(r.get("attempts")) + num(r.get("carries")) + num(r.get("targets")),
                            # QBs: times sacked (for pass rushers' sack props)
-                           **({"Sacked": num(r.get("sacks_suffered"))} if pos == "QB" else {})})
+                           **({"Sacked": num(r.get("sacks_suffered"))} if pos == "QB" else {}),
+                           # how he scored (only when he did): rushing / receiving TDs,
+                           # so Slip Autopsy can say who scored instead
+                           **({"rTD": num(r.get("rushing_tds"))} if num(r.get("rushing_tds")) else {}),
+                           **({"cTD": num(r.get("receiving_tds"))} if num(r.get("receiving_tds")) else {})})
 
         # What each defense has allowed to each position
         for stat, value in stats.items():

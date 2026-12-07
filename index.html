@@ -5460,6 +5460,48 @@
       const txt = `<b>${fmtN(volNow)}</b> ${volWord} vs his usual ${volAvg.toFixed(1)}`;
       facts.push(ratio <= 0.65 ? `📉 Workload dropped: ${txt}` : ratio >= 1.4 ? `📈 Workload jumped: ${txt}` : `Normal workload: ${txt}`);
     }
+    // Receiving legs: did he catch what came his way? (drops / bad throws show up here)
+    let dropped = false;
+    const catching = !nba && g && /Rec|Receptions/.test(leg.stat) && (g.tgt || 0) >= 4;
+    if (catching) {
+      const rate = (g.Receptions || 0) / g.tgt;
+      const bt = before.filter(x => x.tgt), bTgt = bt.reduce((t, x) => t + x.tgt, 0), bRec = bt.reduce((t, x) => t + (x.Receptions || 0), 0);
+      const usual = bTgt >= 10 ? bRec / bTgt : null;
+      dropped = over && usual != null && rate <= usual - (g.tgt >= 6 ? 0.10 : 0.15);   // a couple of extra incompletions on real volume
+      facts.push(`🧤 Caught <b>${fmtN(g.Receptions || 0)} of ${fmtN(g.tgt)}</b> targets (${Math.round(rate * 100)}%)${usual != null ? ` vs his usual ${Math.round(usual * 100)}%` : ""}${dropped ? ". He left catches out there (drops or bad throws)." : ""}`);
+    }
+    // TD legs: how many red-zone looks he got, and who scored for his team instead
+    const tdLeg = !nba && g && /TD/.test(leg.stat) && !/Pass/.test(leg.stat);
+    let mates = [];
+    if (tdLeg) {
+      const rzAvg = before.length >= 2 ? avgOf(before.map(x => x.rz || 0)) : null;
+      facts.push(`🎯 <b>${fmtN(g.rz || 0)}</b> red-zone ${(g.rz || 0) === 1 ? "touch" : "touches"}${rzAvg != null ? ` vs his usual ${rzAvg.toFixed(1)}` : ""}`);
+      const D = dataOf(leg.id);
+      const wk = Number(g.week);
+      const teamGame = x => x.team === (pl && pl.team) && (x.games || []).find(y => Number(y.week) === wk);
+      let air = 0, ground = 0;
+      (D ? D.players : []).forEach(x => {
+        if (x.id === (pl && pl.id) || x.defense) return;
+        const y = teamGame(x);
+        if (!y) return;
+        const td = y["Rush + Rec TDs"] || 0;
+        if (!td) return;
+        const rec = y.cTD != null || y.rTD != null ? (y.cTD || 0) : (["WR", "TE"].includes(x.pos) ? td : 0);
+        const rush = td - rec;
+        air += rec; ground += rush;
+        mates.push({ x, rec, rush, td });
+      });
+      const qb = (D ? D.players : []).map(x => ({ x, y: x.pos === "QB" && teamGame(x) })).find(o => o.y && o.y["Pass TDs"] > 0);
+      if (mates.length) {
+        mates.sort((a, b) => b.td - a.td);
+        const how = (m) => m.rec && m.rush ? `${m.td} TDs` : m.rec ? (m.rec > 1 ? `${m.rec} rec TDs` : "rec TD") : (m.rush > 1 ? `${m.rush} rush TDs` : "rush TD");
+        facts.push(`🏈 Who scored instead: ${mates.slice(0, 5).map(m => `${esc(shortName(m.x.name))} (${m.x.pos}, ${how(m)})`).join(", ")}` +
+          `${air + ground >= 2 ? `. ${air > ground ? `Mostly through the air (${air} receiving, ${ground} rushing)` : ground > air ? `Mostly on the ground (${ground} rushing, ${air} receiving)` : `${air} receiving, ${ground} rushing`}` : ""}` +
+          `${qb ? `. ${esc(shortName(qb.x.name))} threw ${fmtN(qb.y["Pass TDs"])}.` : "."}`);
+      } else {
+        facts.push(`🏈 No ${esc(leg.team || "")} running back, receiver or QB scored a rushing or receiving TD.`);
+      }
+    }
     if (blowout) facts.push(`📜 Blowout: his team ${margin > 0 ? "won" : "lost"} by ${Math.abs(margin)}`);
     if (clv && clv.final && clv.edge < 0) facts.push(`📏 The line closed ${-clv.edge} better than yours. The market leaned the other way.`);
     if (clv && clv.final && clv.edge > 0) facts.push(`📏 You beat the closing line by ${clv.edge}. Good number, bad result.`);
@@ -5469,6 +5511,7 @@
     else if (ratio != null && !over && ratio >= 1.4) guess = "role";
     else if (blowout) guess = "script";
     else if (close) guess = "luck";
+    else if (dropped && ratio != null && ratio > 0.65) guess = "luck";        // he got the looks, didn't catch them
     else if (ratio != null) guess = "matchup";
     return { by, cur, close, facts, guess, have: !!g };
   }
