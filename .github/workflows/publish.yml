@@ -94,7 +94,7 @@ jobs:
       - name: Gather the site files
         run: |
           mkdir -p _site
-          cp index.html data.js manifest.json sw.js _site/
+          cp index.html privacy.html data.js manifest.json sw.js _site/
           cp nba.js _site/ 2>/dev/null || true
           cp -r icons images _site/
           # Stamp the build so open pages can tell when a new version is live
