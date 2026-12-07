@@ -33,3 +33,26 @@ Needs phone alerts set up first, then one more GitHub secret:
 3. Repo → Settings → Secrets and variables → Actions → New repository secret:
    name `GH_DISPATCH_TOKEN`, paste the token.
 The next update turns the timer on. Check it at `<alerts server>/timer`.
+
+## Sign in with Google (profiles that sync)
+
+Lets people sign in on their Profile page so their slips, record and avatar
+follow them to every phone and computer. Signing in is optional; the app works
+the same without it. It runs on the same alerts server, so phone alerts
+(above) have to be on first.
+
+1. Go to https://console.cloud.google.com, make a project called CrazyBuild.
+2. Open **Google Auth Platform** and click **Get started**: app name
+   CrazyBuild, your email as support email, audience **External**, your email
+   as contact, then **Create**.
+3. Open **Clients**, then **Create client**: type **Web application**. Under
+   **Authorized JavaScript origins** add `https://antcwtd4-gif.github.io`,
+   then **Create**. Copy the **Client ID** (it ends in `.apps.googleusercontent.com`).
+4. Open **Audience** and click **Publish app**, so friends can sign in too.
+   (It only asks Google for a name and picture, so no review is needed.)
+5. In this repo: **Settings > Secrets and variables > Actions > New
+   repository secret**, name `GOOGLE_CLIENT_ID`, paste the Client ID.
+
+The next update turns it on. What's stored: Google's account number for the
+person, their name and picture, and their CrazyBuild slips and avatar. No
+passwords and no email.
