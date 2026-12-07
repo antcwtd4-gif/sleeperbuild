@@ -9103,7 +9103,7 @@
     const soon = games.filter(g => gameStatus(g).key === "today");
     if (soon.length) games = soon;
     if (!games.length) { botAwake(false, "standing by"); return say(`No ${sp.toUpperCase()} games left to build on right now. 📅 Ask me again when the next slate's up.`); }
-    const traps = new Set(["🎲 Anytime TDs: even the right guy is a coin flip"]);
+    const traps = new Set([sp === "nba" ? "🎲 Long-shot ladders (40+ points, 15+ assists): fun, but they almost never cash" : "🎲 Anytime TDs: even the right guy is a coin flip"]);
     const cands = [];
     games.forEach(g => {
       const ctx = gameContext(D, sp, g);
@@ -9113,9 +9113,13 @@
         if (!pl || isOut(pl)) return;
         if (sp === "nfl" && pl.pos !== "QB" && !pl.defense) {
           const snaps = (pl.games || []).slice(0, 2).map(x => x.snap).filter(v => typeof v === "number" && v > 0);
-          if (snaps.length && avgOf(snaps) < 40) { traps.add(`🪑 ${shortName(pl.name)}: only on the field ${Math.round(avgOf(snaps))}% of snaps lately, one catch decides it`); return; }
+          if (snaps.length && avgOf(snaps) < 40) { traps.add(`🪑 ${shortName(pl.name)}: only on the field ${Math.round(avgOf(snaps))}% of snaps lately, not enough work to trust`); return; }
         }
         if (sp === "nfl" && backupQb(pl)) return;                     // his history isn't a starter's
+        if (sp === "nba") {
+          const mins = (pl.games || []).slice(0, 3).map(x => x.min).filter(v => typeof v === "number" && v > 0);
+          if (mins.length && avgOf(mins) < 22) { traps.add(`🪑 ${shortName(pl.name)}: only ${Math.round(avgOf(mins))} minutes a game lately, his lines swing on playing time`); return; }
+        }
         statsWithLines(pl).forEach(st => {
           if (/TD|Sacks|Blocked|Steals|Blks/.test(st)) return;
           const id = propId(pid, st);
@@ -9149,7 +9153,7 @@
     const rows = picks.map((c, i) => `${i + 1}. ${pickText(c)}${c.why.length ? `<br><span class="muted">&nbsp;&nbsp;&nbsp;adjusted from ${c.raw}%: ${c.why.join(", ")}</span>` : ""}`);
     await say(`${lostToday >= 2 ? `😮‍💨 Rough one: ${lostToday} slips lost today. Don't size up to win it back, that's how one bad day becomes two. Small slip, normal stake.<br><br>` : ""}🎯 <b>Game plan</b><br>${gameBlocks.join("<br><br>")}`, [], 400);
     await say(`✅ <b>What fits tonight</b>, my estimate after the conditions:<br>${rows.join("<br>")}`, [], 300);
-    await say(`🚫 <b>Stay away from</b>:<br>${[...traps].slice(0, 4).join("<br>")}<br><br>📏 <b>Size it small</b>: these ${picks.length} together hit about <b>${Math.round(chance * 100)}%</b> of the time. ${picks.length >= 3 ? "Play it as a <b>Flex</b> so one miss doesn't wipe it out. " : ""}Every leg you add cuts that chance, so 2-3 legs beat a 6-leg longshot.<br><span class="muted">Estimates, not locks. Weather and game script make nights like this swingy.</span>`,
+    await say(`🚫 <b>Stay away from</b>:<br>${[...traps].slice(0, 4).join("<br>")}<br><br>📏 <b>Size it small</b>: these ${picks.length} together hit about <b>${Math.round(chance * 100)}%</b> of the time. ${picks.length >= 3 ? "Play it as a <b>Flex</b> so one miss doesn't wipe it out. " : ""}Every leg you add cuts that chance, so 2-3 legs beat a 6-leg longshot.<br><span class="muted">Estimates, not locks. ${sp === "nfl" ? "Weather and game script make nights like this swingy." : "Minutes and blowouts make NBA nights swingy."}</span>`,
       [{ label: `➕ Add ${picks.length === 1 ? "it" : `these ${picks.length}`} to my slip`, do: () => {
           buildSlipFrom(picks.map(c => ({ player: c.pl, stat: c.stat, line: c.line, side: c.side })), false);
           report({ intro: `Added them to your slip. 🧾 Here's the full breakdown:` });
