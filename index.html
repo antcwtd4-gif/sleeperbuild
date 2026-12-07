@@ -6491,7 +6491,7 @@
     try { await loadGoogle(); }
     catch { el.innerHTML = `<span class="muted small">Couldn't reach Google. Check your connection.</span>`; return; }
     if (!gsiInit) {
-      google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: onGoogleSignIn, use_fedcm_for_button: true });
+      google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: onGoogleSignIn, ux_mode: "popup", use_fedcm_for_button: false });
       gsiInit = true;
     }
     google.accounts.id.renderButton(el, { theme: "filled_black", size: "large", shape: "pill", text: "signin_with" });
