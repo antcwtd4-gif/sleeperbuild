@@ -8808,7 +8808,7 @@
       I'll pull it into CrazyBuild and show you what the app doesn't: real hit rates on your exact lines, streaks,
       matchups and injuries. NFL, NBA, or both on one slip.<br><br>
       New here? Tap <b>🆕 How the app works</b>, or ask me anything about the app.<br><br>
-      Or just ask me: <b>"best games tonight?"</b>, <b>"what do you think of ${NBA ? "Brunson over 26.5 points" : "Walker anytime TD"}?"</b>, <b>"who's out?"</b>`, menuButtons());
+      Or just ask me: <b>"help me hit tonight"</b>, <b>"best games tonight?"</b>, <b>"what do you think of ${NBA ? "Brunson over 26.5 points" : "Walker anytime TD"}?"</b>, <b>"who's out?"</b>`, menuButtons());
   }
 
   function typeHelp() {
@@ -8984,8 +8984,8 @@
         if (x.A.pf >= 24 && x.H.pf >= 24) why.push(`🔥 Both offenses put up 24+ a game`);
         const soft = [[x.g.away, x.A], [x.g.home, x.H]].filter(([, T]) => T.pa >= 25).map(([t, T]) => `${tName(t, sp)} (${T.pa.toFixed(1)} a game)`);
         if (soft.length) { s += 0.4 * soft.length; why.push(`🧈 Leaky defense: ${soft.join(", ")} allowed`); }
-        const wx = x.g.weather;
-        if (wx && wx.kind !== "dome" && (wx.wind >= 15 || /snow|rain/i.test(wx.desc || ""))) { s -= 0.8; why.push(`🌧️ Weather could slow the passing game`); }
+        const wx = wxOf(x.g);
+        if (wx && (wx.wet || wx.windy)) { s -= 0.8; why.push(`🌧️ ${wx.snow ? "Snow" : wx.wet ? `Rain (${wx.rain}%)` : "Wind"}${wx.windy ? ` and ${wx.wind} mph wind` : ""} could slow the passing game`); }
       }
       x.score = s; x.why = why;
     });
@@ -9052,6 +9052,113 @@
     };
     await say(`🔥 <b>My top ${stat ? stat + " " : ""}${wantUnder ? "unders" : wantOver ? "overs" : "plays"}</b> on the ${sp.toUpperCase()} slate, by my estimate:<br>${rows.join("<br>")}<br><span class="muted">${realLines ? "On PrizePicks' current lines." : "PrizePicks hasn't posted these lines yet, so I used the number closest to each guy's last-10 average. Re-ask once lines drop."} Estimates use the last 10 games plus matchup and injuries. Still no locks.</span>`,
       [{ label: "➕ Add the top 3 + break it down", do: addAll }, { label: "🏟️ Best games", style: "cyan", do: () => gamesAnswer(sp) }]);
+  }
+
+  // ---------- "Help me hit tonight" : a game plan ----------
+  // Reads each game's conditions (weather, total, blowout risk, a backup QB),
+  // adjusts my estimates for them, skips the usual traps (TDs, low-snap guys,
+  // tiny samples) and suggests a small slip, plus a heads-up after a rough day.
+  const PLAN_Q = /\b(help me (hit|win|cash|out)|what (should|do) i (play|bet|take|hit|run)|game ?plan|i keep losing|(lost|losing) (all day|everything|every slip)|need (a|to) (win|hit|cash|dub)|build me a slip|make me a slip|give me a slip|win (it|my money) back|tonight'?s plan|safest slip|trying to hit)\b/;
+  function wxOf(g) {
+    const w = g && g.weather;
+    if (!w || /dome|closed/i.test(g.roof || "") || w.kind === "dome") return null;
+    const hrs = (w.hours && w.hours.length ? w.hours : [w]).slice(0, 3);
+    const rain = Math.max(...hrs.map(h => h.rainChance || 0)), wind = Math.max(...hrs.map(h => h.wind || 0));
+    const snow = hrs.some(h => /snow/i.test(h.kind || ""));
+    return { rain, wind, temp: w.temp, snow, wet: snow || (rain >= 60 && hrs.some(h => /rain|storm|snow/i.test(h.kind || ""))), windy: wind >= 15 };
+  }
+  // A QB whose games this year were mostly mop-up duty (few dropbacks): his numbers don't mean much as a starter
+  const backupQb = pl => pl && pl.pos === "QB" && (pl.games || []).slice(0, 5).filter(x => (x.Touches || 0) < 15).length >= 2;
+  function gameContext(D, sp, g) {
+    const x = gameLook(g, D, sp), notes = [], adj = {};          // adj[team] = list of [test(stat, pos), overDelta, underDelta, reason]
+    const add = (teams, test, o, u, why) => teams.forEach(t => (adj[t] = adj[t] || []).push([test, o, u, why]));
+    const both = [g.away, g.home];
+    if (sp === "nfl") {
+      const wx = wxOf(g);
+      if (wx && (wx.wet || wx.windy)) {
+        notes.push(`🌧️ ${wx.snow ? "Snow" : wx.wet ? `Rain (${wx.rain}%)` : "Dry"}${wx.windy ? `, wind up to ${wx.wind} mph` : ""}: passing gets harder, short throws and runs hold up`);
+        add(both, (st, pos) => st === "Pass Yds", -10, 6, "bad weather for passing");
+        add(both, (st, pos) => st === "Rec Yds" && pos === "WR", -6, 4, "bad weather for deep throws");
+        add(both, (st, pos) => (st === "Receptions" && ["RB", "TE"].includes(pos)) || st === "Rush Yds", 3, -2, "check-downs and runs in bad weather");
+      }
+      if (x.total != null && x.total <= 40) { notes.push(`🐢 Low total (O/U ${x.total}): books expect a slow, low-scoring game`); add(both, st => /Yds/.test(st), -4, 3, `low total (${x.total})`); }
+      else if (x.total != null && x.total >= 49) { notes.push(`🔥 High total (O/U ${x.total}): lots of offense expected`); add(both, st => /Yds|Receptions/.test(st), 3, -3, `high total (${x.total})`); }
+      both.forEach(t => {
+        const qb = (D.featured[t] || []).map(playerById).find(p => p && p.pos === "QB");
+        if (backupQb(qb)) { notes.push(`🔄 ${tName(t, sp)} starting <b>${shortName(qb.name)}</b>, who's mostly been a backup: his past numbers are from mop-up duty`);
+          add([t], (st, pos) => st === "Rec Yds" && ["WR", "TE"].includes(pos), -5, 3, "backup QB throwing to him"); }
+      });
+    }
+    if (x.spread != null && Math.abs(x.spread) >= (sp === "nba" ? 10 : 9)) {
+      const fav = x.spread > 0 ? g.home : g.away;
+      notes.push(`💥 ${tName(fav, sp)} favored by ${Math.abs(x.spread)}: blowout risk, starters could sit late`);
+      add([fav], st => !/TD/.test(st), -4, 3, "blowout risk (starters may sit)");
+    }
+    return { x, notes, adj };
+  }
+  async function gamePlan(t, sp) {
+    botAwake(true, "building a game plan…");
+    const D = await ensureSport(sp);
+    let games = D ? slateGames(D, sp) : [];
+    const soon = games.filter(g => gameStatus(g).key === "today");
+    if (soon.length) games = soon;
+    if (!games.length) { botAwake(false, "standing by"); return say(`No ${sp.toUpperCase()} games left to build on right now. 📅 Ask me again when the next slate's up.`); }
+    const traps = new Set([sp === "nba" ? "🎲 Long-shot ladders (40+ points, 15+ assists): fun, but they almost never cash" : "🎲 Anytime TDs: even the right guy is a coin flip"]);
+    const cands = [];
+    games.forEach(g => {
+      const ctx = gameContext(D, sp, g);
+      g.__ctx = ctx;
+      [g.away, g.home].forEach(team => (D.featured[team] || []).forEach(pid => {
+        const pl = playerById(pid);
+        if (!pl || isOut(pl)) return;
+        if (sp === "nfl" && pl.pos !== "QB" && !pl.defense) {
+          const snaps = (pl.games || []).slice(0, 2).map(x => x.snap).filter(v => typeof v === "number" && v > 0);
+          if (snaps.length && avgOf(snaps) < 40) { traps.add(`🪑 ${shortName(pl.name)}: only on the field ${Math.round(avgOf(snaps))}% of snaps lately, not enough work to trust`); return; }
+        }
+        if (sp === "nfl" && backupQb(pl)) return;                     // his history isn't a starter's
+        if (sp === "nba") {
+          const mins = (pl.games || []).slice(0, 3).map(x => x.min).filter(v => typeof v === "number" && v > 0);
+          if (mins.length && avgOf(mins) < 22) { traps.add(`🪑 ${shortName(pl.name)}: only ${Math.round(avgOf(mins))} minutes a game lately, his lines swing on playing time`); return; }
+        }
+        statsWithLines(pl).forEach(st => {
+          if (/TD|Sacks|Blocked|Steals|Blks/.test(st)) return;
+          const id = propId(pid, st);
+          if (!hasLogs(id)) return;
+          const p = byId(id), fl = fairLine(p);
+          if (D.ppLines && Object.keys(D.ppLines).length && !fl.real) return;   // lines are up: only real ones
+          const b = bestSide(id, fl.line);
+          if (b.n < 6) return;
+          let pct = b.pct;
+          const why = [];
+          (ctx.adj[team] || []).forEach(([test, o, u, reason]) => { if (test(st, pl.pos)) { const d = b.side === "Over" ? o : u; if (d) { pct += d; why.push(`${d > 0 ? "+" : ""}${d} ${reason}`); } } });
+          pct = Math.max(1, Math.min(97, Math.round(pct)));
+          cands.push({ ...b, line: fl.line, pct, raw: b.pct, why, team, g, pl, stat: st });
+        });
+      }));
+      if (sp === "nfl" && g.__ctx.notes.some(n => n.startsWith("🌧️"))) traps.add(`🌬️ Deep-ball receivers' yardage overs in ${g.away} @ ${g.home}: the weather caps big plays`);
+    });
+    // best legs: one per player, at most 2 per game (3 if there's only one game tonight)
+    const perGame = games.length === 1 ? 3 : 2, used = new Set(), byGame = {};
+    const picks = cands.sort((a, b) => b.pct - a.pct).filter(c => {
+      if (used.has(c.pl.id) || (byGame[c.g.id] || 0) >= perGame) return false;
+      used.add(c.pl.id); byGame[c.g.id] = (byGame[c.g.id] || 0) + 1; return true;
+    }).slice(0, 3);
+    botAwake(false, "standing by");
+    if (!picks.length) return say(`Nothing I trust enough yet. ${D.ppLines && Object.keys(D.ppLines).length ? "" : "PrizePicks hasn't posted lines. "}Ask me again closer to game time.`);
+    // after a rough day: say it straight
+    const today = new Date().toDateString();
+    const lostToday = tracked.filter(x => { if (!x.created || new Date(x.created).toDateString() !== today) return false; const s = slipLive(x); return slipDone(x, s) && s.lost; }).length;
+    const gameBlocks = games.slice(0, 3).map(g => `<b>${tName(g.away, sp)} @ ${tName(g.home, sp)}</b> <span class="muted">${niceTime(g.day, g.time)}</span><br>${g.__ctx.notes.join("<br>") || "Normal conditions, nothing unusual."}`);
+    const chance = picks.reduce((a, c) => a * c.pct / 100, 1);
+    const rows = picks.map((c, i) => `${i + 1}. ${pickText(c)}${c.why.length ? `<br><span class="muted">&nbsp;&nbsp;&nbsp;adjusted from ${c.raw}%: ${c.why.join(", ")}</span>` : ""}`);
+    await say(`${lostToday >= 2 ? `😮‍💨 Rough one: ${lostToday} slips lost today. Don't size up to win it back, that's how one bad day becomes two. Small slip, normal stake.<br><br>` : ""}🎯 <b>Game plan</b><br>${gameBlocks.join("<br><br>")}`, [], 400);
+    await say(`✅ <b>What fits tonight</b>, my estimate after the conditions:<br>${rows.join("<br>")}`, [], 300);
+    await say(`🚫 <b>Stay away from</b>:<br>${[...traps].slice(0, 4).join("<br>")}<br><br>📏 <b>Size it small</b>: these ${picks.length} together hit about <b>${Math.round(chance * 100)}%</b> of the time. ${picks.length >= 3 ? "Play it as a <b>Flex</b> so one miss doesn't wipe it out. " : ""}Every leg you add cuts that chance, so 2-3 legs beat a 6-leg longshot.<br><span class="muted">Estimates, not locks. ${sp === "nfl" ? "Weather and game script make nights like this swingy." : "Minutes and blowouts make NBA nights swingy."}</span>`,
+      [{ label: `➕ Add ${picks.length === 1 ? "it" : `these ${picks.length}`} to my slip`, do: () => {
+          buildSlipFrom(picks.map(c => ({ player: c.pl, stat: c.stat, line: c.line, side: c.side })), false);
+          report({ intro: `Added them to your slip. 🧾 Here's the full breakdown:` });
+        } },
+        { label: "🔥 More plays", style: "cyan", do: () => bestPlays("", sp) }], 300);
   }
 
   // ---------- "Who's out tonight?" ----------
@@ -9352,7 +9459,7 @@
     if (!t) return false;
     const sp = wantSport(t);
     if (/^(hey|yo|hi|hello|sup|whats up|wassup|wsg)\b/.test(t) && t.split(" ").length <= 4) {
-      await say(`Yo! 🤖 What are we building? Ask me for the best games, a player's prop, or send me a slip.`, [{ label: "🏟️ Best games", do: () => gamesAnswer(CUR) }, { label: "🔥 Best plays", style: "cyan", do: () => bestPlays("", CUR) }]);
+      await say(`Yo! 🤖 What are we building? Ask me for the best games, a player's prop, or send me a slip.`, [{ label: "🎯 Help me hit", do: () => gamePlan("", CUR) }, { label: "🏟️ Best games", do: () => gamesAnswer(CUR) }, { label: "🔥 Best plays", style: "cyan", do: () => bestPlays("", CUR) }]);
       return true;
     }
     if (/^(help|what can you do|commands|menu)\b/.test(t)) { await helpAnswer(); return true; }
@@ -9365,6 +9472,7 @@
       await botGameLeaders(t, gsp, tm[gsp]);
       return true;
     }
+    if (PLAN_Q.test(t)) { await gamePlan(t, sp); return true; }
     if (GAMES_Q.test(t)) { await gamesAnswer(sp); return true; }
     if (OUT_Q.test(t)) { await whoIsOut(t, sp); return true; }
     let hit = findPlayer(clean, true);
